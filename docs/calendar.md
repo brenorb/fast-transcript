@@ -126,8 +126,26 @@ showed Fast Transcript's Full Access switch enabled. The frozen app was extracte
 from commit `7e56ed29cd7537e489d69b252bef703475328072`; its permission implementation
 is unchanged by the subsequent status-feedback and call-identity fixes. This
 validates native grant recognition and Connect after the grant. It does not
-establish delivery of real account events or Google synchronization; those remain
-unverified. No native microphone or meeting recording was opened for this check.
+establish delivery of real account events or Google synchronization. No native
+microphone or meeting recording was opened for this check.
+
+A subsequent native read on 2026-11-28 returned `full_access`, `queried:true`,
+four calendars from three local sources, and zero events for the 24-hour window
+2026-11-28 13:47:52 to 2026-11-29 13:47:52 (America/Sao_Paulo). This was a real
+EventKit inventory with no calendar fixture. A one-shot private diagnostic used
+the existing `FSCRIPT_APP_HELPERS` override to map the unchanged granted GUI's
+first `calendar status --json` call to the same signed CLI's `calendar --json`.
+Other calls passed through unchanged; the ordinary launch was restored afterward.
+The report retained only authorization, window and counts, not event or calendar
+titles. Executable hashes stayed unchanged. Fresh TCC records confirmed the
+Calendar service, the GUI as responsible process and the real signed CLI as
+accessor. No new consent prompt was observed.
+
+This proves successful native local inventory through the shared CLI under that
+granted GUI identity. Zero returned events is not evidence of Google sync or
+successful matching of a real meeting. Nonempty event delivery, Google account
+synchronization, and grant inheritance by a different ad-hoc app build remain
+unverified.
 
 The account view subsequently passed native button checks with an explicit calendar
 fixture: three calendars remained visible, including two titled Work under
