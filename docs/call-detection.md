@@ -1,9 +1,10 @@
 # Call detection
 
 Milestone 7 is in progress. The shared passive inspector, calendar context and
-automatic CLI/desktop policy are implemented. Native automatic-call acceptance
-and the first-use calendar grant remain open; see [automatic meetings](automatic-meetings.md)
-and [calendar context](calendar.md). Inspection never starts recording.
+automatic CLI/desktop policy are implemented. Native Zoom automatic lifecycle,
+Calendar grant recognition and local inventory are verified; nonempty Google event
+delivery remains open. See [automatic meetings](automatic-meetings.md) and
+[calendar context](calendar.md). Inspection never starts recording.
 
 ```sh
 fscript calls
@@ -73,8 +74,9 @@ two-second polling, shared by the explicit desktop automatic-recording preferenc
 corroboration is not included. Calls whose output is unattributed or whose input
 has not started cannot yet be confirmed.
 
-Browser audio is an app-level heuristic: a browser voice assistant or microphone
-test that also plays audio can qualify. This is evidence of call-like activity,
+Audio attribution is an app-level heuristic: a browser voice assistant or
+microphone test that also plays audio can qualify. Opening Zoom's Audio settings
+was also observed to activate both native streams and qualify. This is evidence of call-like activity,
 not identification of a particular tab or a guaranteed meeting. No automatic
 recording preference is enabled by this command. Automatic recording is explicit
 opt-in and uses this same Rust detector through `fscript meeting watch`.
@@ -89,7 +91,7 @@ exactly one start/end, duration completion, cancellation, invalid traces and
 arguments, and independence from transcription configuration/tools. Explicit
 FSCRIPT_CALLS_TEST_TRACE fixtures use logical timestamps and never substitute for
 a native recording test. Native metadata inspection and actual call transitions
-have separate coverage; native transition acceptance remains to be performed.
+have separate coverage; subsequent native Zoom acceptance is described below.
 
 On 2026-11-27, the clean isolated CLI passed all four detector checks, including
 65,536 multi-app observations against the independent counter oracle, and eleven
@@ -114,7 +116,25 @@ then verified launcher/meeting corroboration, microphone handoff within one call
 and one end after twenty seconds of absence despite continuing output. Capture
 and screenshot helpers cannot supply the confirming output. Core properties also
 cover case/dotted-child matching, unrelated Zoom bundles and near-prefix collisions.
-These are static identity and explicit trace checks; no native HAL observation of
-the ZoomMeeting helper or real Zoom call is claimed. Native lifecycle acceptance
-remains open. The pinned OpenOats detector also recognizes only the launcher;
+These are static identity and explicit trace checks; they do not establish native
+HAL emission of the ZoomMeeting helper identity. The real Zoom lifecycle below
+used the launcher identity. The pinned OpenOats detector also recognizes only the launcher;
 its family rule is a reference, not evidence that it covers every installed helper.
+
+## Native Zoom acceptance (2026-11-28)
+
+A fresh empty Zoom 7.2.1 meeting was started with camera off and microphone muted,
+after explicit approval for the temporary setup. The native snapshot was complete:
+there were no candidates before the meeting, `us.zoom.xos` used both input and
+output during it, and there were no candidates after End meeting while Zoom was
+still open. Muting did not remove input attribution on this configuration.
+
+The shared automatic CLI admitted one episode, recorded separate real native
+microphone/system tracks, emitted live model updates, stopped after activity ended,
+and completed before its watcher duration limit. Independent file recognition
+agreed with every final segment after applying chronological meeting order to the
+expected batch rows. See [full lifecycle evidence](automatic-meetings.md#native-zoom-lifecycle-acceptance).
+No invitations were sent; the source stimulus was public speech played locally.
+All temporary Zoom preferences were restored and the test-owned app was closed.
+This does not validate other call apps, remote participant speech, or native
+emission of the separate ZoomMeeting helper identity.

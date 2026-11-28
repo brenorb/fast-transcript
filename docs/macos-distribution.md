@@ -136,14 +136,15 @@ A manual **Release** workflow run on a branch (normally main) additionally build
 archive on macOS, validates it, and uploads `desktop-macos-developer`. Existing
 tagged CLI/PyPI/crates publication stays separate; this change does not publish an
 unaccepted app as a stable desktop release. Stable desktop publication waits for
-the milestone-7 native acceptance gates and a real signed/notarized acceptance.
+the remaining calendar account validation and a real signed/notarized acceptance.
 
 On 2026-11-28 the local hardened ad-hoc debug archive passed all six packaging
 checks, including its extracted CLI with private audio/model fixtures. No usable
 code-signing identity was available to this build (`security find-identity`
 reported zero valid identities). Real Developer ID signing, Apple notarization
-and Gatekeeper distribution acceptance remain unverified. The native automatic
-call and first-use calendar grant checks also remain recorded in the roadmap.
+and Gatekeeper distribution acceptance remain unverified. Native Zoom automatic
+recording and Calendar grant/local inventory were subsequently verified; nonempty
+Google event matching remains recorded in the roadmap.
 
 
 The local default release archive also passed the same six checks. A separate

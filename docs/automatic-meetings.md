@@ -131,10 +131,9 @@ transport overrides before this command can run, preventing a fixture call from
 accidentally opening native devices.
 
 Native microphone/system capture and passive native Core Audio attribution were
-validated separately in earlier milestones. A real native call triggering the
-entire automatic lifecycle remains unverified; desktop control acceptance is
-described below.
-The fixture checks do not establish those native acceptance results. The design
+validated separately in earlier milestones. A real native Zoom lifecycle was
+subsequently verified as described below, alongside separate desktop control
+acceptance. The fixture checks alone do not establish native acceptance. The design
 was reviewed with Astra against the existing supervisor and pinned OpenOats
 detector/older automatic-recording controller; see [reference study](reference-apps.md).
 
@@ -193,15 +192,62 @@ The GUI check also exposed macOS reporting an initially hidden status item throu
 its binding setter. Treating that as removal repeatedly wrote the disabled
 preference and kept controls busy. The handler now requires an actually visible,
 owned indicator; a native regression checks that startup creates no preference or
-operation. The complete native suite passes 35 tests: 20 protocol/process checks
+operation. That checkpoint's native suite passed 35 tests: 20 protocol/process checks
 and 15 presenter/window checks. This includes 128 randomized byte-fragmentation
 runs over two independent watch episodes, invalid/unfinished lifecycle rejection,
 busy admission, idle resource availability, manual Stop, graceful disable,
 Cancel/refresh suppression, visible failure, and bounded Quit after a confirmed
 blocked inference request with no surviving logged model PID.
 
-These desktop checks use the real CLI and speech engine where stated. They do
-not prove actual native call metadata initiating capture; that remaining native
-acceptance gate and real account-event delivery are recorded in the roadmap.
-Native Calendar full-access recognition and Connect after the user's grant were
-subsequently verified; see [calendar validation](calendar.md#validation-coverage).
+These desktop checks use the real CLI and speech engine where stated. Native call
+metadata initiating capture was checked separately below. Native Calendar full
+access, Connect and local inventory were also verified; nonempty Google event
+delivery remains open. See [calendar validation](calendar.md#validation-coverage).
+
+## Native Zoom lifecycle acceptance
+
+On 2026-11-28 the shared CLI was exercised with real native call metadata,
+microphone/system capture and cached parakeet-v3-int8 ONNX inference on CPU. No
+call, audio-transport or ASR fixtures were configured. The built-in microphone and
+speakers were used. The desktop controls above remain a separate GUI acceptance;
+this test verifies the native backend they share.
+
+First, opening Zoom's local Audio settings produced native input/output activity
+under `us.zoom.xos`. Automatic admission occurred at observed 6.345 s; closing
+Zoom ended the episode, and session completion occurred by 70.062 s, before the
+120-second watch limit. Both tracks retained 1,018,801 frames (63.675 s) with
+nonzero PCM. Forty-six live updates preceded Stop. Independent batch recognition
+agreed with all three final System segments and the empty final Microphone speech
+result. This device-settings check is not a real meeting and demonstrates the
+detector's call-like-activity heuristic, including that false-positive case.
+
+A subsequent fresh empty Zoom meeting used camera off and microphone muted. No
+invitations were sent; a public speech clip supplied local speaker/system audio.
+Native snapshots had no candidates before joining, Zoom input/output during the
+meeting, and no candidates after End meeting while Zoom stayed open. The emitted
+bundle identity was `us.zoom.xos`; the separate ZoomMeeting alias was not observed.
+
+Exactly one episode was admitted at observed 26.621 s. It emitted 78 provisional
+updates, retained 2,355,064 frames (147.1915 s) per native track, saved a stopped
+manifest, published the completed document, and emitted `session_exit` with status
+zero by observed 173.837 s. The watcher finished at its 180-second limit with
+status zero. No manual Stop/control request was sent: the session finished before
+that limit after native activity ended. Both PCM files had nonzero samples and
+exactly matched their declared frame counts; the saved document matched the
+completed event, with contiguous outer and inner protocol sequences.
+
+Independent file transcription of each saved track used the same cached model and
+30-second chunks with 2-second overlap. All 35 delivered segments matched exactly:
+32 Microphone and 3 System, preserving full text, timestamps, role and multiplicity.
+The expected batch rows were tagged by source, concatenated Microphone then System,
+and stably ordered by start time before comparison against the untouched meeting
+array. This matters for overlapping chunks: two Microphone cues were emitted in
+opposite order by the file path, while meeting output correctly orders the combined
+channels chronologically. No timing tolerance or text normalization was applied.
+
+The meeting ended through Zoom's native confirmation, every temporary join/video
+preference was restored to its original value, and the test-owned Zoom process was
+closed. This accepts the native Zoom automatic lifecycle on these built-in devices.
+Other apps, remote participant speech, USB/Bluetooth devices and grant inheritance
+across different ad-hoc GUI builds remain outside this check. Google calendar setup
+and nonempty event matching are separate remaining acceptance work.

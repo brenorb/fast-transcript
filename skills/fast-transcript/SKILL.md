@@ -123,8 +123,11 @@ meeting titles. `calendar disconnect` disables future naming without revoking OS
 access. `calendar match START END --json` uses the shared full-interval matcher.
 Inspection never prompts or loads models; calendar times do not trigger capture.
 Named meeting manifests and result.meeting contain optional calendar_event metadata;
-existing names survive replay/disconnect. First-use OS authorization and real
-calendar-account delivery remain unverified; fixture coverage does not prove them.
+existing names survive replay/disconnect. Google calendars must be connected to
+macOS Internet Accounts with Calendars enabled; permission alone does not add an
+account. Native full access and local inventory passed under the granted GUI's
+responsibility; a standalone CLI can have a different authorization context.
+Nonempty Google event delivery/matching remains unverified.
 
 
 `fscript meeting watch` explicitly arms foreground automatic recording; optional
@@ -147,5 +150,9 @@ dictation before accepting. Stop suppresses the continuing call; turning off
 finishes active capture. Cancel disables the preference; Quit preserves it for
 future startup. The GUI and manual CLI share the same meeting decoder/service.
 Desktop control acceptance passed with explicit call/audio fixtures and real
-local speech recognition. A native call triggering the entire automatic lifecycle
-remains unverified; separate native capture acceptance does not establish it.
+local speech recognition. The native automatic CLI lifecycle also passed in an
+empty Zoom meeting with camera off and microphone muted, using real native capture
+and the cached local model. All final segments agreed with independent batch
+recognition in chronological meeting order. Other call apps remain unverified.
+Local app audio tests can also qualify: attribution detects call-like activity,
+not guaranteed participation in a meeting.
