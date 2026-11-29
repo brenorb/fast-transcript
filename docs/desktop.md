@@ -3,8 +3,9 @@
 Fast Transcript has a native macOS interface around the same Rust CLI, with
 file/URL transcription, dictation, live meetings, and opt-in automatic recording.
 The app icon and active meeting menu-bar item use the ✍️ writing-hand logo.
-The menu icon is a native monochrome template that follows macOS appearance;
-the app icon retains the emoji's colors.
+The menu icon is a native monochrome template that follows macOS appearance,
+redrawn in resources/writing-hand.svg with gaps that keep the pen distinct from
+the hand at menu-bar size; the app icon retains the emoji's colors.
 Open a file, drop media, paste a link, or enter a path/URL and click Transcribe.
 Text appears incrementally. Copy is one click; Export defaults to timestamped text,
 with plain text, SRT, WebVTT, and JSON available from its menu. Partial selection
@@ -37,8 +38,8 @@ provides verified developer artifacts and the credentialed distribution path;
 real notarized acceptance remains open.
 
 The checked-in resources/FastTranscript.icns is copied into every app bundle and
-declared in Info.plist. Its source is the same AppBrand.symbol used by the menu
-label. To regenerate the native emoji artwork deliberately on macOS:
+declared in Info.plist. Its source is AppBrand.symbol, the native color emoji.
+To regenerate that artwork deliberately on macOS:
 
 ```bash
 swiftc desktop/Sources/FastTranscriptApp/AppBrand.swift scripts/generate_macos_icon.swift -o /tmp/fscript-icon-generator
