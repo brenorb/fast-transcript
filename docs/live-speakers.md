@@ -185,3 +185,19 @@ were verified before and after installation.
 The remaining limits are recognition/model quality and the explicitly described
 uncertain/overlapping speech behavior; this acceptance does not imply human names
 or guaranteed identities across separate recordings.
+
+## CI runner environment
+
+The speaker protocol and real-model job uses the versioned `macos-15` ARM64
+image with Xcode 26.3 selected explicitly. The pinned SDK requires Swift 6.0;
+the image includes this newer toolchain even though its default is Xcode 16.4.
+See GitHub's [supported runner images](https://github.com/actions/runner-images#available-images)
+and [macOS 15 ARM toolchain inventory](https://github.com/actions/runner-images/blob/main/images/macos/macos-15-arm64-Readme.md#xcode).
+
+This versioned image was selected after three `macos-latest` attempts
+ended before execution with “The job was not acquired by Runner of type hosted
+even after multiple attempts.” The exact stable-tag commit passed the same full
+suite on the latest image. Architecture, pinned FluidAudio revision, protocol
+properties and real-model acceptance checks are unchanged. The desktop/package
+job continues to validate the current macOS image. A queued job is never counted
+as successful acceptance.

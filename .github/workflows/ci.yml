@@ -82,7 +82,10 @@ jobs:
           fscript --help >/dev/null
 
   speakers:
-    runs-on: macos-latest
+    # Keep CoreML acceptance on a versioned Apple Silicon image.
+    runs-on: macos-15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v5
