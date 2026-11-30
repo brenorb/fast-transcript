@@ -7,7 +7,7 @@ next; preserve shared noninteractive CLI behavior and document changes with code
 | --- | --- | --- |
 | 1 | One reading transcript instead of repeated microphone/system text | Complete; shared CLI/native acceptance passed. |
 | 2 | Readable paragraphs, broken by speaker, pause or length | Complete; shared rendering and native acceptance passed. |
-| 3 | Follow live text; detach on scrolling up and reattach at the bottom | Pending. |
+| 3 | Follow live text; detach on scrolling up and reattach at the bottom | Complete; native viewport and property checks passed. |
 | 4 | One app installation and running instance | Pending. |
 | 5 | Real-time individual speaker separation | Pending; inspect available local diarization execution paths before implementation. |
 
@@ -74,3 +74,24 @@ speaker changes and duration limits. Process E2E compares plain exports with the
 JSON paragraph text and verifies that subtitle cues and original channel data
 remain intact. All 48 affected process checks, 41 native client/presenter checks,
 and the isolated Rust suite (236 library checks plus 26 CLI checks) passed.
+
+## Follow the live transcript
+
+The native reader starts following live file/meeting text at the bottom. Scrolling
+up detaches, including when growth arrives during that scroll; subsequent updates
+preserve the earlier viewport. Reaching the bottom reattaches automatically. A
+12-point bottom tolerance handles layout rounding and partial final lines. Slow
+fractional trackpad movement also detaches. Queued follow requests recheck current
+state so they cannot override a scroll that arrived after layout.
+
+Saved documents and notes start at the top. Switching document panes resets reader
+position. Resizing and final transcript replacement use the same observed geometry;
+following does not append or modify transcript data. This is presentation state,
+so the CLI event contract remains unchanged and terminal clients own their scroll.
+
+Validation includes 1,000 growth/review/reattach traces, initial saved-document
+state, invalid geometry and fractional scrolling. A real NSHostingView/NSScrollView
+in an unshown test window verifies initial bottom alignment, growth while reviewing
+without a jump, and reattachment followed by further growth. The complete native
+suite passed all 46 checks. No capture endpoint, new permission or paid agent was
+used by these scroll checks.

@@ -11,6 +11,11 @@ Text appears incrementally. Copy is one click; Export defaults to timestamped te
 with plain text, SRT, WebVTT, and JSON available from its menu. Partial selection
 and model/agent choices stay outside the primary path.
 
+Live text follows the bottom automatically. Scroll up to read earlier text and
+updates leave that position alone; return to the bottom to follow again. Saved
+documents and notes open at the top. Meeting text uses shared prose paragraphs
+rather than source/chunk rows; see [meeting usability](meeting-improvements.md).
+
 The shell targets macOS 14.2 or later, using SwiftUI and Observation
 ([Apple API availability](https://developer.apple.com/documentation/observation/observable())).
 The bundled capture transport also imports Core Audio tap APIs introduced in
