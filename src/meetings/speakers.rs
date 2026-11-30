@@ -285,14 +285,19 @@ impl Speakers {
         // Cover received audio, not just ASR cue bounds. A coarse multilingual
         // cue can omit speech from its timestamps; speaker turns must still get
         // their audio recognized. Raw ASR cues remain unchanged in result.
-        let whole = TranscriptSegment {
-            start_s: 0.,
-            end_s: through,
-            text: String::new(),
-            speaker: None,
-        };
-        let partition = attribution::regions(&whole, &self.turns);
         for (track, label) in [(Track::Microphone, "Microphone"), (Track::System, "System")] {
+            let retained = std::fs::metadata(directory.join(track.filename()))?.len() / 2;
+            let end = through.min(retained as f64 / crate::SAMPLE_RATE as f64);
+            if end <= 0. {
+                continue;
+            }
+            let whole = TranscriptSegment {
+                start_s: 0.,
+                end_s: end,
+                text: String::new(),
+                speaker: None,
+            };
+            let partition = attribution::regions(&whole, &self.turns);
             let mut attributed = Vec::new();
             for region in &partition {
                 let mut first = region.start_s;

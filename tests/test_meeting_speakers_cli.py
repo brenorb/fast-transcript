@@ -97,6 +97,30 @@ class MeetingSpeakersCLI(unittest.TestCase):
         self.assertNotIn('yes yes yes', result['text'])
         self.assertNotIn('yes yes yes', result['conversation']['text'])
 
+    def test_saved_tracks_with_different_lengths_keep_speakers_on_surviving_audio(self):
+        process = self.meeting.spawn('--duration', 3)
+        events = self.meeting.through(process, 'completed')
+        self.assertEqual(process.wait(timeout=5), 0)
+        directory = Path(events[-1]['data']['directory'])
+        manifest_path = directory / 'meeting.json'
+        manifest = json.loads(manifest_path.read_text())
+        audio = [(directory / name).read_bytes() for name in ('microphone.pcm', 'system.pcm')]
+        for short, retained_frames in ((0, 16000), (1, 16000), (0, 0), (1, 0)):
+            changed = json.loads(json.dumps(manifest))
+            changed['track_frames'][short] = retained_frames
+            manifest_path.write_text(json.dumps(changed))
+            for index, name in enumerate(('microphone.pcm', 'system.pcm')):
+                (directory / name).write_bytes(audio[index][:retained_frames * 2] if index == short else audio[index])
+            replay = subprocess.run([str(meeting_tests.fixture.BINARY), 'meeting', 'transcribe', str(directory),
+                                     '--model', 'ultra', '--json'], env=self.env, cwd=self.root,
+                                    capture_output=True, text=True, timeout=20)
+            self.assertEqual(replay.returncode, 0, replay.stderr)
+            replay_events = [json.loads(line) for line in replay.stdout.splitlines()]
+            self.assertFalse(any(e['type'] == 'speaker_status' for e in replay_events), replay.stderr)
+            result = replay_events[-1]['data']['result']
+            self.assertEqual(result['speaker_diarization']['detected_speaker_count'], 2)
+            self.assertEqual({s.get('speaker') for s in result['conversation']['segments']}, {'Speaker 1', 'Speaker 2'})
+
     def test_cancellation_terminates_a_worker_with_blocked_stdin(self):
         self.env['SPEAKER_HANG'] = '1'
         process = self.meeting.spawn('--control')

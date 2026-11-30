@@ -177,7 +177,9 @@ final class MeetingController {
                 ? "Recognition failed. Meeting audio is still being saved."
                 : "Recognition failed. Saved audio can be transcribed again."
         case "speaker_status":
-            recognitionWarning = "Speaker labels unavailable. Transcription and audio capture continue."
+            recognitionWarning = savedMode
+                ? "Speaker labels unavailable. Saved audio transcription continues."
+                : "Speaker labels unavailable. Transcription and audio capture continue."
         case "saved":
             manifest = message.data.manifest
             coverageChanged = coverageChanged || manifest?.hasCoverageChanges == true

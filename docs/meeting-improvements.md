@@ -52,6 +52,8 @@ An unknown speaker stays unknown until actual speaker evidence is available.
 Speaker-aware recognition applies the existing pathological-repeat cleanup
 before forming reading paragraphs. It uses the same shared cleaner as ordinary
 transcription and leaves ordinary repetitions intact.
+Each source is recognized only through its own retained duration. A shorter or
+empty companion track does not discard speaker labels from surviving audio.
 
 Plain exports and the meeting Copy action preserve paragraph breaks. Timestamped
 text and speaker exports use paragraphs; SRT/VTT retain individual cue timing.

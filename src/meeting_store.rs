@@ -27,7 +27,7 @@ impl Track {
         }
     }
 
-    fn filename(self) -> &'static str {
+    pub(crate) fn filename(self) -> &'static str {
         match self {
             Self::Microphone => "microphone.pcm",
             Self::System => "system.pcm",
