@@ -26,6 +26,13 @@ commands and presents their results. It contains no speech model or LLM client.
 
 ## Build and run
 
+For everyday use, open **Applications → Fast Transcript**. Keep one installed
+copy at `/Applications/Fast Transcript.app`; project/temporary bundles are build
+artifacts. The app reserves one GUI instance per user before workspace bootstrap.
+A second launch reopens the existing instance and exits without starting helpers,
+capture or another watcher. CLI jobs retain their existing independent behavior.
+Quit the installed app before deliberately testing another development build.
+
 From a checkout with Rust, Swift, and macOS developer tools:
 
 ```bash
@@ -38,7 +45,8 @@ entitlements with an ad-hoc identity, or --output APP_PATH to choose another
 bundle location. The builder stages a complete app beside its destination,
 checks the command version, copies the matching fscript executable,
 and applies an ad-hoc signature. It replaces only a prior Fast Transcript bundle.
-This is a local development build. [Archive/signing/notarization packaging](macos-distribution.md)
+This is a local development build. Launching it while the app is already running
+returns to that existing app. [Archive/signing/notarization packaging](macos-distribution.md)
 provides verified developer artifacts and the credentialed distribution path;
 real notarized acceptance remains open.
 

@@ -8,7 +8,7 @@ next; preserve shared noninteractive CLI behavior and document changes with code
 | 1 | One reading transcript instead of repeated microphone/system text | Complete; shared CLI/native acceptance passed. |
 | 2 | Readable paragraphs, broken by speaker, pause or length | Complete; shared rendering and native acceptance passed. |
 | 3 | Follow live text; detach on scrolling up and reattach at the bottom | Complete; native viewport and property checks passed. |
-| 4 | One app installation and running instance | Pending. |
+| 4 | One app installation and running instance | Implemented and installed; native/process acceptance passed. |
 | 5 | Real-time individual speaker separation | Pending; inspect available local diarization execution paths before implementation. |
 
 ## One reading transcript
@@ -95,3 +95,28 @@ in an unshown test window verifies initial bottom alignment, growth while review
 without a jump, and reattachment followed by further growth. The complete native
 suite passed all 46 checks. No capture endpoint, new permission or paid agent was
 used by these scroll checks.
+
+## One installed app and GUI instance
+
+The canonical local installation is `/Applications/Fast Transcript.app`. The two
+previous project/temporary GUIs were confirmed idle, quit normally and unregistered
+from Launch Services. Their build bytes, recordings and preferences were retained.
+The installed bundle and matching CLI passed deep signature verification. Existing
+model/agent/paste choices and Open last meeting remained available.
+
+A per-user OS lease at Application Support/fast-transcript/desktop.lock protects
+GUI startup. A lock file remaining on disk is not evidence of a running app. The
+file descriptor is close-on-exec and the inode is never removed during release.
+Existing older peers are detected before acquiring the lease; simultaneous new
+launches are excluded by the OS lock. Scene tasks await the decision before
+bootstrapping helpers. Secondary launches reopen the primary document, forward
+received media URLs and exit. They never terminate the primary or stop its work.
+CLI invocations are independent; meeting capture keeps its existing shared locks.
+
+All 50 native checks passed, including 1,000 peer-order variations, startup waiters,
+lock lifetime/inode preservation and an independent Python/fcntl child-process
+oracle. Actual GUI launch acceptance then observed a secondary process exit with
+workspace=false, the original process reopening its document, and exactly one
+installed GUI remaining. The saved meeting opened in the new prose reader; a
+screenshot verified its bounded text column and paragraph spacing. No new capture
+endpoint, permission grant or external note agent was needed for these checks.

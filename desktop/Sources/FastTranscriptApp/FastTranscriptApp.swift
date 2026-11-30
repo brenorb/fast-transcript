@@ -7,11 +7,95 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     weak var workspace: Workspace?
     var openMainWindow: (() -> Void)?
     private var terminating = false
+    let startup = ApplicationStartup()
+    private var lease: ApplicationLease?
+    private var primary: NSRunningApplication?
+    private var startupError: Error?
+    private var launchFinished = false
+    private var forwarding = false
+    private var pendingURLs: [URL] = []
     private let logger = Logger(subsystem: "com.brenorb.fast-transcript", category: "lifecycle")
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        let current = NSRunningApplication.current
+        let peers = NSWorkspace.shared.runningApplications.filter {
+            !$0.isTerminated && $0.bundleIdentifier == ApplicationPeer.bundleID && $0.processIdentifier != current.processIdentifier
+        }
+        let candidate = ApplicationPeer(pid: current.processIdentifier, bundleID: ApplicationPeer.bundleID, launched: current.launchDate ?? Date())
+        let metadata = peers.map { ApplicationPeer(pid: $0.processIdentifier, bundleID: $0.bundleIdentifier, launched: $0.launchDate ?? .distantPast) }
+        if let earlier = ApplicationPeer.earlier(than: candidate, in: metadata) {
+            primary = peers.first { $0.processIdentifier == earlier.pid }
+            startup.resolve(false)
+            return
+        }
+        do {
+            lease = try ApplicationLease.acquire()
+            if lease == nil { primary = peers.first }
+            startup.resolve(lease != nil)
+        } catch {
+            startupError = error
+            startup.resolve(false)
+        }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        launchFinished = true
+        guard startup.decision == true else {
+            reopenPrimary()
+            return
+        }
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func routeOpenURL(_ url: URL, workspace: Workspace) {
+        if startup.decision == true { workspace.open(url) }
+        else {
+            pendingURLs.append(url)
+            if launchFinished { reopenPrimary() }
+        }
+    }
+
+    func attach(_ workspace: Workspace) {
+        self.workspace = workspace
+        let urls = pendingURLs
+        pendingURLs.removeAll()
+        for url in urls { workspace.open(url) }
+    }
+
+    private func reopenPrimary() {
+        guard !forwarding else { return }
+        if primary == nil {
+            primary = NSWorkspace.shared.runningApplications.first {
+                !$0.isTerminated && $0.bundleIdentifier == ApplicationPeer.bundleID && $0.processIdentifier != ProcessInfo.processInfo.processIdentifier
+            }
+        }
+        guard let primary, let bundle = primary.bundleURL else {
+            if let startupError {
+                let alert = NSAlert(error: startupError)
+                alert.messageText = "Fast Transcript could not open its app lock."
+                alert.runModal()
+            }
+            NSApp.terminate(nil)
+            return
+        }
+        forwarding = true
+        let urls = pendingURLs
+        pendingURLs.removeAll()
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        configuration.createsNewApplicationInstance = false
+        let finished: @Sendable (NSRunningApplication?, Error?) -> Void = { [weak self] _, error in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if let error { self.logger.error("Reopen existing app: \(error.localizedDescription, privacy: .public)") }
+                self.forwarding = false
+                if self.pendingURLs.isEmpty { NSApp.terminate(nil) }
+                else { self.reopenPrimary() }
+            }
+        }
+        if urls.isEmpty { NSWorkspace.shared.openApplication(at: bundle, configuration: configuration, completionHandler: finished) }
+        else { NSWorkspace.shared.open(urls, withApplicationAt: bundle, configuration: configuration, completionHandler: finished) }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
@@ -149,12 +233,13 @@ private struct WorkspaceWindow: View {
     var body: some View {
         ContentView(workspace: workspace)
             .task {
+                guard await delegate.startup.wait() else { return }
                 let action = openWindow
                 delegate.openMainWindow = { action(id: "main") }
-                delegate.workspace = workspace
+                delegate.attach(workspace)
                 await workspace.bootstrap()
             }
             .onAppear { delegate.mainWindowAppeared() }
-            .onOpenURL { workspace.open($0) }
+            .onOpenURL { delegate.routeOpenURL($0, workspace: workspace) }
     }
 }
