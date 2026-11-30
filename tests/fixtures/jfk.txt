@@ -1,0 +1,9 @@
+Public-domain U.S. presidential speech fixture, copied byte-for-byte from
+transcribe-rs 0.3.8 samples/jfk.wav (the project's existing Rust ASR dependency).
+Source: https://docs.rs/crate/transcribe-rs/0.3.8/source/samples/jfk.wav
+SHA-256: 59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e
+
+Only the first six seconds are used in the live-speaker acceptance fixture.
+The second voice is the existing public Portuguese benchmark audio. The test
+constructs A / silence / B / silence / A / silence / B / silence, 28 seconds.
+It records no microphone or system audio and contains no user meeting content.

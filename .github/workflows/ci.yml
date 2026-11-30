@@ -79,6 +79,28 @@ jobs:
           fscript --version
           fscript --help >/dev/null
 
+  speakers:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Private live-speaker protocol properties
+        run: swift test --package-path speakers --scratch-path target/speakers-build
+      - name: Real-model speaker identity and arrival differential acceptance
+        shell: bash
+        run: |
+          set -euo pipefail
+          binary="$(swift build --package-path speakers --scratch-path target/speakers-build --show-bin-path)/FastTranscriptSpeakers"
+          python3 scripts/test_live_speakers.py --binary "$binary" --model-dir target/speaker-models --report target/live-speakers-report.json
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: live-speaker-acceptance
+          path: target/live-speakers-report.json
+          if-no-files-found: ignore
+
   desktop:
     runs-on: macos-latest
     steps:

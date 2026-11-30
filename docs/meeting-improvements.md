@@ -9,7 +9,7 @@ next; preserve shared noninteractive CLI behavior and document changes with code
 | 2 | Readable paragraphs, broken by speaker, pause or length | Complete; shared rendering and native acceptance passed. |
 | 3 | Follow live text; detach on scrolling up and reattach at the bottom | Complete; native viewport and property checks passed. |
 | 4 | One app installation and running instance | Implemented and installed; native/process acceptance passed. |
-| 5 | Real-time individual speaker separation | Pending; inspect available local diarization execution paths before implementation. |
+| 5 | Real-time individual speaker separation | In progress; private stateful worker and acceptance harness in [live speakers](live-speakers.md). CLI/GUI integration remains. |
 
 ## One reading transcript
 
