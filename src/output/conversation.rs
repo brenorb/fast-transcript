@@ -92,14 +92,62 @@ pub(crate) fn from_channels(channels: &[TranscriptSegment]) -> Conversation {
             segment
         })
         .collect();
+    reading_view(segments)
+}
+
+fn reading_view(segments: Vec<TranscriptSegment>) -> Conversation {
+    let paragraphs = paragraphs(&segments);
     Conversation {
-        text: segments
+        text: paragraphs
             .iter()
-            .map(|s| s.text.trim())
+            .map(|s| s.text.as_str())
             .collect::<Vec<_>>()
-            .join("\n"),
+            .join("\n\n"),
         segments,
+        paragraphs,
     }
+}
+
+/// Group recognition boundaries without inventing words or word-level timings.
+pub(crate) fn paragraphs(segments: &[TranscriptSegment]) -> Vec<TranscriptSegment> {
+    let mut output: Vec<TranscriptSegment> = Vec::new();
+    for segment in segments {
+        let words: Vec<_> = segment.text.split_whitespace().collect();
+        let mut offset = 0;
+        while offset < words.len() {
+            let remaining = &words[offset..];
+            let limit = remaining.len().min(100);
+            let take = if remaining.len() > 100 {
+                (50..limit)
+                    .rev()
+                    .find(|&i| remaining[i].ends_with(['.', '?', '!', '。', '！', '？']))
+                    .map_or(limit, |i| i + 1)
+            } else {
+                limit
+            };
+            let text = remaining[..take].join(" ");
+            let continuation = offset == 0
+                && output.last().is_some_and(|last| {
+                    last.speaker == segment.speaker
+                        && segment.start_s - last.end_s <= 1.8
+                        && segment.end_s - last.start_s <= 45.0
+                        && last.text.split_whitespace().count() + take <= 100
+                        && last.text.chars().count() + text.chars().count() < 700
+                });
+            if continuation {
+                let last = output.last_mut().unwrap();
+                last.text.push(' ');
+                last.text.push_str(&text);
+                last.end_s = last.end_s.max(segment.end_s);
+            } else {
+                let mut paragraph = segment.clone();
+                paragraph.text = text;
+                output.push(paragraph);
+            }
+            offset += take;
+        }
+    }
+    output
 }
 
 pub(crate) fn prepare(result: &mut BenchmarkResult) {
@@ -107,6 +155,9 @@ pub(crate) fn prepare(result: &mut BenchmarkResult) {
         result.conversation = Some(from_channels(
             result.segments.as_deref().unwrap_or_default(),
         ));
+    }
+    if let Some(view) = &mut result.conversation {
+        *view = reading_view(std::mem::take(&mut view.segments));
     }
 }
 
@@ -152,6 +203,52 @@ mod tests {
             segment(8., 12., "Please send the final proposal tomorrow", "System"),
         ];
         assert_eq!(from_channels(&raw).segments.len(), raw.len());
+    }
+
+    #[test]
+    fn paragraphs_join_chunks_and_break_for_pause_speaker_and_duration() {
+        let input = vec![
+            segment(0., 1., "One sentence.", "S1"),
+            segment(1.1, 2., "The next sentence.", "S1"),
+            segment(4., 5., "After a pause.", "S1"),
+            segment(5., 6., "Another person.", "S2"),
+            segment(6., 52., "A long passage.", "S2"),
+        ];
+        let grouped = paragraphs(&input);
+        assert_eq!(grouped.len(), 4);
+        assert_eq!(grouped[0].text, "One sentence. The next sentence.");
+        assert_eq!((grouped[0].start_s, grouped[0].end_s), (0., 2.));
+        assert_eq!(grouped[2].speaker.as_deref(), Some("S2"));
+    }
+
+    #[test]
+    fn property_paragraphs_preserve_every_word_and_limit_long_text() {
+        let mut random = 17u64;
+        for index in 0..500 {
+            random = random.wrapping_mul(6364136223846793005).wrapping_add(1);
+            let count = (random % 430 + 1) as usize;
+            let text = (0..count)
+                .map(|word| format!("word{index}-{word}é🦀"))
+                .collect::<Vec<_>>()
+                .join("  ");
+            let input = [
+                segment(0., 20., &text, "S1"),
+                segment(20., 21., "Finish this sentence.", "S1"),
+            ];
+            let grouped = paragraphs(&input);
+            assert!(grouped
+                .iter()
+                .all(|p| p.text.split_whitespace().count() <= 100));
+            let original: Vec<_> = input
+                .iter()
+                .flat_map(|s| s.text.split_whitespace())
+                .collect();
+            let actual: Vec<_> = grouped
+                .iter()
+                .flat_map(|s| s.text.split_whitespace())
+                .collect();
+            assert_eq!(actual, original);
+        }
     }
 
     #[test]

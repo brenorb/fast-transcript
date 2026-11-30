@@ -123,7 +123,7 @@ final class Workspace {
     var rangeLast = "5:00"
     var pane = DocumentPane.transcript
     var transcript = ""
-    var meetingSegments: [TranscriptSegment] = []
+    var meetingParagraphs: [TranscriptSegment] = []
     var notes = ""
     var status = "Preparing…"
     var error: String?
@@ -285,7 +285,7 @@ final class Workspace {
         restoreDictation = dictation.isRunning
         dictation.cancel(); dictation.error = nil
         meetingIndicatorVisible = true
-        completedURL = nil; notesURL = nil; transcript = ""; notes = ""; meetingSegments = []
+        completedURL = nil; notesURL = nil; transcript = ""; notes = ""; meetingParagraphs = []
         pane = .transcript; error = nil; sourceTitle = apps.isEmpty ? "Meeting" : apps.joined(separator: ", ")
         await dictation.shutdown()
         return !shuttingDown && automaticMeetingsEnabled && meeting.state == .starting
@@ -400,7 +400,7 @@ final class Workspace {
         guard canTranscribe else { return }
         let source = input.trimmingCharacters(in: .whitespacesAndNewlines)
         meeting.clearPresentation()
-        meetingSegments = []
+        meetingParagraphs = []
         let process = CLIProcess()
         activeProcess = process
         operation = "Transcribing"
@@ -478,7 +478,7 @@ final class Workspace {
         dictation.cancel()
         dictation.error = nil
         meetingIndicatorVisible = true
-        completedURL = nil; notesURL = nil; transcript = ""; notes = ""; meetingSegments = []
+        completedURL = nil; notesURL = nil; transcript = ""; notes = ""; meetingParagraphs = []
         pane = .transcript; error = nil; sourceTitle = savedDirectory == nil ? "Meeting" : "Saved meeting"
         meeting.start(executable: installation.executable, outputDirectory: dataDirectory().appendingPathComponent("meetings", isDirectory: true), savedDirectory: savedDirectory) { [weak self] in
             await self?.dictation.shutdown()
@@ -491,7 +491,7 @@ final class Workspace {
         meeting.directory = directory
         let process = CLIProcess()
         activeProcess = process; operation = "Opening meeting"; cancelRequested = false
-        completedURL = nil; notesURL = nil; transcript = ""; notes = ""; meetingSegments = []; pane = .transcript
+        completedURL = nil; notesURL = nil; transcript = ""; notes = ""; meetingParagraphs = []; pane = .transcript
         sourceTitle = "Saved meeting"; error = nil; status = "Opening saved meeting…"
         jobTask = Task {
             defer { finishOperation() }
@@ -501,7 +501,7 @@ final class Workspace {
                 let data = try await process.output(executable: installation.executable, arguments: ["export", document.path, "--format", "json", "--stdout", "--quiet"])
                 guard !cancelRequested else { status = "Cancelled"; return }
                 let result = try JSONDecoder().decode(TranscriptSnapshot.self, from: data)
-                transcript = result.readingText; meetingSegments = result.readingSegments; completedURL = document
+                transcript = result.readingText; meetingParagraphs = result.readingParagraphs; completedURL = document
                 sourceTitle = result.meeting?.calendar_event?.title.nonempty ?? "Saved meeting"
                 meeting.manifest = result.meeting
                 meeting.coverageChanged = result.meeting?.hasCoverageChanges == true
@@ -535,11 +535,11 @@ final class Workspace {
         }
         if message.type == "update" {
             transcript = message.data.conversation?.text ?? message.data.text ?? transcript
-            meetingSegments = message.data.conversation?.segments ?? message.data.segments ?? []
+            meetingParagraphs = message.data.conversation?.readingParagraphs ?? message.data.segments ?? []
         }
         if message.type == "completed" {
             transcript = message.data.result?.readingText ?? transcript
-            meetingSegments = message.data.result?.readingSegments ?? []
+            meetingParagraphs = message.data.result?.readingParagraphs ?? []
         }
     }
 
@@ -547,7 +547,7 @@ final class Workspace {
         sourceTitle = message.data.result?.meeting?.calendar_event?.title.nonempty ?? sourceTitle
         completedURL = message.data.output_path.map { URL(fileURLWithPath: $0) }
         transcript = message.data.result?.readingText ?? transcript
-        meetingSegments = message.data.result?.readingSegments ?? []
+        meetingParagraphs = message.data.result?.readingParagraphs ?? []
         status = meeting.status
     }
 
@@ -632,7 +632,7 @@ final class Workspace {
     private func recordingBegan(shortcut: Bool) {
         guard operation == nil, !meeting.isActive, !shuttingDown else { return }
         meeting.clearPresentation()
-        meetingSegments = []
+        meetingParagraphs = []
         deliveryID = UUID()
         deliveryProcess?.cancel()
         deliveryTask?.cancel()
@@ -645,7 +645,7 @@ final class Workspace {
     private func dictationCompleted(_ event: RecordingEvent) {
         guard operation == nil, !meeting.isActive, !shuttingDown else { return }
         meeting.clearPresentation()
-        meetingSegments = []
+        meetingParagraphs = []
         guard let result = event.data.result else { return }
         completedURL = event.data.output_path.map { URL(fileURLWithPath: $0) }
         transcript = result.text
@@ -746,7 +746,7 @@ final class Workspace {
         guard canCopy, let installation else { return }
         let source = pane == .notes ? notesURL : completedURL
         guard let source else { return }
-        let format = pane == .notes ? "markdown" : "compact"
+        let format = pane == .notes ? "markdown" : meetingParagraphs.isEmpty ? "compact" : "plain"
         let process = CLIProcess()
         activeProcess = process; operation = "Copying"; cancelRequested = false
         jobTask = Task {

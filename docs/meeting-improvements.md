@@ -6,7 +6,7 @@ next; preserve shared noninteractive CLI behavior and document changes with code
 | Order | Improvement | Status |
 | --- | --- | --- |
 | 1 | One reading transcript instead of repeated microphone/system text | Complete; shared CLI/native acceptance passed. |
-| 2 | Readable paragraphs, broken by speaker, pause or length | Pending. |
+| 2 | Readable paragraphs, broken by speaker, pause or length | Complete; shared rendering and native acceptance passed. |
 | 3 | Follow live text; detach on scrolling up and reattach at the bottom | Pending. |
 | 4 | One app installation and running instance | Pending. |
 | 5 | Real-time individual speaker separation | Pending; inspect available local diarization execution paths before implementation. |
@@ -32,8 +32,28 @@ is presented as a speaker identity in the reading view. Ambiguous duplicates can
 remain, and coincident very similar speech can be merged; channel JSON and audio
 remain available for review.
 
-This first step retains segment boundaries. Paragraph layout and actual individual
-speaker labels are the next independent steps.
+Individual speaker labeling is a later independent step; capture-source names are
+not treated as people.
+
+## Prose paragraphs
+
+`conversation.segments` preserves recognition-cue boundaries. The additional
+`conversation.paragraphs` groups them for reading; `conversation.text` separates
+paragraphs with blank lines. The same Rust function serves live snapshots, final
+documents, older saved documents, the native reader and exports. Swift only lays
+out those supplied paragraphs, with a bounded reading width and selectable text.
+
+A paragraph breaks on a speaker change, a pause over 1.8 seconds, a span over
+45 seconds, or a word/length limit (100 words, with a 700-character merge limit).
+Oversized cues split near sentence punctuation when available. Paragraph timings
+bound their source cues; splitting a cue does not invent word-level timestamps.
+All original cue text/timing remains available in `segments` and channel evidence.
+An unknown speaker stays unknown until actual speaker evidence is available.
+
+Plain exports and the meeting Copy action preserve paragraph breaks. Timestamped
+text and speaker exports use paragraphs; SRT/VTT retain individual cue timing.
+Compact output remains explicitly compact. Agent input retains timed cues.
+Older conversation objects without paragraphs are rebuilt from their segments.
 
 ## Unified transcript validation
 
@@ -45,3 +65,12 @@ export and notes checks passed; two process-inspection assertions required a
 rerun outside the sandbox because `ps` was denied. All native client/presenter
 checks and the isolated Rust regression passed. Tests use explicit audio/model
 fixtures; they do not claim acoustic echo cancellation or new native capture coverage.
+
+## Paragraph validation
+
+Five hundred generated long/Unicode inputs preserve every word across paragraph
+boundaries and keep the word limit. Explicit checks cover cue joining, pauses,
+speaker changes and duration limits. Process E2E compares plain exports with the
+JSON paragraph text and verifies that subtitle cues and original channel data
+remain intact. All 48 affected process checks, 41 native client/presenter checks,
+and the isolated Rust suite (236 library checks plus 26 CLI checks) passed.

@@ -248,21 +248,23 @@ struct ContentView: View {
                 }
             } else {
                 ScrollView {
-                    if workspace.pane == .transcript && !workspace.meetingSegments.isEmpty {
-                        LazyVStack(alignment: .leading, spacing: 20) {
-                            ForEach(Array(workspace.meetingSegments.enumerated()), id: \.offset) { index, segment in
+                    if workspace.pane == .transcript && !workspace.meetingParagraphs.isEmpty {
+                        LazyVStack(alignment: .leading, spacing: 18) {
+                            ForEach(Array(workspace.meetingParagraphs.enumerated()), id: \.offset) { index, segment in
                                 VStack(alignment: .leading, spacing: 5) {
                                     if let speaker = segment.speaker {
                                         Text(speaker).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                                     }
-                                    Text(segment.text).font(.system(size: 16)).lineSpacing(5).textSelection(.enabled)
+                                    Text(segment.text).font(.system(size: 17)).lineSpacing(6).textSelection(.enabled)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .accessibilityElement(children: .combine)
-                                .accessibilityIdentifier("meetingSegment-\(index)")
+                                .accessibilityIdentifier("meetingParagraph-\(index)")
                             }
                         }
+                        .frame(maxWidth: 760, alignment: .leading)
                         .padding(24)
+                        .frame(maxWidth: .infinity)
                         .accessibilityIdentifier("meetingTranscript")
                     } else {
                         Text(workspace.displayedText)

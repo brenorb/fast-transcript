@@ -69,6 +69,23 @@ class TranscriptExportCLI(unittest.TestCase):
         self.assertEqual(document['conversation']['text'], speech)
         self.assertEqual(self.source.read_bytes(), original)
 
+    def test_meeting_prose_groups_chunks_but_keeps_subtitle_cues_and_all_words(self):
+        segments = [dict(start_s=start, end_s=end, text=text, speaker='System') for start,end,text in
+                    [(0,1,'The first sentence.'),(1.1,2,'The next sentence.'),(5,6,'After a pause.')]]
+        self.document.update(transcript_source='local-meeting-channels', segments=segments, text='raw')
+        self.source.write_text(json.dumps(self.document))
+        expected = 'The first sentence. The next sentence.\n\nAfter a pause.'
+        plain = self.export(self.source,'--format','plain','--stdout').stdout.decode().strip()
+        self.assertEqual(plain, expected)
+        doc = json.loads(self.export(self.source,'--format','json','--stdout').stdout)
+        self.assertEqual(doc['conversation']['text'], plain)
+        self.assertEqual(len(doc['conversation']['paragraphs']), 2)
+        self.assertEqual(len(doc['conversation']['segments']), 3)
+        self.assertEqual(doc['segments'], segments)
+        srt = self.export(self.source,'--format','srt','--stdout').stdout.decode()
+        self.assertEqual(srt.count(' --> '),3)
+        self.assertEqual([p['text'] for p in doc['conversation']['paragraphs']], plain.split('\n\n'))
+
     def test_document_completed_event_and_jsonl_stdin_produce_identical_exports(self):
         events = [dict(version=1, job_id='j', sequence=i, type=kind, data=data)
                   for i, (kind, data) in enumerate([('started', {}), ('update', {'text': 'partial'}),

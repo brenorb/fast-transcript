@@ -171,13 +171,13 @@ pub(crate) fn cleaned_benchmark_result(result: &BenchmarkResult) -> BenchmarkRes
             .collect::<Vec<_>>()
     });
     if let Some(view) = &mut cleaned.conversation {
-        view.text = clean_pathological_repeated_words(&view.text);
         view.segments = view
             .segments
             .iter()
             .map(cleaned_transcript_segment)
             .collect();
     }
+    conversation::prepare(&mut cleaned);
     cleaned
 }
 
@@ -364,24 +364,30 @@ pub(crate) fn render_output(
     let mut reading = effective_result.clone();
     if let Some(view) = &effective_result.conversation {
         reading.text = view.text.clone();
-        reading.segments = Some(view.segments.clone());
+        reading.segments = Some(if matches!(output_format, OutputFormat::Subtitle(_)) {
+            view.segments.clone()
+        } else {
+            view.paragraphs.clone()
+        });
     }
     let effective_result = &reading;
+    let paragraphs = effective_result.conversation.is_some();
 
     match output_format {
         OutputFormat::Json => serde_json::to_string_pretty(effective_result).map_err(Into::into),
         OutputFormat::Speakers(speakers_format) => Ok(render_speaker_lines(
             require_segments_for_output(effective_result, "speaker-aware text")?,
             speakers_format,
-            true,
+            !paragraphs,
         )
-        .join("\n")),
+        .join(if paragraphs { "\n\n" } else { "\n" })),
+        OutputFormat::Text(TextFormat::Plain) if paragraphs => Ok(effective_result.text.clone()),
         OutputFormat::Text(TextFormat::Plain) => Ok(render_plain_text(effective_result)),
         OutputFormat::Text(TextFormat::Compact) => Ok(render_compact_text(effective_result)),
         OutputFormat::Text(TextFormat::Timestamped) => Ok(render_timestamped_text_lines(
             require_segments_for_output(effective_result, "timestamped text")?,
         )
-        .join("\n")),
+        .join(if paragraphs { "\n\n" } else { "\n" })),
         OutputFormat::Subtitle(SubtitleFormat::Srt) => Ok(render_srt(require_segments_for_output(
             effective_result,
             "SRT subtitles",

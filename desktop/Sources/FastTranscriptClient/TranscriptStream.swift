@@ -7,11 +7,14 @@ public struct TranscriptSnapshot: Decodable, Equatable, Sendable {
     public let conversation: Conversation?
     public var readingText: String { conversation?.text ?? text }
     public var readingSegments: [TranscriptSegment] { conversation?.segments ?? segments ?? [] }
+    public var readingParagraphs: [TranscriptSegment] { conversation?.readingParagraphs ?? segments ?? [] }
 }
 
 public struct Conversation: Decodable, Equatable, Sendable {
     public let text: String
     public let segments: [TranscriptSegment]
+    public let paragraphs: [TranscriptSegment]?
+    public var readingParagraphs: [TranscriptSegment] { paragraphs ?? segments }
 }
 
 public struct TranscriptSegment: Decodable, Equatable, Sendable {

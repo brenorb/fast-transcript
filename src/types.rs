@@ -178,4 +178,6 @@ pub(crate) struct BenchmarkResult {
 pub(crate) struct Conversation {
     pub(crate) text: String,
     pub(crate) segments: Vec<TranscriptSegment>,
+    #[serde(default)]
+    pub(crate) paragraphs: Vec<TranscriptSegment>,
 }

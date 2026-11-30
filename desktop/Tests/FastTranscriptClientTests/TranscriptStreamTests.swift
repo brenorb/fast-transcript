@@ -3,6 +3,17 @@ import XCTest
 @testable import FastTranscriptClient
 
 final class TranscriptStreamTests: XCTestCase {
+    func testReadingParagraphsPreserveBackendLayoutAndLegacyFallback() throws {
+        let cue: [String: Any] = ["start_s": 0, "end_s": 1, "text": "One cue."]
+        let paragraph: [String: Any] = ["start_s": 0, "end_s": 2, "text": "One cue. The next cue."]
+        let data = try JSONSerialization.data(withJSONObject: ["text": "raw channels", "segments": [cue], "conversation": ["text": "One cue. The next cue.", "segments": [cue, cue], "paragraphs": [paragraph]]])
+        let result = try JSONDecoder().decode(TranscriptSnapshot.self, from: data)
+        XCTAssertEqual(result.readingParagraphs.map(\.text), ["One cue. The next cue."])
+        XCTAssertEqual(result.readingSegments.count, 2)
+        let legacy = try JSONDecoder().decode(TranscriptSnapshot.self, from: JSONSerialization.data(withJSONObject: ["text": "old", "segments": [cue]]))
+        XCTAssertEqual(legacy.readingParagraphs.map(\.text), ["One cue."])
+    }
+
     private func line(_ type: String, sequence: Int, data: [String: Any] = [:], job: String = "job", version: Int = 1) throws -> Data {
         var bytes = try JSONSerialization.data(withJSONObject: ["version": version, "job_id": job, "sequence": sequence, "type": type, "data": data], options: [.sortedKeys])
         bytes.append(10)

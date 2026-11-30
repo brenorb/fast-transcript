@@ -10,7 +10,7 @@ For automatic capture, enable **Record calls automatically** in the gear/menu;
 see [automatic meeting controls and acceptance](automatic-meetings.md#desktop-controls-and-acceptance). Microphone and system text appears
 in the main document as recognition arrives. Short-context text is provisional;
 the final result replaces it. The shared conversation view suppresses simultaneous
-cross-channel echoes and presents one transcript; the original channels remain in
+cross-channel echoes and presents one transcript in prose paragraphs; the original channels remain in
 JSON for review. See [meeting usability](meeting-improvements.md). Audio is saved
 independently of recognition. If
 recognition fails, the app reports that capture continues until Stop. After
