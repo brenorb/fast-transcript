@@ -1,10 +1,10 @@
 # Live speaker separation
 
-This is the in-progress fifth [meeting usability improvement](meeting-improvements.md).
-The installed app does not yet identify individual people. The first implementation
-step is a persistent, private native worker. The shared Rust meeting service now
-has speaker process ownership and audio-backed attribution; default app/CLI
-packaging and desktop acceptance remain required before release.
+This completes the fifth [meeting usability improvement](meeting-improvements.md).
+The installed macOS app and matching CLI infer anonymous speaker labels while
+recording. A persistent private native worker supplies timed voice boundaries;
+the shared Rust meeting service owns audio-backed text attribution, prose,
+exports and notes. Labels identify voices within a meeting, not real people.
 
 ## Execution path
 
@@ -32,7 +32,7 @@ It resolves the CLI's real path first, so an ordinary `fscript` symlink also
 finds the bundled private worker without an environment override.
 `FSCRIPT_MEETING_SPEAKERS_BINARY` overrides that path for development and process
 tests. A CLI installation without this private helper retains its existing
-unlabeled reading view. The installed app has not yet been rebuilt with it.
+unlabeled reading view. The canonical installed app includes the worker.
 
 Weights download locally on first use. `FSCRIPT_MEETING_SPEAKERS_MODEL_DIR` can
 override the cache root; otherwise it is
@@ -147,7 +147,8 @@ speaker labels unavailable until the helper is built and installed adjacent to
 the CLI (or selected with the development environment override).
 
 Packaging and `--version` do not initialize models or access capture devices.
-The installed app has not yet been updated while this change is being validated.
+The canonical installed app and normal shell entrypoint now include this worker;
+see installed acceptance below.
 
 The optimized hardened developer archive passed the full public A/B/A/B test
 through an ordinary `fscript` symlink with the saved Ultra model's MPS backend:
@@ -158,8 +159,29 @@ The installed macOS wheel also ran a real local-model meeting through its sole
 public entrypoint with default private-worker discovery. These are public WAV
 capture transports, not a new native-device capture claim.
 
-## Remaining release work
+## Installed GUI acceptance
 
-Update the canonical installed app and exercise its GUI before marking this
-feature complete. The installed app remains
-at the first four completed usability improvements until that acceptance passes.
+On 2026-11-30 the actual Record meeting button in the optimized hardened app
+started the public two-voice fixture with the saved Ultra/MPS model and packaged
+worker discovery. A screenshot showed Speaker 1 and Speaker 2 in one prose reader
+while recording was still active. The actual Stop meeting button completed the
+session; the final document and reader showed Speaker 1 / Speaker 2 / Speaker 1 /
+Speaker 2. The intermediate saved checkpoint also contained both identities.
+The capture transports were public prerecorded WAVs; this acceptance did not
+open native devices, identify real participants or establish general speech
+accuracy. Earlier native simultaneous microphone/system delivery acceptance is
+documented separately in [desktop meetings](desktop-meetings.md#native-audio-acceptance).
+
+The isolated test app was quit and unregistered. The unmodified matching bundle
+was installed at `/Applications/Fast Transcript.app`, with previous app/CLI bytes
+backed up and existing preferences untouched. The normal `~/.local/bin/fscript`
+now points to its bundled CLI. Reopening the canonical app preserved the Ultra
+model, Codex agent, paste setting and last-meeting availability. Process
+inspection found exactly one canonical GUI and no surviving capture or speaker
+worker. Both bundled executables reported their expected versions; strict
+signatures, native architecture and the absence of fixture environment settings
+were verified before and after installation.
+
+The remaining limits are recognition/model quality and the explicitly described
+uncertain/overlapping speech behavior; this acceptance does not imply human names
+or guaranteed identities across separate recordings.

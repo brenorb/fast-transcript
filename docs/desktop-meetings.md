@@ -146,8 +146,10 @@ session stopped with 512,671 frames per track and a completed transcript; a fres
 native UI observation showed Meeting complete. Quit then exited the app. No
 microphone was opened in this fixture test.
 
-The Finder reopen path is independently verified. Real USB/Bluetooth switching,
-a first-use OS grant flow, echo cancellation and individual participant
-diarization remain unverified. The built-in native capture and scripted route
-tests do not establish those behaviors. They are explicit coverage limits of
-the completed core live-meeting milestone.
+The Finder reopen path is independently verified. At this earlier acceptance,
+real USB/Bluetooth switching, a first-use OS grant flow, echo cancellation and
+individual participant diarization remained unverified. The built-in native
+capture and scripted route tests did not establish those behaviors. Live speaker inference was
+subsequently implemented and accepted with public two-voice transports in the
+actual GUI; see [live speaker acceptance](live-speakers.md#installed-gui-acceptance).
+That later check does not extend this earlier native-device capture coverage.

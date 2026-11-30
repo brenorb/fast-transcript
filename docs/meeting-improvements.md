@@ -9,7 +9,7 @@ next; preserve shared noninteractive CLI behavior and document changes with code
 | 2 | Readable paragraphs, broken by speaker, pause or length | Complete; shared rendering and native acceptance passed. |
 | 3 | Follow live text; detach on scrolling up and reattach at the bottom | Complete; native viewport and property checks passed. |
 | 4 | One app installation and running instance | Implemented and installed; native/process acceptance passed. |
-| 5 | Real-time individual speaker separation | Shared CLI and optimized package acceptance passed, including Ultra/MPS and normal symlink/wheel entrypoints. Installed-app GUI acceptance remains; see [live speakers](live-speakers.md). |
+| 5 | Real-time individual speaker separation | Complete; shared CLI, optimized package, live GUI buttons and canonical installation accepted. Includes Ultra/MPS and normal symlink/wheel entrypoints; see [live speakers](live-speakers.md). |
 
 ## One reading transcript
 
@@ -32,8 +32,8 @@ is presented as a speaker identity in the reading view. Ambiguous duplicates can
 remain, and coincident very similar speech can be merged; channel JSON and audio
 remain available for review.
 
-Individual speaker labeling is a later independent step; capture-source names are
-not treated as people.
+Individual speaker labeling uses the separate shared live-speaker stage described
+below; capture-source names are not treated as people.
 
 ## Prose paragraphs
 
@@ -125,3 +125,30 @@ workspace=false, the original process reopening its document, and exactly one
 installed GUI remaining. The saved meeting opened in the new prose reader; a
 screenshot verified its bounded text column and paragraph spacing. No new capture
 endpoint, permission grant or external note agent was needed for these checks.
+
+## Live speaker completion and installed entrypoints
+
+On 2026-11-30 the optimized hardened app was exercised using its actual Record
+meeting and Stop meeting buttons with isolated preferences and the public
+28-second A/B/A/B audio transports. Speaker 1 and Speaker 2 were visible before
+Stop in a single prose reader. Stop completed normally, and the saved reading
+paragraphs retained Speaker 1 / Speaker 2 / Speaker 1 / Speaker 2. Raw microphone
+and system tracks and their source transcripts remained available. No microphone
+or system capture device was opened by this fixture check.
+
+The same unmodified release bundle was installed at
+`/Applications/Fast Transcript.app`. The older regular `~/.local/bin/fscript`
+executable was backed up and replaced with a symlink to that app's bundled CLI.
+Both interfaces now use the same 1.2.0 build and adjacent private speaker worker.
+The canonical app reopened with the existing Ultra model, Codex agent, paste
+preference and last-meeting pointer preserved. Process inspection confirmed one
+canonical GUI and no leftover capture or speaker worker. Temporary acceptance
+app registration was removed; its fixtures and reports remain separate from
+user recordings.
+
+Open **Fast Transcript** from Applications or Spotlight. Click **Record meeting**,
+then **Stop meeting**; person labels need no new switch. In a terminal,
+`fscript meeting` uses the same behavior and Ctrl-C finishes the recording.
+For older sessions, **File → Transcribe saved meeting audio** or
+`fscript meeting transcribe SESSION_DIRECTORY` reruns recognition and adds labels.
+Simply opening an existing completed transcript does not rerun recognition.
