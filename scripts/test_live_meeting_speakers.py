@@ -16,11 +16,13 @@ from test_live_speakers import fixture_audio, dominant
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--binary', type=Path, required=True)
-    parser.add_argument('--speakers-binary', type=Path, required=True)
+    parser.add_argument('--speakers-binary', type=Path, help='Development override; omit to test packaged default discovery')
     parser.add_argument('--model-dir', type=Path, required=True)
+    parser.add_argument('--speech-model', default='parakeet-v3-int8')
     parser.add_argument('--report', type=Path, required=True)
     args = parser.parse_args()
     root = Path(tempfile.mkdtemp(prefix='fscript-meeting-speakers-', dir='/tmp'))
+    print(json.dumps({'acceptance_root': str(root)}), flush=True)
     source = root / 'public-two-voices.wav'
     pcm = array.array('h', (round(sample * 32768) for sample in fixture_audio()))
     if sys.byteorder != 'little': pcm.byteswap()
@@ -29,14 +31,15 @@ def main():
         audio.writeframes(pcm.tobytes())
     env = {k: v for k, v in os.environ.items() if not k.startswith('FSCRIPT_')}
     env.update(FSCRIPT_CAPTURE_TEST_WAV=str(source), FSCRIPT_SYSTEM_CAPTURE_TEST_WAV=str(source),
-               FSCRIPT_MEETING_SPEAKERS_BINARY=str(args.speakers_binary.resolve()),
                FSCRIPT_MEETING_SPEAKERS_MODEL_DIR=str(args.model_dir.resolve()),
                FSCRIPT_CONFIG_FILE=str(root / 'config.json'),
                FSCRIPT_MEETING_CONFIG_FILE=str(root / 'meeting-config.json'),
                FSCRIPT_CALENDAR_CONFIG_FILE=str(root / 'calendar-config.json'))
-    binary = str(args.binary.resolve())
+    if args.speakers_binary:
+        env['FSCRIPT_MEETING_SPEAKERS_BINARY'] = str(args.speakers_binary.resolve())
+    binary = str(args.binary.absolute())
     with (root / 'events.jsonl').open('w') as out, (root / 'stderr.log').open('w') as err:
-        run = subprocess.run([binary, 'meeting', '--json', '--duration', '28', '--model', 'parakeet-v3-int8',
+        run = subprocess.run([binary, 'meeting', '--json', '--duration', '28', '--model', args.speech_model,
                               '--output-dir', str(root / 'meetings')], env=env, stdout=out, stderr=err, timeout=150)
     assert run.returncode == 0, (root / 'stderr.log').read_text()
     events = [json.loads(line) for line in (root / 'events.jsonl').read_text().splitlines()]
@@ -56,7 +59,7 @@ def main():
         with wave.open(str(saved), 'wb') as audio:
             audio.setparams((1, 2, 16000, 0, 'NONE', 'not compressed'))
             audio.writeframes((directory / name).read_bytes())
-        batch_run = subprocess.run([binary, str(saved), '--model', 'parakeet-v3-int8', '--json', '--stdout',
+        batch_run = subprocess.run([binary, str(saved), '--model', args.speech_model, '--json', '--stdout',
                                     '--no-diarization', '--chunk', '30', '--overlap', '2'],
                                    env=env, capture_output=True, text=True, timeout=60)
         assert batch_run.returncode == 0, batch_run.stderr
@@ -70,6 +73,7 @@ def main():
     assert exported.returncode == 0, exported.stderr
     assert all(label in exported.stdout for label in identities)
     report = dict(root=str(root), capture_devices_opened=False, audio_seconds=28,
+                  worker_selection='explicit development override' if args.speakers_binary else 'packaged adjacent worker',
                   speech_model=result['model'], speaker_backend=result['speaker_diarization'],
                   voice_order=identities, live_updates=len(live),
                   raw_channels_match_independent_batch=True, labeled_export=True)

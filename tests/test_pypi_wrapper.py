@@ -1,4 +1,5 @@
 import subprocess
+import stat
 import sys
 import tempfile
 import unittest
@@ -13,6 +14,22 @@ from fscript._cli import bundled_binary_name, main  # noqa: E402
 
 
 class PyPiWrapperTests(unittest.TestCase):
+    def test_private_speaker_worker_execute_mode_is_restored_without_a_second_entrypoint(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            binary = Path(tmpdir) / bundled_binary_name()
+            worker = Path(tmpdir) / "FastTranscriptSpeakers"
+            for path in (binary, worker):
+                path.touch(); path.chmod(0o600)
+            with (
+                mock.patch("fscript._cli.bundled_binary_path", return_value=binary),
+                mock.patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0)) as run,
+                mock.patch.object(sys, "argv", ["fscript", "meeting"]),
+            ):
+                self.assertEqual(main(), 0)
+            for path in (binary, worker):
+                self.assertTrue(path.stat().st_mode & stat.S_IXUSR)
+            run.assert_called_once_with([str(binary), "meeting"], check=False)
+
     def test_bundled_binary_name(self) -> None:
         self.assertIn(bundled_binary_name(), {"fscript", "fscript.exe"})
 

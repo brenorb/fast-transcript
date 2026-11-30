@@ -52,13 +52,17 @@ def check_bundle(bundle, root, *, require_hardened=False):
     for name in ('LICENSE', 'README.md', 'FastTranscript.icns'):
         if not (bundle / 'Contents/Resources' / name).is_file():
             raise ValueError(f'App resource is missing: {name}')
+    for name in ('FluidAudio-LICENSE.txt', 'FluidAudio-NOTICE.txt'):
+        if (bundle / 'Contents/Resources' / name).read_bytes() != (root / 'resources' / name).read_bytes():
+            raise ValueError(f'Speaker dependency notice differs from source: {name}')
     cli = bundle / 'Contents/Helpers/fscript'
     minimum = check_cli_permissions(cli, root / 'resources/fscript-Info.plist')
     if info.get('LSMinimumSystemVersion') != minimum:
         raise ValueError('App and CLI deployment targets differ')
     records = []
     for relative, identifier in [('Contents/MacOS/FastTranscriptApp', 'com.brenorb.fast-transcript'),
-                                 ('Contents/Helpers/fscript', 'com.brenorb.fast-transcript.cli')]:
+                                 ('Contents/Helpers/fscript', 'com.brenorb.fast-transcript.cli'),
+                                 ('Contents/Helpers/FastTranscriptSpeakers', 'com.brenorb.fast-transcript.speakers')]:
         binary = bundle / relative
         architectures = sorted(run(['lipo', '-archs', binary], text=True).stdout.split())
         signed = signature(binary)
@@ -77,12 +81,15 @@ def check_bundle(bundle, root, *, require_hardened=False):
             if not dependency.startswith(('/System/Library/', '/usr/lib/')):
                 raise ValueError(f'Unbundled non-system library in {relative}: {dependency}')
         records.append(dict(path=relative, sha256=sha256(binary), architectures=architectures, signature=signed))
-    if records[0]['architectures'] != records[1]['architectures'] or len(records[0]['architectures']) != 1:
-        raise ValueError('App and CLI must target the same single architecture')
+    if any(r['architectures'] != records[0]['architectures'] for r in records) or len(records[0]['architectures']) != 1:
+        raise ValueError('App, CLI and speaker worker must target the same single architecture')
     architecture = records[0]['architectures'][0]
     if architecture not in ('arm64', 'x86_64'):
         raise ValueError(f'Unsupported app architecture: {architecture}')
-    if records[0]['signature']['team_id'] != records[1]['signature']['team_id']:
-        raise ValueError('App and CLI signer teams differ')
+    if any(r['signature']['team_id'] != records[0]['signature']['team_id'] for r in records):
+        raise ValueError('App, CLI and speaker worker signer teams differ')
+    worker_version = run([bundle / 'Contents/Helpers/FastTranscriptSpeakers', '--version'], text=True).stdout.strip()
+    if worker_version != 'FastTranscriptSpeakers protocol 1':
+        raise ValueError('Speaker worker protocol does not match the shared CLI')
     return dict(bundle_id=info['CFBundleIdentifier'], app_version=version,
                 minimum_macos=minimum, architecture=architecture, executables=records)

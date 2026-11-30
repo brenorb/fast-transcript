@@ -3,6 +3,8 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+import shutil
+import sys
 import time
 import unittest
 
@@ -120,6 +122,24 @@ class MeetingSpeakersCLI(unittest.TestCase):
             result = replay_events[-1]['data']['result']
             self.assertEqual(result['speaker_diarization']['detected_speaker_count'], 2)
             self.assertEqual({s.get('speaker') for s in result['conversation']['segments']}, {'Speaker 1', 'Speaker 2'})
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'Default native-worker discovery is macOS-specific')
+    def test_a_public_fscript_symlink_finds_the_private_worker_beside_its_actual_binary(self):
+        payload = self.root / 'CLI payload'
+        payload.mkdir()
+        shutil.copy2(meeting_tests.fixture.BINARY, payload / 'fscript')
+        shutil.copy2(self.root / 'speaker worker', payload / 'FastTranscriptSpeakers')
+        entry = self.root / 'fscript'
+        entry.symlink_to(payload / 'fscript')
+        self.env.pop('FSCRIPT_MEETING_SPEAKERS_BINARY')
+        arguments = self.meeting.command('--duration', 3)
+        arguments[0] = str(entry)
+        process = subprocess.Popen(arguments, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, env=self.env, cwd=self.root, bufsize=0)
+        self.addCleanup(self.meeting.stop, process)
+        events = self.meeting.through(process, 'completed')
+        self.assertEqual(process.wait(timeout=5), 0, process.stderr.read().decode())
+        self.assertEqual(events[-1]['data']['result']['speaker_diarization']['detected_speaker_count'], 2)
 
     def test_cancellation_terminates_a_worker_with_blocked_stdin(self):
         self.env['SPEAKER_HANG'] = '1'

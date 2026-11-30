@@ -42,7 +42,8 @@ print(paths.pop())
 swift_args=(--package-path "$root/desktop" --scratch-path "$root/target/desktop-build" --configuration "$configuration" --product FastTranscriptApp)
 swift build "${swift_args[@]}"
 app_bin="$(swift build "${swift_args[@]}" --show-bin-path)/FastTranscriptApp"
-python3 - "$root" "$cargo_bin" "$app_bin" "$output" "$signing_identity" "$hardened_runtime" <<'PY'
+speakers_bin="$(python3 "$root/scripts/build_speaker_worker.py" --configuration "$configuration")"
+python3 - "$root" "$cargo_bin" "$app_bin" "$speakers_bin" "$output" "$signing_identity" "$hardened_runtime" <<'PY'
 from pathlib import Path
 import os
 import plistlib
@@ -52,7 +53,7 @@ import subprocess
 import sys
 import tempfile
 
-root, cargo_binary, app_binary, output, signing_identity, hardened_runtime = sys.argv[1:]
+root, cargo_binary, app_binary, speakers_binary, output, signing_identity, hardened_runtime = sys.argv[1:]
 hardened_runtime = hardened_runtime == "true"
 root, output = Path(root), Path(output).absolute()
 sys.path.insert(0, str(root / 'scripts'))
@@ -76,8 +77,11 @@ with tempfile.TemporaryDirectory(prefix='.fast-transcript-app-', dir=output.pare
         if actual != f'{name} {version}':
             raise SystemExit(f'{name} does not match app version {version}: {actual}')
         shutil.copy2(binary, helpers / name)
+    shutil.copy2(speakers_binary, helpers / 'FastTranscriptSpeakers')
     for name in ('LICENSE', 'README.md'):
         shutil.copy2(root / name, resources / name)
+    for name in ('FluidAudio-LICENSE.txt', 'FluidAudio-NOTICE.txt'):
+        shutil.copy2(root / 'resources' / name, resources / name)
     shutil.copy2(root / 'resources/FastTranscript.icns', resources / 'FastTranscript.icns')
     info = dict(CFBundleName='Fast Transcript', CFBundleDisplayName='Fast Transcript',
                 CFBundleIdentifier='com.brenorb.fast-transcript', CFBundleExecutable='FastTranscriptApp',
@@ -95,8 +99,9 @@ with tempfile.TemporaryDirectory(prefix='.fast-transcript-app-', dir=output.pare
     signing = ['--options', 'runtime', '--entitlements', str(root / 'resources/FastTranscript.entitlements')] if hardened_runtime else []
     if signing_identity != '-': signing += ['--timestamp']
     for binary in helpers.iterdir():
+        identifier = 'com.brenorb.fast-transcript.speakers' if binary.name == 'FastTranscriptSpeakers' else 'com.brenorb.fast-transcript.cli'
         subprocess.run(['codesign', '--force', '--sign', signing_identity,
-                        '--identifier', 'com.brenorb.fast-transcript.cli', *signing, str(binary)], check=True)
+                        '--identifier', identifier, *signing, str(binary)], check=True)
     subprocess.run(['codesign', '--force', '--sign', signing_identity, *signing, str(bundle)], check=True)
     check_bundle(bundle, root, require_hardened=hardened_runtime)
     if output.is_symlink() or (output.exists() and not (output / 'Contents/Info.plist').is_file()):

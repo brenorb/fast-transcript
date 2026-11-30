@@ -1,5 +1,7 @@
 from pathlib import Path
+import os
 import re
+import sys
 
 from setuptools import find_packages, setup
 from setuptools.command.bdist_wheel import bdist_wheel as _bdist_wheel
@@ -23,6 +25,10 @@ class bdist_wheel(_bdist_wheel):
 
     def get_tag(self):
         _, _, plat = super().get_tag()
+        if sys.platform == 'darwin':
+            plat = os.environ.get('FSCRIPT_WHEEL_PLATFORM')
+            if not plat:
+                raise RuntimeError('Use scripts/build_pypi_wheel.py to derive the native macOS wheel platform')
         return "py3", "none", plat
 
 

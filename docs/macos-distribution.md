@@ -1,6 +1,7 @@
 # macOS app packaging
 
-The app and `fscript` are built together and verified as one artifact. Packaging
+The app, `fscript`, and its private native speaker worker are built together and
+verified as one artifact. Packaging
 produces a ZIP, its SHA-256 sidecar, and a machine-readable manifest. The archive
 is extracted and verified before publication; the CLI inside the extracted app
 must have the expected version, permissions, architecture and code identity.
@@ -54,14 +55,14 @@ store credentials or prompt for passwords. Configure those separately with Apple
 tools and your developer account. No notarization submission occurs in the default
 developer build.
 
-Certificate signing enables hardened runtime and secure timestamps for both the
-app and its CLI. The checked-in entitlements permit audio input and calendar
+Certificate signing enables hardened runtime and secure timestamps for the
+app, CLI and private worker. The checked-in entitlements permit audio input and calendar
 access, matching the implemented features. macOS consent is still required when
 those resources are used. No JIT, debugger, unsigned-memory or library-validation
 exceptions are added. The current executables link only system libraries; a
 developer-machine or other unbundled library dependency fails verification.
 
-Notarization requires a release build and Developer ID signatures on both
+Notarization requires a release build and Developer ID signatures on all three
 executables. The script submits an initial ZIP with `notarytool --wait`, requires
 an Accepted receipt with a submission ID, staples/validates the ticket, and runs
 Gatekeeper assessment. It then archives and verifies the stapled app. The output
@@ -87,10 +88,12 @@ and [notarization/stapling](https://developer.apple.com/documentation/security/n
 - `archive`: ZIP basename and SHA-256; the sidecar uses the same digest.
 - `notarization`: accepted submission ID/status, or null.
 
-The app/CLI versions and signer teams must agree. Permission descriptions must
+The app/CLI versions and all three signer teams must agree. The speaker worker's
+protocol version, pinned SDK notices and single architecture are verified too.
+Permission descriptions must
 match the shared source template; microphone, system-audio and calendar strings
 are present in the app and embedded native CLI metadata. Hardened executables
-must have exactly the checked-in resource entitlements. Both code signatures,
+must have exactly the checked-in resource entitlements. All three code signatures,
 bundle resources, minimum OS and executable hashes are checked again after ZIP
 extraction. The app targets macOS 14.2 or later and is built for the host's actual
 single architecture; this workflow does not claim a universal app.

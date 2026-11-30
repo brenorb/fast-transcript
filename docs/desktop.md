@@ -33,7 +33,7 @@ A second launch reopens the existing instance and exits without starting helpers
 capture or another watcher. CLI jobs retain their existing independent behavior.
 Quit the installed app before deliberately testing another development build.
 
-From a checkout with Rust, Swift, and macOS developer tools:
+From a checkout with Rust, Swift 6, and macOS developer tools:
 
 ```bash
 scripts/build_macos_app.sh

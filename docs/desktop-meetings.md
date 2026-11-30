@@ -6,6 +6,12 @@ No audio capture, model loading, resampling, transcript merging, recovery policy
 or note-agent adapter is implemented in Swift.
 
 For manual capture, click **Record meeting**, then **Stop meeting**.
+New macOS recordings infer anonymous **Speaker 1**, **Speaker 2**, etc. locally
+while text arrives. Voice boundaries and text are provisional; overlapping or
+uncertain speech can remain unlabeled. No enrollment or extra button is needed.
+See [live speaker execution and acceptance](live-speakers.md). Older recordings
+can gain labels through **File → Transcribe saved meeting audio**; opening an
+existing completed document alone does not run recognition again.
 For automatic capture, enable **Record calls automatically** in the gear/menu;
 see [automatic meeting controls and acceptance](automatic-meetings.md#desktop-controls-and-acceptance). Microphone and system text appears
 in the main document as recognition arrives. Short-context text is provisional;

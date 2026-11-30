@@ -30,6 +30,9 @@ def run_binary(binary: Path) -> int:
         return 1
 
     ensure_executable(binary)
+    worker = binary.with_name("FastTranscriptSpeakers")
+    if worker.is_file():
+        ensure_executable(worker)
     completed = subprocess.run([str(binary), *sys.argv[1:]], check=False)
     return completed.returncode
 

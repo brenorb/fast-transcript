@@ -111,6 +111,13 @@ class MacOSPackage(unittest.TestCase):
         self.assertIn('calendar', help_text)
         self.assertIn('meeting', help_text)
         self.assertFalse((self.app / 'Contents/Helpers/fscriptctl').exists())
+        model_dir = self.extracted / 'must-not-create-speaker-models'
+        environment = dict(os.environ, FSCRIPT_MEETING_SPEAKERS_MODEL_DIR=str(model_dir))
+        private = subprocess.check_output([str(self.app / 'Contents/Helpers/FastTranscriptSpeakers'), '--version'], env=environment, text=True)
+        self.assertEqual(private.strip(), 'FastTranscriptSpeakers protocol 1')
+        self.assertFalse(model_dir.exists(), 'Packaging/version checks must not initialize speech models')
+        self.assertEqual({record['path'] for record in self.manifest['app']['executables']}, {
+            'Contents/MacOS/FastTranscriptApp', 'Contents/Helpers/fscript', 'Contents/Helpers/FastTranscriptSpeakers'})
 
     def test_installed_cli_defaults_and_structured_output_match_independent_pcm_hash(self):
         from tests import test_media_range_cli as media

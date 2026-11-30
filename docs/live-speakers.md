@@ -26,7 +26,10 @@ gaps, repeats and oversized requests fail instead of silently resetting identity
 This worker opens no capture devices, knows no transcript text, and stores neither
 audio nor voice embeddings. It is an implementation detail, not another public
 command. Public use remains `fscript meeting` and the app's Record meeting button.
-The shared meeting service discovers the worker beside its own CLI binary.
+The shared meeting service discovers the worker beside its own CLI binary or
+in the adjacent `../libexec` directory for package-manager installations.
+It resolves the CLI's real path first, so an ordinary `fscript` symlink also
+finds the bundled private worker without an environment override.
 `FSCRIPT_MEETING_SPEAKERS_BINARY` overrides that path for development and process
 tests. A CLI installation without this private helper retains its existing
 unlabeled reading view. The installed app has not yet been rebuilt with it.
@@ -123,8 +126,40 @@ It requires A/B/A/B labels before Stop and in the completed prose, speaker expor
 and raw-channel equivalence to independent batch inference on the exact saved PCM.
 The public WAVs are explicitly paced capture transports, not native-device proof.
 
+## Distribution
+
+The app builder, macOS CLI release archive and macOS PyPI wheel use the same
+`scripts/build_speaker_worker.py` builder. The app bundles the private executable
+beside `fscript`, signs it before signing the app, and verifies matching
+architecture, signing team, system-only dynamic dependencies and protocol.
+FluidAudio's pinned source license and notice accompany each native distribution.
+The public executable and Python console entrypoint remain only `fscript`.
+The wheel repairs the private worker's execute bit when necessary.
+Its platform tag is derived from the actual native binaries, not the build
+Python's deployment target. macOS wheel compatibility tags use whole major
+versions for macOS 11 and later, so a native 14.2 requirement is conservatively
+tagged 15.0. App and standalone CLI builds retain their native 14.2 minimum.
+See the primary [packaging tag implementation](https://github.com/pypa/packaging/blob/main/src/packaging/tags.py).
+
+The native helper is macOS-specific. Linux builds retain ordinary transcription,
+capture and unlabeled conversations. Building only the Rust crate also leaves
+speaker labels unavailable until the helper is built and installed adjacent to
+the CLI (or selected with the development environment override).
+
+Packaging and `--version` do not initialize models or access capture devices.
+The installed app has not yet been updated while this change is being validated.
+
+The optimized hardened developer archive passed the full public A/B/A/B test
+through an ordinary `fscript` symlink with the saved Ultra model's MPS backend:
+two identities appeared before Stop, returning voices kept their IDs, both raw
+channels matched independent batch inference on their saved PCM, and speaker
+exports retained the labels. The native CPU model passed the same check earlier.
+The installed macOS wheel also ran a real local-model meeting through its sole
+public entrypoint with default private-worker discovery. These are public WAV
+capture transports, not a new native-device capture claim.
+
 ## Remaining release work
 
-Bundle/distribute the private worker for CLI and app use and exercise the GUI
-before marking this feature complete. The installed app remains at the first four
-completed usability improvements until the full integration is accepted.
+Update the canonical installed app and exercise its GUI before marking this
+feature complete. The installed app remains
+at the first four completed usability improvements until that acceptance passes.

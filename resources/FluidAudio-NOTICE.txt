@@ -1,0 +1,9 @@
+Fast Transcript's private FastTranscriptSpeakers worker statically includes
+FluidAudio, pinned at revision 6ef369d079500ea3360721cb83a5650e0247d721.
+Source: https://github.com/FluidInference/FluidAudio
+License: Apache License 2.0; see FluidAudio-LICENSE.txt.
+
+The worker's integration code is part of Fast Transcript. FluidAudio source is
+used without modification. Its LS-EEND model weights are downloaded separately
+from https://huggingface.co/FluidInference/ls-eend-coreml on first use and are not
+included in this distribution.

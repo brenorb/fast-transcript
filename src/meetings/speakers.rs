@@ -48,9 +48,14 @@ fn binary() -> Option<PathBuf> {
     if !cfg!(target_os = "macos") {
         return None;
     }
-    let executable = std::env::current_exe().ok()?;
-    let path = executable.parent()?.join("FastTranscriptSpeakers");
-    crate::executables::is_executable_file(&path).then_some(path)
+    let executable = std::env::current_exe().ok()?.canonicalize().ok()?;
+    let directory = executable.parent()?;
+    [
+        directory.join("FastTranscriptSpeakers"),
+        directory.join("../libexec/FastTranscriptSpeakers"),
+    ]
+    .into_iter()
+    .find(|path| crate::executables::is_executable_file(path))
 }
 
 impl Speakers {

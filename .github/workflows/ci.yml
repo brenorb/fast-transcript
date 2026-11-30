@@ -134,3 +134,15 @@ jobs:
           set -euo pipefail
           artifact="$(python3 scripts/package_macos_app.py --debug --hardened-runtime --output-dir target/macos-package)"
           FSCRIPT_MACOS_PACKAGE_DIR="$artifact" FSCRIPT_EXPECTED_SOURCE_REVISION="$GITHUB_SHA" python3 -m unittest tests/test_macos_package.py
+      - name: macOS release wheel, private worker and installed entrypoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --release --locked
+          python3 -m venv target/wheel-build-env
+          target/wheel-build-env/bin/python -m pip install build
+          target/wheel-build-env/bin/python scripts/build_pypi_wheel.py --out-dir dist-pypi
+          target/wheel-build-env/bin/python -m unittest tests/test_release_artifacts.py tests/test_pypi_wrapper.py tests/test_meeting_speakers_cli.py
+          python3 -m venv target/wheel-smoke
+          target/wheel-smoke/bin/python -m pip install --no-index dist-pypi/*.whl
+          target/wheel-smoke/bin/fscript --version

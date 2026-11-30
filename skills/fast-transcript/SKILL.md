@@ -86,6 +86,13 @@ inspect a durable checkpoint and `meeting recover DIR` only after an interrupted
 owner exits. The optional conversation object is the shared reading view used by the desktop,
 exports and notes; its paragraphs provide the prose layout while its segments
 retain cue timing. Original text/segments retain separate channel evidence.
+Packaged macOS builds infer anonymous, session-local Speaker 1, Speaker 2, etc.
+while the meeting runs, using a bundled local streaming model. Read those person
+labels from conversation segments/paragraphs, not from Microphone/System source
+labels. Uncertain or overlapping speech can remain unlabeled. A speaker_status
+event with state unavailable is nonfatal: capture and ordinary ASR continue.
+No extra command or enabling flag is needed. The same path labels saved-session
+transcription; raw channel evidence remains available for review.
 Live snapshots are `transcript.partial.json`; only
 `transcript.json` is complete and ready for final export/notes. Final text uses
 longer context and can revise the preview. Plain output prints its final path on

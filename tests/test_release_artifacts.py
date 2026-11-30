@@ -1,4 +1,6 @@
 import stat
+import sys
+import re
 import subprocess
 import tempfile
 import unittest
@@ -60,12 +62,30 @@ class ReleaseArtifactTests(unittest.TestCase):
                 self.assertIn("fscript = fscript._cli:main", entrypoints)
                 self.assertEqual([line for line in entrypoints.splitlines() if " = " in line], ["fscript = fscript._cli:main"])
                 self.assertFalse(any(member.endswith("/bin/fscriptctl") for member in archive.namelist()))
+                if sys.platform == 'darwin':
+                    helper = next(member for member in archive.namelist() if member.endswith('/bin/FastTranscriptSpeakers'))
+                    extracted = Path(tmpdir) / 'FastTranscriptSpeakers'
+                    extracted.write_bytes(archive.read(helper))
+                    extracted.chmod(0o755)
+                    self.assertEqual(run_cli(extracted, '--version').strip(), 'FastTranscriptSpeakers protocol 1')
+                    tag = re.search(r'macosx_(\d+)_(\d+)_(arm64|x86_64)\.whl$', wheel.name)
+                    self.assertIsNotNone(tag)
+                    target = tuple(map(int, tag.group(1, 2)))
+                    for native in (RELEASE_BINARY, extracted):
+                        commands = subprocess.check_output(['otool', '-l', str(native)], text=True)
+                        minimum = re.search(r'\bminos ([0-9.]+)', commands)[1]
+                        self.assertGreaterEqual(target, tuple(map(int, minimum.split('.')[:2])))
+                        self.assertEqual(subprocess.check_output(['lipo', '-archs', str(native)], text=True).strip(), tag[3])
+                    for name in ('FluidAudio-LICENSE.txt', 'FluidAudio-NOTICE.txt'):
+                        member = next(member for member in archive.namelist() if member.endswith('/bin/' + name))
+                        self.assertEqual(archive.read(member), (ROOT / 'resources' / name).read_bytes())
                 for name in ("fscript",):
                     with self.subTest(name=name):
                         members = [member for member in archive.namelist() if member.endswith(f"/bin/{name}")]
                         self.assertEqual(len(members), 1, f"expected one bundled {name} in {wheel.name}")
                         extracted = Path(tmpdir) / name
                         extracted.write_bytes(archive.read(members[0]))
+                        self.assertEqual(extracted.read_bytes(), RELEASE_BINARY.with_name(name).read_bytes())
                         extracted.chmod(extracted.stat().st_mode | stat.S_IXUSR)
                         for flag in ("--version", "--help", "--manual", "--man-page"):
                             self.assertEqual(run_cli(extracted, flag), run_cli(RELEASE_BINARY.with_name(name), flag))

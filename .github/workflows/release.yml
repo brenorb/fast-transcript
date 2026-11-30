@@ -45,7 +45,14 @@ jobs:
           mkdir -p dist/staging
           cp target/release/fscript dist/staging/
           cp README.md LICENSE dist/staging/
-          tar -C dist/staging -czf "dist/${archive}" fscript README.md LICENSE
+          files=(fscript README.md LICENSE)
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            worker="$(python3 scripts/build_speaker_worker.py)"
+            cp "$worker" dist/staging/FastTranscriptSpeakers
+            cp resources/FluidAudio-LICENSE.txt resources/FluidAudio-NOTICE.txt dist/staging/
+            files+=(FastTranscriptSpeakers FluidAudio-LICENSE.txt FluidAudio-NOTICE.txt)
+          fi
+          tar -C dist/staging -czf "dist/${archive}" "${files[@]}"
           shasum -a 256 "dist/${archive}" > "dist/${archive}.sha256"
       - name: Build PyPI wheel
         run: uv run --no-project --with build python scripts/build_pypi_wheel.py --out-dir dist-pypi

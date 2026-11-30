@@ -3,6 +3,8 @@
 The [meeting usability follow-up](meeting-improvements.md) defines the shared
 `conversation` reading view in saved documents and live updates. Original channel
 segments remain diagnostic evidence; default exports and notes use the reading view.
+On packaged macOS builds, [local live speaker separation](live-speakers.md) fills
+that reading view with anonymous person labels using the same loaded ASR engine.
 
 Roadmap milestone 6 is complete. The meeting CLI connects shared capture,
 continuous normalization, durable storage, incremental inference, final export,
@@ -104,6 +106,7 @@ Diagnostics go to stderr; quiet suppresses status without removing result events
 | source_status | Bounded source snapshots: track, ready/reconnecting/receiving state, and optional reason; durable coverage lives in the manifest |
 | recording | Both capture adapters are ready, independently of model loading |
 | model_ready | One shared model is loaded for both tracks; includes model metadata and load time |
+| speaker_status | Nonfatal speaker-worker failure: state is unavailable, message explains the failure; capture and ordinary ASR continue |
 | update | Provisional full text/segments, newly printable addition, and transcript.partial.json output_path |
 | recognition_error | Recognition failed; recording_continues reflects whether capture is still active |
 | saved | Both tracks were closed, synced, and marked stopped; includes final manifest |
