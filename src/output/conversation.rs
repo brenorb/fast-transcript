@@ -47,6 +47,21 @@ fn echo(a: &TranscriptSegment, aw: &[String], b: &TranscriptSegment, bw: &[Strin
 }
 
 pub(crate) fn from_channels(channels: &[TranscriptSegment]) -> Conversation {
+    reconcile(channels, |_| None)
+}
+
+/// Keep capture-source evidence separate from a person's session identity.
+pub(crate) fn from_identified_channels(
+    channels: &[(TranscriptSegment, Option<String>)],
+) -> Conversation {
+    let sources: Vec<_> = channels.iter().map(|(cue, _)| cue.clone()).collect();
+    reconcile(&sources, |index| channels[index].1.clone())
+}
+
+fn reconcile(
+    channels: &[TranscriptSegment],
+    identity: impl Fn(usize) -> Option<String>,
+) -> Conversation {
     let tokens: Vec<_> = channels.iter().map(|s| words(&s.text)).collect();
     let mut candidates: Vec<_> = (0..channels.len())
         .filter(|&i| !tokens[i].is_empty())
@@ -88,7 +103,7 @@ pub(crate) fn from_channels(channels: &[TranscriptSegment]) -> Conversation {
         .map(|index| {
             let mut segment = channels[index].clone();
             // A capture source is not a person's identity.
-            segment.speaker = None;
+            segment.speaker = identity(index);
             segment
         })
         .collect();
@@ -186,6 +201,35 @@ mod tests {
         assert_eq!(view.segments.len(), 2);
         assert_eq!(view.segments[0].text, raw[0].text);
         assert!(view.segments.iter().all(|s| s.speaker.is_none()));
+    }
+
+    #[test]
+    fn channel_reconciliation_preserves_person_identity_and_speaker_paragraphs() {
+        let channels = vec![
+            (
+                segment(
+                    0.,
+                    4.,
+                    "Please send the final proposal tomorrow.",
+                    "Microphone",
+                ),
+                Some("Speaker 1".into()),
+            ),
+            (
+                segment(0., 4., "Please send the final proposal tomorrow.", "System"),
+                Some("Speaker 1".into()),
+            ),
+            (
+                segment(4., 6., "I will do that.", "System"),
+                Some("Speaker 2".into()),
+            ),
+        ];
+        let view = from_identified_channels(&channels);
+        assert_eq!(view.segments.len(), 2);
+        assert_eq!(view.paragraphs.len(), 2);
+        assert_eq!(view.paragraphs[0].speaker.as_deref(), Some("Speaker 1"));
+        assert_eq!(view.paragraphs[1].speaker.as_deref(), Some("Speaker 2"));
+        assert_eq!(channels[0].0.speaker.as_deref(), Some("Microphone"));
     }
 
     #[test]

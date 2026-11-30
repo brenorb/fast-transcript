@@ -79,4 +79,28 @@ final class MeetingStreamTests: XCTestCase {
         _ = try early.append(ready)
         XCTAssertThrowsError(try early.finish(exitStatus: 0))
     }
+
+    func testSpeakerFailureIsNonfatalAndPersonLabelsRemainInTheSharedReadingView() throws {
+        let reading: [String: Any] = ["text": "First voice.\n\nSecond voice.", "segments": [
+            ["start_s": 0, "end_s": 1, "text": "First voice.", "speaker": "Speaker 1"],
+            ["start_s": 1, "end_s": 2, "text": "Second voice.", "speaker": "Speaker 2"],
+        ]]
+        let result: [String: Any] = ["text": "Original channel evidence", "conversation": reading, "meeting": manifest]
+        let bytes = try line("ready", 0, id: nil, ["requires_start": true])
+            + line("started", 1, ["directory": directory])
+            + line("speaker_status", 2, ["state": "unavailable", "message": "Speaker labels unavailable; transcription continues"])
+            + line("model_ready", 3)
+            + line("update", 4, ["text": "Original channel evidence", "conversation": reading])
+            + line("saved", 5, ["directory": directory, "manifest": manifest])
+            + line("completed", 6, ["directory": directory, "output_path": directory + "/transcript.json", "result": result])
+        var decoder = MeetingStreamDecoder(mode: .live)
+        let events = try decoder.append(bytes)
+        try decoder.finish(exitStatus: 0)
+        XCTAssertTrue(decoder.completed)
+        XCTAssertNil(decoder.errorMessage)
+        XCTAssertEqual(events.last?.data.result?.readingParagraphs.map(\.speaker), ["Speaker 1", "Speaker 2"])
+        var invalid = MeetingStreamDecoder(mode: .live)
+        let prefix = try line("ready", 0, id: nil, ["requires_start": true]) + line("started", 1, ["directory": directory])
+        XCTAssertThrowsError(try invalid.append(prefix + line("speaker_status", 2, ["state": "unavailable"])))
+    }
 }

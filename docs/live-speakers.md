@@ -2,8 +2,9 @@
 
 This is the in-progress fifth [meeting usability improvement](meeting-improvements.md).
 The installed app does not yet identify individual people. The first implementation
-step is a persistent, private native worker; Rust meeting integration, attribution
-of transcript words and desktop acceptance remain required before release.
+step is a persistent, private native worker. The shared Rust meeting service now
+has speaker process ownership and audio-backed attribution; default app/CLI
+packaging and desktop acceptance remain required before release.
 
 ## Execution path
 
@@ -25,7 +26,10 @@ gaps, repeats and oversized requests fail instead of silently resetting identity
 This worker opens no capture devices, knows no transcript text, and stores neither
 audio nor voice embeddings. It is an implementation detail, not another public
 command. Public use remains `fscript meeting` and the app's Record meeting button.
-Until integration is complete, neither currently invokes this worker.
+The shared meeting service discovers the worker beside its own CLI binary.
+`FSCRIPT_MEETING_SPEAKERS_BINARY` overrides that path for development and process
+tests. A CLI installation without this private helper retains its existing
+unlabeled reading view. The installed app has not yet been rebuilt with it.
 
 Weights download locally on first use. `FSCRIPT_MEETING_SPEAKERS_MODEL_DIR` can
 override the cache root; otherwise it is
@@ -68,13 +72,59 @@ SDK download diagnostics may precede the worker's own failure diagnostic on
 stderr. CI checks for that diagnostic without requiring it to be the first line;
 stdout remains exclusively the versioned JSONL protocol.
 
-## Remaining integration
+## Shared meeting attribution
 
-The Rust meeting controller must own discovery, startup, cancellation and failure
-of this worker, feed synchronized channel audio without delaying first text, and
-retain raw source evidence. Coarse ASR cues that span different people need real
-audio-backed splitting; labeling a whole thirty-second cue by its majority voice
-does not satisfy the feature. Unknown or overlapping speech must not lose words.
-The same conversation object must carry labels to exports, notes and the GUI.
-Finally, bundle/distribute the private worker for CLI and app use, validate the
-real-model full path, and exercise the GUI before marking this feature complete.
+The Rust meeting worker starts the speaker process independently of ASR model
+loading. Capture continues to save both original tracks. Speaker model setup
+never delays the fast original ASR preview. Once speaker text is available,
+the reading view uses it with two seconds of model context; provisional text and
+speaker boundaries can revise. The speaker input is the synchronized, averaged
+microphone/system signal, not a person identity inferred from a capture source.
+There is one bounded in-flight JSONL request and a separate pipe writer, so a
+helper that stops reading cannot block capture or prevent cancellation.
+
+Recognition for the reading view covers received audio, including speech omitted
+from coarse original ASR cue timestamps. Rust partitions it at voice changes and
+pauses, with uncertain/overlapping regions left unlabeled. Each region is
+recognized through the same loaded speech engine in windows of at most eight
+seconds plus half a second of context. Stable windows are cached; the service
+does not rerun the entire meeting prefix. Overlap merging respects speaker changes.
+No words are divided according to guessed proportional timestamps.
+
+Original channel `text` and `segments` remain diagnostic evidence. The shared
+`conversation` carries person-labeled segments and prose paragraphs to the GUI,
+exports and notes. Additional reading-view ASR compute is included in the reported
+transcription total. Speaker-process inference and setup are not ASR timing.
+The optional `speaker_diarization` identifies the backend and observed slot count.
+
+A worker setup/inference/protocol failure emits a nonfatal `speaker_status` event
+with `state: "unavailable"` and a message. Transcription and capture continue with
+the original reading view; the desktop displays a warning. Setup has a 120-second
+bound, requests have a 30-second bound, and cancellation kills the owned job tree.
+Saved meeting transcription runs the same path without opening devices.
+
+The Rust properties cover complete audio-region coverage and ambiguous overlap.
+Process E2E checks independent PCM hashes for the recognized speaker regions,
+unchanged full-channel evidence, one persistent worker, bounded contiguous PCM,
+failure fallback and cancellation while the worker's stdin is blocked. Native
+decoding checks that speaker failure is nonfatal and person labels are retained.
+
+The complete real-ASR/local-diarization acceptance is available separately:
+
+```bash
+python3 scripts/test_live_meeting_speakers.py \
+  --binary target/debug/fscript \
+  --speakers-binary target/speakers-build/debug/FastTranscriptSpeakers \
+  --model-dir /tmp/fscript-speakers-models \
+  --report /tmp/fscript-live-meeting-speakers-report.json
+```
+
+It requires A/B/A/B labels before Stop and in the completed prose, speaker exports,
+and raw-channel equivalence to independent batch inference on the exact saved PCM.
+The public WAVs are explicitly paced capture transports, not native-device proof.
+
+## Remaining release work
+
+Bundle/distribute the private worker for CLI and app use and exercise the GUI
+before marking this feature complete. The installed app remains at the first four
+completed usability improvements until the full integration is accepted.

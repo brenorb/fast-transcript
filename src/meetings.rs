@@ -20,6 +20,9 @@ use crate::types::{BenchmarkResult, CliArgs, PreparedAudio};
 const FINAL_CHUNK_SECONDS: f64 = 30.0;
 const FINAL_OVERLAP_SECONDS: f64 = 2.0;
 
+mod attribution;
+mod speakers;
+
 static STOP: AtomicBool = AtomicBool::new(false);
 extern "C" fn signal(_: std::ffi::c_int) {
     STOP.store(true, Ordering::Relaxed);
@@ -560,6 +563,13 @@ fn transcribe_meeting(
             let _ = send.send(result);
         });
     }
+    let mut speakers = match speakers::Speakers::start() {
+        Ok(worker) => worker,
+        Err(error) => {
+            speaker_failure(events, &error)?;
+            None
+        }
+    };
     let mut loaded = crate::engine::load_engine(&options.args.model)?;
     events.send(
         "model_ready",
@@ -591,7 +601,39 @@ fn transcribe_meeting(
                 progress = true;
             }
             if tracks[index].feed(directory, available, &mut loaded, final_frames.is_none())? {
-                publish(options, events, directory, &mut tracks, &loaded)?;
+                publish(
+                    options,
+                    events,
+                    directory,
+                    &mut tracks,
+                    &mut loaded,
+                    &mut speakers,
+                )?;
+            }
+        }
+        let at_end = final_frames.is_some_and(|frames| {
+            tracks
+                .iter()
+                .zip(frames)
+                .all(|(track, end)| track.position >= end)
+        });
+        if let Some(worker) = speakers.as_mut() {
+            match worker.advance(directory, [tracks[0].position, tracks[1].position], at_end) {
+                Ok(changed) if changed && final_frames.is_none() => {
+                    publish(
+                        options,
+                        events,
+                        directory,
+                        &mut tracks,
+                        &mut loaded,
+                        &mut speakers,
+                    )?;
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    speakers.take();
+                    speaker_failure(events, &error)?;
+                }
             }
         }
         if let Some(frames) = final_frames {
@@ -600,6 +642,10 @@ fn transcribe_meeting(
                 .zip(frames)
                 .all(|(track, end)| track.position >= end)
             {
+                if speakers.as_ref().is_some_and(|worker| !worker.complete()) {
+                    std::thread::sleep(Duration::from_millis(10));
+                    continue;
+                }
                 for track in &mut tracks {
                     track.refiner.finish(|start, samples| {
                         track
@@ -607,7 +653,8 @@ fn transcribe_meeting(
                             .decode_chunk(loaded.engine.as_mut(), samples, start, true)
                     })?;
                 }
-                let result = snapshot(options, directory, &tracks, &loaded, true)?;
+                let mut result = snapshot(options, directory, &tracks, &loaded, true)?;
+                identify(events, &mut speakers, &mut result, directory, &mut loaded)?;
                 save(directory, &result, false)?;
                 events.send("transcribed", None, serde_json::json!({"directory":directory,"output_path":directory.join("transcript.json"),"result":result}))?;
                 return Ok(());
@@ -795,11 +842,34 @@ fn publish(
     events: &mut Events,
     directory: &Path,
     tracks: &mut [LiveTrack; 2],
-    loaded: &LoadedEngine,
+    loaded: &mut LoadedEngine,
+    speakers: &mut Option<speakers::Speakers>,
 ) -> Result<()> {
-    let result = snapshot(options, directory, tracks, loaded, false)?;
+    let mut result = snapshot(options, directory, tracks, loaded, false)?;
+    identify(events, speakers, &mut result, directory, loaded)?;
     save(directory, &result, true)?;
     events.send("update", None, serde_json::json!({"provisional":true,"text":result.text,"segments":result.segments,"conversation":result.conversation,"addition":additions(tracks)?,"output_path":directory.join("transcript.partial.json")}))?;
+    Ok(())
+}
+
+fn speaker_failure(events: &mut Events, error: &anyhow::Error) -> Result<()> {
+    eprintln!("speaker labels unavailable; transcription continues: {error:#}");
+    events.send("speaker_status", None, serde_json::json!({"state":"unavailable","message":format!("Speaker labels unavailable; transcription continues: {error:#}")}))
+}
+
+fn identify(
+    events: &mut Events,
+    speakers: &mut Option<speakers::Speakers>,
+    result: &mut BenchmarkResult,
+    directory: &Path,
+    loaded: &mut LoadedEngine,
+) -> Result<()> {
+    if let Some(worker) = speakers.as_mut() {
+        if let Err(error) = worker.decorate(result, directory, loaded) {
+            speakers.take();
+            speaker_failure(events, &error)?;
+        }
+    }
     Ok(())
 }
 

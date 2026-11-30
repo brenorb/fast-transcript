@@ -132,7 +132,7 @@ pub(crate) fn merge_transcript_segments(
         if let Some(last) = existing.last_mut() {
             let overlap =
                 (last.end_s.min(segment.end_s) - last.start_s.max(segment.start_s)).max(0.0);
-            if overlap > 0.0 {
+            if overlap > 0.0 && last.speaker == segment.speaker {
                 if normalized_text(&last.text) == normalized_text(&segment.text) {
                     last.end_s = last.end_s.max(segment.end_s);
                     continue;
@@ -182,6 +182,16 @@ mod tests {
     fn merge_chunk_texts_keeps_text_when_no_overlap() {
         let merged = merge_chunk_texts("Primeira frase.", "Segunda frase.");
         assert_eq!(merged, "Primeira frase. Segunda frase.");
+    }
+
+    #[test]
+    fn overlap_merging_never_combines_different_people() {
+        let mut first = transcript_segments_from_text("Yes, I agree", 0., 2.);
+        first[0].speaker = Some("Speaker 1".into());
+        let mut other = transcript_segments_from_text("Yes, I agree", 1., 3.);
+        other[0].speaker = Some("Speaker 2".into());
+        merge_transcript_segments(&mut first, other);
+        assert_eq!(first.len(), 2);
     }
 
     #[test]

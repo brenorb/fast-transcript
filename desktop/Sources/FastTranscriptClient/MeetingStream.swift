@@ -116,6 +116,9 @@ public struct MeetingStreamDecoder {
             case "model_ready":
                 guard !modelReady, !recognitionFailed else { throw ClientError("Unexpected meeting model readiness.") }
                 modelReady = true
+            case "speaker_status":
+                guard !recognitionFailed, event.data.state == "unavailable",
+                      event.data.message?.isEmpty == false else { throw ClientError("Invalid speaker status.") }
             case "update":
                 guard mode == .live, modelReady, !recognitionFailed, event.data.text != nil else { throw ClientError("Invalid live meeting update.") }
             case "recognition_error":

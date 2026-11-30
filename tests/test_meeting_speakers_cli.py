@@ -1,0 +1,104 @@
+"""Owned speaker-process E2E. Model identity quality has separate real-model gates."""
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import time
+import unittest
+
+from tests import test_meeting_cli as meeting_tests
+
+WORKER = r'''#!/usr/bin/env python3
+import json, os, sys, time
+with open(os.environ['SPEAKER_PROCESS_LOG'], 'a') as log: log.write(str(os.getpid()) + '\n')
+print(json.dumps(dict(version=1, type='ready')), flush=True)
+if os.environ.get('SPEAKER_FAIL'): raise SystemExit(3)
+if os.environ.get('SPEAKER_HANG'): time.sleep(60)
+position=0
+for line in sys.stdin:
+    request=json.loads(line)
+    finish=request['action']=='finish'
+    if not finish:
+        assert request['start_frame']==position
+        assert 0<len(request['samples'])<=16000
+        with open(os.environ['SPEAKER_AUDIO_LOG'], 'a') as log: log.write(json.dumps([position,len(request['samples'])])+'\n')
+        position+=len(request['samples'])
+    duration=position/16000
+    turns=[dict(start_s=0,end_s=min(2,duration),speaker='Speaker 1')]
+    if duration>2: turns.append(dict(start_s=2,end_s=duration,speaker='Speaker 2'))
+    turns=[t for t in turns if t['end_s']>t['start_s']]
+    print(json.dumps(dict(version=1,type='completed' if finish else 'update',processed_frames=position,replace_from_s=0,turns=turns)), flush=True)
+    if finish: break
+'''
+
+
+class MeetingSpeakersCLI(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        meeting_tests.MeetingCLI.setUpClass()
+
+    def setUp(self):
+        self.meeting = meeting_tests.MeetingCLI()
+        self.meeting.setUp()
+        self.addCleanup(self.meeting.doCleanups)
+        self.root, self.env = self.meeting.root, self.meeting.env
+        worker = self.root / 'speaker worker'
+        worker.write_text(WORKER)
+        worker.chmod(0o755)
+        self.env.update(FSCRIPT_MEETING_SPEAKERS_BINARY=str(worker),
+                        SPEAKER_PROCESS_LOG=str(self.root / 'speaker-pids'),
+                        SPEAKER_AUDIO_LOG=str(self.root / 'speaker-reads'))
+
+    def test_one_owned_worker_splits_actual_audio_and_preserves_raw_channel_evidence(self):
+        process = self.meeting.spawn('--duration', 5)
+        events = self.meeting.through(process, 'completed')
+        self.assertEqual(process.wait(timeout=5), 0, process.stderr.read().decode())
+        result = events[-1]['data']['result']
+        directory = Path(events[-1]['data']['directory'])
+        self.assertEqual(len((self.root / 'speaker-pids').read_text().splitlines()), 1)
+        requests = [json.loads(line) for line in (self.root / 'speaker-reads').read_text().splitlines()]
+        position = 0
+        for start, count in requests:
+            self.assertEqual(start, position)
+            self.assertLessEqual(count, 16000)
+            position += count
+        self.assertEqual(position, max(result['meeting']['track_frames']))
+        view = result['conversation']['segments']
+        self.assertEqual({s.get('speaker') for s in view}, {'Speaker 1', 'Speaker 2'})
+        for source, label in [('microphone.pcm', 'Microphone'), ('system.pcm', 'System')]:
+            audio = (directory / source).read_bytes()
+            expected = {hashlib.sha256(audio[:64000]).hexdigest(), hashlib.sha256(audio[64000:]).hexdigest()}
+            self.assertTrue(expected.issubset({s['text'] for s in view}), (source, expected, view))
+            raw = [s for s in result['segments'] if s['speaker'] == label]
+            self.assertEqual(len(raw), 1)
+            self.assertEqual(raw[0]['text'], hashlib.sha256(audio).hexdigest())
+        self.assertEqual(result['speaker_diarization']['detected_speaker_count'], 2)
+
+    def test_worker_failure_does_not_interrupt_transcription_or_capture(self):
+        self.env['SPEAKER_FAIL'] = '1'
+        process = self.meeting.spawn('--duration', 3)
+        events = self.meeting.through(process, 'completed')
+        self.assertEqual(process.wait(timeout=5), 0, process.stderr.read().decode())
+        self.assertTrue(any(e['type'] == 'speaker_status' and e['data']['state'] == 'unavailable' for e in events))
+        result = events[-1]['data']['result']
+        self.assertTrue(all(s.get('speaker') is None for s in result['conversation']['segments']))
+        self.assertTrue(all(count >= 3 * 16000 for count in result['meeting']['track_frames']))
+
+    def test_cancellation_terminates_a_worker_with_blocked_stdin(self):
+        self.env['SPEAKER_HANG'] = '1'
+        process = self.meeting.spawn('--control')
+        self.meeting.through(process, 'ready')
+        process.stdin.write(b'{"action":"start"}\n'); process.stdin.flush()
+        self.meeting.through(process, 'update')
+        began = time.monotonic()
+        process.stdin.write(b'{"action":"cancel"}\n'); process.stdin.flush()
+        self.meeting.through(process, 'cancelled')
+        self.assertEqual(process.wait(timeout=5), 0)
+        self.assertLess(time.monotonic() - began, 3)
+        pid = (self.root / 'speaker-pids').read_text().strip()
+        state = subprocess.run(['ps', '-p', pid, '-o', 'stat='], text=True, capture_output=True)
+        self.assertTrue(state.returncode != 0 or state.stdout.strip().startswith('Z'), state.stdout)
+
+
+if __name__ == '__main__':
+    unittest.main()
