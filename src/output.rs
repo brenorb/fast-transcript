@@ -1,5 +1,7 @@
 //! Pure rendering and cleanup of transcript results across output formats.
 
+pub(crate) mod conversation;
+
 use anyhow::{bail, Result};
 
 use crate::types::{
@@ -168,6 +170,14 @@ pub(crate) fn cleaned_benchmark_result(result: &BenchmarkResult) -> BenchmarkRes
             .map(cleaned_transcript_segment)
             .collect::<Vec<_>>()
     });
+    if let Some(view) = &mut cleaned.conversation {
+        view.text = clean_pathological_repeated_words(&view.text);
+        view.segments = view
+            .segments
+            .iter()
+            .map(cleaned_transcript_segment)
+            .collect();
+    }
     cleaned
 }
 
@@ -338,13 +348,25 @@ pub(crate) fn render_output(
     output_format: OutputFormat,
     clean_output: bool,
 ) -> Result<String> {
+    let mut prepared = result.clone();
+    conversation::prepare(&mut prepared);
     let cleaned_result;
     let effective_result = if clean_output {
-        cleaned_result = cleaned_benchmark_result(result);
+        cleaned_result = cleaned_benchmark_result(&prepared);
         &cleaned_result
     } else {
-        result
+        &prepared
     };
+
+    if matches!(output_format, OutputFormat::Json) {
+        return serde_json::to_string_pretty(effective_result).map_err(Into::into);
+    }
+    let mut reading = effective_result.clone();
+    if let Some(view) = &effective_result.conversation {
+        reading.text = view.text.clone();
+        reading.segments = Some(view.segments.clone());
+    }
+    let effective_result = &reading;
 
     match output_format {
         OutputFormat::Json => serde_json::to_string_pretty(effective_result).map_err(Into::into),
@@ -411,6 +433,7 @@ mod tests {
             transcript_source: "local-audio-local-model".to_string(),
             audio_seconds: 10.0,
             load_seconds: 1.0,
+            conversation: None,
             preview_transcribe_seconds: None,
             meeting: None,
             transcribe_seconds: 1.0,
@@ -616,6 +639,7 @@ mod tests {
             transcript_source: "local".to_string(),
             audio_seconds: 1.0,
             load_seconds: 0.1,
+            conversation: None,
             preview_transcribe_seconds: None,
             meeting: None,
             transcribe_seconds: 0.2,
@@ -650,6 +674,7 @@ mod tests {
             transcript_source: "local".to_string(),
             audio_seconds: 1.0,
             load_seconds: 0.1,
+            conversation: None,
             preview_transcribe_seconds: None,
             meeting: None,
             transcribe_seconds: 0.2,
@@ -775,6 +800,7 @@ mod tests {
             transcript_source: "local".to_string(),
             audio_seconds: 1.0,
             load_seconds: 0.1,
+            conversation: None,
             preview_transcribe_seconds: None,
             meeting: None,
             transcribe_seconds: 0.2,

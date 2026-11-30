@@ -70,6 +70,8 @@ pub(crate) const NOTES_INSTRUCTIONS: &str = "Create faithful meeting or recordin
 struct Document {
     text: String,
     segments: Option<Vec<crate::types::TranscriptSegment>>,
+    conversation: Option<crate::types::Conversation>,
+    transcript_source: Option<String>,
 }
 
 fn document(value: Value) -> Result<String> {
@@ -102,9 +104,20 @@ fn unwrap_completed(mut value: Value) -> Result<Value> {
 }
 
 fn render_document(value: Value) -> Result<String> {
-    let document: Document = serde_json::from_value(value).context(
+    let mut document: Document = serde_json::from_value(value).context(
         "expected a transcript JSON object with a text field and optional timed segments",
     )?;
+    if document.conversation.is_none()
+        && document.transcript_source.as_deref() == Some("local-meeting-channels")
+    {
+        document.conversation = Some(crate::output::conversation::from_channels(
+            document.segments.as_deref().unwrap_or_default(),
+        ));
+    }
+    if let Some(view) = document.conversation {
+        document.text = view.text;
+        document.segments = Some(view.segments);
+    }
     if let Some(segments) = document.segments.filter(|segments| !segments.is_empty()) {
         let mut lines = Vec::with_capacity(segments.len());
         for segment in segments {

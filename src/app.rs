@@ -175,6 +175,7 @@ pub(crate) fn manual_subtitle_result(
         transcript_source: "remote-manual-subtitle".to_string(),
         audio_seconds: 0.0,
         load_seconds: 0.0,
+        conversation: None,
         preview_transcribe_seconds: None,
         meeting: None,
         transcribe_seconds: 0.0,

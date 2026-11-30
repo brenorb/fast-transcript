@@ -431,7 +431,7 @@ final class Workspace {
                             switch message.type {
                             case "ready": self.status = "Transcribing…"
                             case "update": transcript = message.data.text ?? transcript
-                            case "completed": transcript = message.data.result?.text ?? transcript
+                            case "completed": transcript = message.data.result?.readingText ?? transcript
                             default: break
                             }
                         }
@@ -501,7 +501,7 @@ final class Workspace {
                 let data = try await process.output(executable: installation.executable, arguments: ["export", document.path, "--format", "json", "--stdout", "--quiet"])
                 guard !cancelRequested else { status = "Cancelled"; return }
                 let result = try JSONDecoder().decode(TranscriptSnapshot.self, from: data)
-                transcript = result.text; meetingSegments = result.segments ?? []; completedURL = document
+                transcript = result.readingText; meetingSegments = result.readingSegments; completedURL = document
                 sourceTitle = result.meeting?.calendar_event?.title.nonempty ?? "Saved meeting"
                 meeting.manifest = result.meeting
                 meeting.coverageChanged = result.meeting?.hasCoverageChanges == true
@@ -534,20 +534,20 @@ final class Workspace {
             Self.preferences.set(path, forKey: "lastMeetingDirectory")
         }
         if message.type == "update" {
-            transcript = message.data.text ?? transcript
-            meetingSegments = message.data.segments ?? []
+            transcript = message.data.conversation?.text ?? message.data.text ?? transcript
+            meetingSegments = message.data.conversation?.segments ?? message.data.segments ?? []
         }
         if message.type == "completed" {
-            transcript = message.data.result?.text ?? transcript
-            meetingSegments = message.data.result?.segments ?? []
+            transcript = message.data.result?.readingText ?? transcript
+            meetingSegments = message.data.result?.readingSegments ?? []
         }
     }
 
     private func meetingCompleted(_ message: MeetingEvent) {
         sourceTitle = message.data.result?.meeting?.calendar_event?.title.nonempty ?? sourceTitle
         completedURL = message.data.output_path.map { URL(fileURLWithPath: $0) }
-        transcript = message.data.result?.text ?? transcript
-        meetingSegments = message.data.result?.segments ?? []
+        transcript = message.data.result?.readingText ?? transcript
+        meetingSegments = message.data.result?.readingSegments ?? []
         status = meeting.status
     }
 

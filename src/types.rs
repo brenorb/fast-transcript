@@ -139,6 +139,9 @@ pub(crate) struct ModelMetadata {
 
 #[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct BenchmarkResult {
+    /// Human reading view; original channel segments remain available below.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) conversation: Option<Conversation>,
     pub(crate) input_source: String,
     pub(crate) model_dir: String,
     pub(crate) audio_path: String,
@@ -169,4 +172,10 @@ pub(crate) struct BenchmarkResult {
     pub(crate) speaker_diarization: Option<SpeakerDiarizationMetadata>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) model: Option<ModelMetadata>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub(crate) struct Conversation {
+    pub(crate) text: String,
+    pub(crate) segments: Vec<TranscriptSegment>,
 }

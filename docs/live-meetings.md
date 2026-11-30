@@ -1,5 +1,9 @@
 # Live meetings
 
+The [meeting usability follow-up](meeting-improvements.md) defines the shared
+`conversation` reading view in saved documents and live updates. Original channel
+segments remain diagnostic evidence; default exports and notes use the reading view.
+
 Roadmap milestone 6 is complete. The meeting CLI connects shared capture,
 continuous normalization, durable storage, incremental inference, final export,
 and recovery, with adaptive clock alignment. Simultaneous native microphone and

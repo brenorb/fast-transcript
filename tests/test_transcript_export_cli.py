@@ -53,6 +53,22 @@ class TranscriptExportCLI(unittest.TestCase):
         saved = self.export(conventional)
         self.assertEqual(saved.stdout.decode().strip(), str((self.root / 'lecture.transcript.txt').resolve()))
 
+    def test_legacy_meeting_exports_share_one_conversation_and_keep_raw_json(self):
+        speech = 'The complete proposal will be ready by Friday.'
+        channels = [dict(start_s=0, end_s=4, text=speech, speaker=source) for source in ['Microphone', 'System']]
+        self.document.update(transcript_source='local-meeting-channels', text='\n'.join(s['speaker'] + ': ' + speech for s in channels), segments=channels)
+        self.source.write_text(json.dumps(self.document))
+        original = self.source.read_bytes()
+        for format in ['text', 'plain', 'compact', 'speakers', 'srt', 'vtt']:
+            output = self.export(self.source, '--format', format, '--stdout').stdout.decode()
+            self.assertEqual(output.count(speech), 1, format)
+            self.assertNotIn('Microphone:', output)
+            self.assertNotIn('System:', output)
+        document = json.loads(self.export(self.source, '--format', 'json', '--stdout').stdout)
+        self.assertEqual(document['segments'], channels)
+        self.assertEqual(document['conversation']['text'], speech)
+        self.assertEqual(self.source.read_bytes(), original)
+
     def test_document_completed_event_and_jsonl_stdin_produce_identical_exports(self):
         events = [dict(version=1, job_id='j', sequence=i, type=kind, data=data)
                   for i, (kind, data) in enumerate([('started', {}), ('update', {'text': 'partial'}),

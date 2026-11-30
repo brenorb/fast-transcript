@@ -135,6 +135,7 @@ pub(crate) fn finalize_transcription(
         transcript_source: transcript_source.to_string(),
         audio_seconds,
         load_seconds,
+        conversation: None,
         preview_transcribe_seconds: None,
         meeting: None,
         transcribe_seconds,

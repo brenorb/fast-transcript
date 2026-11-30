@@ -33,6 +33,7 @@ public struct MeetingEvent: Decodable, Sendable {
         public let output_path: String?
         public let text: String?
         public let segments: [TranscriptSegment]?
+        public let conversation: Conversation?
         public let result: TranscriptSnapshot?
         public let manifest: MeetingManifest?
         public let track: String?

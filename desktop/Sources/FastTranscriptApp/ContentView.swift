@@ -252,7 +252,9 @@ struct ContentView: View {
                         LazyVStack(alignment: .leading, spacing: 20) {
                             ForEach(Array(workspace.meetingSegments.enumerated()), id: \.offset) { index, segment in
                                 VStack(alignment: .leading, spacing: 5) {
-                                    Text(segment.speaker ?? "Speech").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                                    if let speaker = segment.speaker {
+                                        Text(speaker).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                                    }
                                     Text(segment.text).font(.system(size: 16)).lineSpacing(5).textSelection(.enabled)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)

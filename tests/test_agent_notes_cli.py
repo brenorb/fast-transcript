@@ -133,6 +133,18 @@ class AgentNotesCLI(unittest.TestCase):
         quoted = json.loads(prompt.split("Transcript data (JSON):\n", 1)[1])
         self.assertEqual(quoted["transcript"], "[00:05:00.125] SPEAKER_01: Ship Friday.")
 
+    def test_meeting_notes_use_the_shared_conversation_without_duplicate_channels(self):
+        speech = 'We will finish the complete proposal on Friday.'
+        document = dict(text='raw channel diagnostics', transcript_source='local-meeting-channels',
+                        segments=[dict(start_s=0, end_s=4, text=speech, speaker=source) for source in ['Microphone', 'System']])
+        for stored_view in [False, True]:
+            if stored_view:
+                document['conversation'] = dict(text=speech, segments=[dict(start_s=0, end_s=4, text=speech)])
+            self.run_cli('notes', '-', input=json.dumps(document).encode())
+            prompt = json.loads(self.log.read_text())['prompt']
+            quoted = json.loads(prompt.split('Transcript data (JSON):\n', 1)[1])['transcript']
+            self.assertEqual(quoted, '[00:00:00.000] ' + speech)
+
     def test_settings_custom_literal_argv_and_default_selection(self):
         self.run_cli("agents", "set", "omp")
         self.assertEqual(self.run_cli("notes", self.source, "--stdout", json_output=True)["agent"], "omp")

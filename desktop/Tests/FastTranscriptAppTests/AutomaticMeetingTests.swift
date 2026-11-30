@@ -55,7 +55,7 @@ final class AutomaticMeetingTests: XCTestCase {
         XCTAssertNil(workspace.automatic.error)
         let completed = try XCTUnwrap(workspace.completedURL)
         let result = try JSONDecoder().decode(TranscriptSnapshot.self, from: Data(contentsOf: completed))
-        XCTAssertEqual(result.text, workspace.transcript)
+        XCTAssertEqual(result.readingText, workspace.transcript)
         XCTAssertEqual(result.meeting?.state, "stopped")
         try await Task.sleep(for: .milliseconds(200))
         XCTAssertEqual(workspace.meeting.state, .completed)

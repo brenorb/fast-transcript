@@ -83,7 +83,9 @@ system audio separately and emits provisional channel-attributed text. macOS
 capture and drain recognition. `cancel`/`shutdown` interrupts recognition even
 after capture stops. Do not close stdin before stop. Use `meeting status DIR` to
 inspect a durable checkpoint and `meeting recover DIR` only after an interrupted
-owner exits. Live snapshots are `transcript.partial.json`; only
+owner exits. The optional conversation object is the shared reading view used by the desktop,
+exports and notes; original text/segments retain separate channel evidence.
+Live snapshots are `transcript.partial.json`; only
 `transcript.json` is complete and ready for final export/notes. Final text uses
 longer context and can revise the preview. Plain output prints its final path on
 stdout and preview/status on stderr; --json exposes the live protocol. The desktop

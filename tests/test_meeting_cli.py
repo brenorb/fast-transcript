@@ -122,8 +122,33 @@ class MeetingCLI(unittest.TestCase):
         self.assertNotEqual((directory / 'microphone.pcm').read_bytes(), (directory / 'system.pcm').read_bytes())
         exported = subprocess.run([str(fixture.BINARY), 'export', str(directory / 'transcript.json'), '--stdout', '--format', 'speakers'], capture_output=True, env=self.env, timeout=5)
         self.assertEqual(exported.returncode, 0, exported.stderr.decode())
-        self.assertIn(b'Microphone', exported.stdout)
-        self.assertIn(b'System', exported.stdout)
+        self.assertNotIn(b'Microphone:', exported.stdout)
+        self.assertNotIn(b'System:', exported.stdout)
+
+    def test_cross_channel_echo_has_one_reading_view_and_lossless_channel_evidence(self):
+        speech = 'We should finish the complete proposal before Friday.'
+        worker = self.root / 'worker'
+        worker.write_text(worker.read_text().replace('text = hashlib.sha256(audio.readframes(audio.getnframes())).hexdigest()', 'text = ' + repr(speech)))
+        process = self.spawn('--duration', '4')
+        prefix = self.through(process, 'update')
+        self.assertIsNone(process.poll(), 'reading view must arrive before capture ends')
+        self.assertIn('conversation', prefix[-1]['data'])
+        events = self.finish(process, prefix)
+        result = events[-1]['data']['result']
+        self.assertEqual(len(result['segments']), 2, 'raw channel evidence must remain intact')
+        self.assertEqual({s['speaker'] for s in result['segments']}, {'Microphone', 'System'})
+        self.assertEqual(result['conversation']['text'], speech)
+        self.assertEqual(len(result['conversation']['segments']), 1)
+        self.assertNotIn('speaker', result['conversation']['segments'][0])
+        directory = Path(events[-1]['data']['directory'])
+        exported = subprocess.run([str(fixture.BINARY), 'export', str(directory / 'transcript.json'), '--format', 'plain', '--stdout'], env=self.env, capture_output=True, check=True)
+        self.assertEqual(exported.stdout.decode().strip(), speech)
+        batch = self.fixture.run_cli(self.fixture.source)
+        self.assertEqual(result['conversation']['text'], batch['text'], 'two captures of the same utterance agree with one independent batch transcript')
+        replay = self.replay(directory)
+        recovered = self.finish(replay)[-1]['data']['result']
+        self.assertEqual(recovered['conversation'], result['conversation'])
+        self.assertEqual(recovered['segments'], result['segments'])
 
     def test_calendar_name_is_shared_by_saved_events_final_result_and_replay(self):
         now_ms = round(time.time() * 1000)

@@ -770,6 +770,7 @@ fn snapshot(
         result.preview_transcribe_seconds = Some(preview_seconds);
         result.meeting = Some(crate::meeting_store::inspect(directory)?);
     }
+    crate::output::conversation::prepare(&mut result);
     Ok(if options.args.clean_output {
         crate::output::cleaned_benchmark_result(&result)
     } else {
@@ -798,7 +799,7 @@ fn publish(
 ) -> Result<()> {
     let result = snapshot(options, directory, tracks, loaded, false)?;
     save(directory, &result, true)?;
-    events.send("update", None, serde_json::json!({"provisional":true,"text":result.text,"segments":result.segments,"addition":additions(tracks)?,"output_path":directory.join("transcript.partial.json")}))?;
+    events.send("update", None, serde_json::json!({"provisional":true,"text":result.text,"segments":result.segments,"conversation":result.conversation,"addition":additions(tracks)?,"output_path":directory.join("transcript.partial.json")}))?;
     Ok(())
 }
 
