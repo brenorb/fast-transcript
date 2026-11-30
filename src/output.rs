@@ -170,15 +170,19 @@ pub(crate) fn cleaned_benchmark_result(result: &BenchmarkResult) -> BenchmarkRes
             .map(cleaned_transcript_segment)
             .collect::<Vec<_>>()
     });
-    if let Some(view) = &mut cleaned.conversation {
+    clean_conversation(&mut cleaned);
+    cleaned
+}
+
+pub(crate) fn clean_conversation(result: &mut BenchmarkResult) {
+    if let Some(view) = &mut result.conversation {
         view.segments = view
             .segments
             .iter()
             .map(cleaned_transcript_segment)
             .collect();
     }
-    conversation::prepare(&mut cleaned);
-    cleaned
+    conversation::prepare(result);
 }
 
 fn segment_display_text(segment: &TranscriptSegment, include_speaker: bool) -> String {

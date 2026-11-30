@@ -84,6 +84,19 @@ class MeetingSpeakersCLI(unittest.TestCase):
         self.assertTrue(all(s.get('speaker') is None for s in result['conversation']['segments']))
         self.assertTrue(all(count >= 3 * 16000 for count in result['meeting']['track_frames']))
 
+    def test_reading_view_uses_the_same_pathological_repeat_cleanup_as_normal_transcription(self):
+        model = self.root / 'worker'
+        source = model.read_text()
+        original = 'text = hashlib.sha256(audio.readframes(audio.getnframes())).hexdigest()'
+        self.assertIn(original, source)
+        model.write_text(source.replace(original, 'text = "yes " * 8 + "done."'))
+        process = self.meeting.spawn('--duration', 3)
+        events = self.meeting.through(process, 'completed')
+        self.assertEqual(process.wait(timeout=5), 0)
+        result = events[-1]['data']['result']
+        self.assertNotIn('yes yes yes', result['text'])
+        self.assertNotIn('yes yes yes', result['conversation']['text'])
+
     def test_cancellation_terminates_a_worker_with_blocked_stdin(self):
         self.env['SPEAKER_HANG'] = '1'
         process = self.meeting.spawn('--control')

@@ -654,7 +654,14 @@ fn transcribe_meeting(
                     })?;
                 }
                 let mut result = snapshot(options, directory, &tracks, &loaded, true)?;
-                identify(events, &mut speakers, &mut result, directory, &mut loaded)?;
+                identify(
+                    options,
+                    events,
+                    &mut speakers,
+                    &mut result,
+                    directory,
+                    &mut loaded,
+                )?;
                 save(directory, &result, false)?;
                 events.send("transcribed", None, serde_json::json!({"directory":directory,"output_path":directory.join("transcript.json"),"result":result}))?;
                 return Ok(());
@@ -846,7 +853,7 @@ fn publish(
     speakers: &mut Option<speakers::Speakers>,
 ) -> Result<()> {
     let mut result = snapshot(options, directory, tracks, loaded, false)?;
-    identify(events, speakers, &mut result, directory, loaded)?;
+    identify(options, events, speakers, &mut result, directory, loaded)?;
     save(directory, &result, true)?;
     events.send("update", None, serde_json::json!({"provisional":true,"text":result.text,"segments":result.segments,"conversation":result.conversation,"addition":additions(tracks)?,"output_path":directory.join("transcript.partial.json")}))?;
     Ok(())
@@ -858,6 +865,7 @@ fn speaker_failure(events: &mut Events, error: &anyhow::Error) -> Result<()> {
 }
 
 fn identify(
+    options: &Options,
     events: &mut Events,
     speakers: &mut Option<speakers::Speakers>,
     result: &mut BenchmarkResult,
@@ -868,6 +876,8 @@ fn identify(
         if let Err(error) = worker.decorate(result, directory, loaded) {
             speakers.take();
             speaker_failure(events, &error)?;
+        } else if options.args.clean_output {
+            crate::output::clean_conversation(result);
         }
     }
     Ok(())
