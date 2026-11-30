@@ -118,7 +118,7 @@ def transport_failures(binary, model_dir):
             assert events[-1]['type'] == 'completed' and events[-1]['turns'] == []
             assert events[-1]['processed_frames'] == 0
         else:
-            assert result.stderr.startswith('Speaker worker:'), result.stderr
+            assert any(line.startswith('Speaker worker:') for line in result.stderr.splitlines()), result.stderr
 
 
 def main():
@@ -127,10 +127,10 @@ def main():
     parser.add_argument('--model-dir', type=Path, required=True)
     parser.add_argument('--report', type=Path, required=True)
     args = parser.parse_args()
-    transport_failures(args.binary.resolve(), args.model_dir.resolve())
     samples = fixture_audio()
     results = [run(args.binary.resolve(), args.model_dir.resolve(), samples, width)
                for width in (16000, 8000)]
+    transport_failures(args.binary.resolve(), args.model_dir.resolve())
     intervals = [(0, 6), (7, 13), (14, 20), (21, 27)]
     for result in results:
         turns = result['final']['turns']

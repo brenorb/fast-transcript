@@ -62,6 +62,11 @@ consistency, and a differential comparison of one-second and half-second audio
 arrivals. Model download/loading is reported separately from request latency.
 The report's CPU label describes the explicit CoreML compute configuration;
 it is not a memory benchmark or a measured hardware-utilization claim.
+First-use download/readiness uses the process check's 120-second watchdog;
+subsequent invalid-input checks use the warmed cache and a 20-second timeout.
+SDK download diagnostics may precede the worker's own failure diagnostic on
+stderr. CI checks for that diagnostic without requiring it to be the first line;
+stdout remains exclusively the versioned JSONL protocol.
 
 ## Remaining integration
 
