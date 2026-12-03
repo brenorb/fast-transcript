@@ -246,18 +246,9 @@ pub(crate) fn project_evidence(
             channels.push(segment);
         }
     }
-    channels.sort_by(|a, b| a.start_s.total_cmp(&b.start_s));
-    let mut text = channels
-        .iter()
-        .map(|s| format!("{}: {}", s.speaker.as_deref().unwrap(), s.text))
-        .collect::<Vec<_>>()
-        .join("\n");
+    let (text, channels) = project_channels(channels, clean_output);
     let mut conversation = crate::output::conversation::from_identified_channels(&identified);
     if clean_output {
-        text = crate::output::clean_pathological_repeated_words(&text);
-        for segment in &mut channels {
-            segment.text = crate::output::clean_pathological_repeated_words(&segment.text);
-        }
         crate::output::conversation::clean(&mut conversation);
     }
     Projection {
@@ -265,6 +256,25 @@ pub(crate) fn project_evidence(
         channels,
         conversation,
     }
+}
+
+pub(crate) fn project_channels(
+    mut channels: Vec<TranscriptSegment>,
+    clean_output: bool,
+) -> (String, Vec<TranscriptSegment>) {
+    channels.sort_by(|a, b| a.start_s.total_cmp(&b.start_s));
+    let mut text = channels
+        .iter()
+        .map(|s| format!("{}: {}", s.speaker.as_deref().unwrap(), s.text))
+        .collect::<Vec<_>>()
+        .join("\n");
+    if clean_output {
+        text = crate::output::clean_pathological_repeated_words(&text);
+        for segment in &mut channels {
+            segment.text = crate::output::clean_pathological_repeated_words(&segment.text);
+        }
+    }
+    (text, channels)
 }
 
 /// Coalesced changes from one published timeline revision to the next.

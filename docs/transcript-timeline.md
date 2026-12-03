@@ -1,7 +1,8 @@
 # Authoritative meeting timeline
 
-The experimental canonical meeting pipeline adds `timeline` to live `update`
-payloads and completed results. The same snapshot is saved in partial/final JSON.
+The experimental canonical meeting pipeline stores `timeline` in completed
+results and partial/final JSON. Live `update` payloads carry `timeline_changes`
+and `reading_changes` instead of retransmitting complete transcripts.
 The existing pipeline remains the default while consumer migration and incremental
 publication are completed. Ordinary `fscript` commands and flags are unchanged.
 
@@ -67,7 +68,7 @@ and headless notes re-project from `timeline` even if cached `text`, `segments`
 or `conversation` fields disagree. The stored cleanup policy also applies to
 export. Invalid canonical records fail before an external notes agent is started.
 
-The GUI receives this same reading projection in meeting events. Opening a saved
+The GUI applies incremental edits of this same reading projection in meeting events. Opening a saved
 meeting already uses `fscript export ... --format json --stdout`, so it shares
 the renderer without implementing recognition or reconciliation in Swift.
 Older documents without a timeline keep their existing rendering behavior.
@@ -131,10 +132,11 @@ its existing per-update writes until its removal. There is no new CLI option.
 
 ## Incremental record contract
 
-Canonical `update` payloads also carry `timeline_changes` version 1. The complete
-timeline remains alongside it during consumer migration, providing a differential
-reference before full-snapshot traffic is removed. This is additive within the
-existing outer event version; ordinary commands and flags are unchanged.
+Canonical `update` payloads carry `timeline_changes` version 1 and the companion
+reading edits. They omit full `timeline`, `text`, `segments` and `conversation`
+fields; complete records remain in checkpoints and terminal results. The outer
+event version remains 1. Ordinary commands and flags are unchanged; the legacy
+control still sends its existing full updates.
 
 ```json
 {
@@ -161,8 +163,10 @@ operation IDs, stale bases, regressing cursors and invalid records atomically.
 
 Each schedule accumulates only changed records and removed published draft IDs;
 publication drains and coalesces this buffer. No full-history comparison creates
-the changes. Process checks independently reconstruct each full live timeline
-from these operations. Schedule checks reconstruct the same authority across
+the changes. The test/benchmark observer applies these transport operations without implementing
+recognition or reading policy. Record reconstruction is differentially checked
+against complete snapshots in the schedule properties; actual saved results are
+compared with independent full export rendering. Schedule checks reconstruct the same authority across
 11 publication cadences, including multiple recognition/metadata changes between
 publications. Invalid-transition checks require an unchanged consumer snapshot.
 Reading projection patches use the companion contract below.
@@ -184,8 +188,9 @@ the existing reader. Manual and automatic meetings use the same consumer. Swift
 performs no recognition, attribution, overlap matching or paragraph grouping.
 Older noncanonical full updates keep their existing display behavior.
 
-During migration, full reading snapshots accompany patches. The native consumer
-requires exact agreement when this reference is present. Its real-process check
+Full reading snapshots are omitted from canonical updates. The native consumer
+also accepts the earlier experimental shadow form and requires exact agreement
+when that reference is present. Its real-process check
 runs the GUI's Start/Stop control handshake with WAV transports, then feeds actual
 Rust events through direct and watcher-wrapped native decoders, both with and
 without full snapshots. Byte fragmentation includes Unicode boundaries. Rust and
@@ -210,6 +215,15 @@ including echo candidates, cleanup, removals, label changes, long paragraphs and
 out-of-order cues. An eight-hour fixture revisits one cue's evidence for a local
 identity change, while paragraph grouping propagates to its next stable boundary.
 The schedule's 11 publication-cadence comparisons also require identical reading
-views. During acceptance, every actual live update checks the incremental view
-against its full canonical projection. Removing that reference calculation and
-shadow traffic is the next step after these process checks pass.
+views. Acceptance with the shadow form required every actual live update to match
+full rendering, including real-model paused and echo replay. The accepted live
+path now drains record changes directly into this renderer. Checkpoints and Stop
+materialize its cached projection and validate the complete record snapshot;
+they do not rerun historical reconciliation. Stop applies the final tail changes
+before saving. Export independently renders the saved canonical records and is
+required to match the cached final view, channel evidence and text.
+
+The benchmark observer retains one current reading view for latency/identity
+observations, plus timing metadata and the terminal result. It records raw JSONL
+bytes before applying edits, so traffic measurements exclude test enrichment and
+continue to count the actual wire. No historical full-view collection is retained.

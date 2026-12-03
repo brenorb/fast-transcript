@@ -22,6 +22,7 @@ if not __package__:
     sys.path.insert(0, str(ROOT))
 from scripts.benchmark_transcription_engines import edit_distance, normalize
 from scripts.test_live_speakers import run as run_speaker_requests
+from scripts.meeting_observer import MeetingObserver
 
 RATE = 16000
 CASES = ("alternating", "echo", "overlap", "pauses", "long")
@@ -239,6 +240,7 @@ def run_case(binary, directory, reference, model, speaker_models=None, extra_env
     completed = None
     first_text = first_speakers = model_ready = capture_start = stop_sent = None
     previous_text, previous_end, previous_visible = "", 0., None
+    observer = MeetingObserver()
     started = time.monotonic()
     duration = reference["frames"] / RATE
     with (directory / "stderr.log").open("wb") as diagnostics, (directory / "events.jsonl").open("wb") as events:
@@ -283,7 +285,7 @@ def run_case(binary, directory, reference, model, speaker_models=None, extra_env
                         observations.append(metadata)
                         if event["type"] == "completed":
                             completed = dict(at_s=metadata["at_s"], result=event["data"]["result"])
-                        data = event["data"]
+                        data = observer.consume(event)["data"]
                         if event["type"] == "started":
                             capture_start = observed
                         if event["type"] == "model_ready":

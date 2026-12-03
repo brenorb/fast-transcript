@@ -29,6 +29,7 @@ struct Component {
     end: Time,
     evidence: Vec<Evidence>,
     reading: Vec<TranscriptSegment>,
+    channels: Vec<TranscriptSegment>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -210,13 +211,19 @@ impl LiveView {
                 self.visited_evidence += evidence.len();
             }
             let input: Vec<_> = evidence.iter().map(|e| (e.source, e.cue.clone())).collect();
-            let reading = project_evidence(&input, self.clean).conversation.segments;
+            let mut projection = project_evidence(&input, false);
+            if self.clean {
+                crate::output::conversation::clean(&mut projection.conversation);
+            }
+            let reading = projection.conversation.segments;
+            let channels = projection.channels;
             self.components.insert(
                 start,
                 Component {
                     end,
                     evidence,
                     reading,
+                    channels,
                 },
             );
         }
@@ -254,6 +261,20 @@ impl LiveView {
         };
         self.revision = changes.revision;
         Ok(result)
+    }
+
+    pub fn projection(&self) -> super::timeline::Projection {
+        let channels = self
+            .components
+            .values()
+            .flat_map(|c| c.channels.iter().cloned())
+            .collect();
+        let (text, channels) = super::timeline::project_channels(channels, self.clean);
+        super::timeline::Projection {
+            text,
+            channels,
+            conversation: self.view.clone(),
+        }
     }
 
     fn insert_record(&mut self, record: &Record, pending: &mut BTreeMap<Time, Vec<Evidence>>) {
@@ -402,6 +423,9 @@ mod tests {
                         .unwrap()
                         .projection()
                         .unwrap();
+                let materialized = cache.projection();
+                assert_eq!(materialized.text, expected.text);
+                assert_eq!(materialized.channels, expected.channels);
                 assert_eq!(
                     cache.view, expected.conversation,
                     "clean={clean}, revision={revision}"

@@ -695,7 +695,20 @@ fn transcribe_meeting(
                             .decode_chunk(loaded.engine.as_mut(), samples, start, true)
                     })?;
                 }
-                let mut result = snapshot(options, directory, &tracks, &loaded, true)?;
+                let projection = if tracks[0].canonical.is_some() {
+                    update_canonical(&mut tracks, &mut publication, options.args.clean_output)?;
+                    Some(publication.reading.as_ref().unwrap().projection())
+                } else {
+                    None
+                };
+                let mut result = snapshot(
+                    options,
+                    directory,
+                    &tracks,
+                    &loaded,
+                    true,
+                    projection.as_ref(),
+                )?;
                 if tracks[0].canonical.is_some() {
                     if let Some(worker) = speakers.as_ref() {
                         worker.metadata(&mut result);
@@ -867,6 +880,7 @@ fn snapshot(
     tracks: &[LiveTrack; 2],
     loaded: &LoadedEngine,
     finalized: bool,
+    projection: Option<&crate::transcript::timeline::Projection>,
 ) -> Result<BenchmarkResult> {
     let mut outcome = InferenceOutcome::default();
     let preview_seconds: f64 = tracks
@@ -958,7 +972,19 @@ fn snapshot(
                 .collect(),
             options.args.clean_output,
         )?);
-        crate::transcript::timeline::refresh_result(&mut result)?;
+        if let Some(projection) = projection {
+            result.text.clone_from(&projection.text);
+            result.segments =
+                (!projection.channels.is_empty()).then(|| projection.channels.clone());
+            result.conversation = Some(projection.conversation.clone());
+            if options.args.clean_output {
+                for chunk in &mut result.chunks {
+                    chunk.text = crate::output::clean_pathological_repeated_words(&chunk.text);
+                }
+            }
+        } else {
+            crate::transcript::timeline::refresh_result(&mut result)?;
+        }
         result.chunk_seconds = Some(schedule::WINDOW as f64 / crate::SAMPLE_RATE as f64);
         result.chunk_overlap_seconds = schedule::CONTEXT as f64 / crate::SAMPLE_RATE as f64;
         result.preview_transcribe_seconds = Some(0.);
@@ -991,6 +1017,49 @@ struct Publication {
     reading: Option<crate::transcript::live::LiveView>,
 }
 
+fn update_canonical(
+    tracks: &mut [LiveTrack; 2],
+    publication: &mut Publication,
+    clean_output: bool,
+) -> Result<(
+    crate::transcript::timeline::ChangeSet,
+    crate::transcript::changes::ReadingChanges,
+)> {
+    let mut upsert = Vec::new();
+    let mut remove = Vec::new();
+    let mut revision = 0u64;
+    for track in tracks.iter_mut() {
+        let schedule = track
+            .canonical
+            .as_mut()
+            .context("canonical meeting schedule missing")?;
+        revision = revision
+            .checked_add(schedule.revision)
+            .context("transcript timeline revision overflow")?;
+        let (changed, removed) = schedule.take_changes();
+        upsert.extend(changed);
+        remove.extend(removed);
+    }
+    let changes = crate::transcript::timeline::ChangeSet {
+        version: 1,
+        base_revision: publication.revision,
+        revision,
+        clean_output,
+        source_frames: crate::transcript::timeline::SourceFrames::new([
+            tracks[0].position,
+            tracks[1].position,
+        ]),
+        upsert,
+        remove,
+    };
+    let reading = publication
+        .reading
+        .get_or_insert_with(|| crate::transcript::live::LiveView::new(clean_output));
+    let edits = reading.update(&changes)?;
+    publication.revision = revision;
+    Ok((changes, edits))
+}
+
 fn publish(
     options: &Options,
     events: &mut Events,
@@ -1000,67 +1069,38 @@ fn publish(
     speakers: &mut Option<speakers::Speakers>,
     publication: &mut Publication,
 ) -> Result<()> {
-    let mut result = snapshot(options, directory, tracks, loaded, false)?;
     if tracks[0].canonical.is_some() {
-        if let Some(worker) = speakers.as_ref() {
-            worker.metadata(&mut result);
-        }
-    } else {
-        identify(options, events, speakers, &mut result, directory, loaded)?;
-    }
-    // Raw PCM and its manifest keep their independent durability checkpoints.
-    // The canonical reading checkpoint is immediate once, then at most once
-    // every five seconds on an update. Final output always writes in full.
-    if result.timeline.is_none()
-        || publication
+        let (changes, reading_changes) =
+            update_canonical(tracks, publication, options.args.clean_output)?;
+        if publication
             .checkpoint
             .is_none_or(|(saved, _)| saved.elapsed() >= Duration::from_secs(5))
-    {
-        save(directory, &result, true)?;
-        publication.checkpoint = Some((
-            Instant::now(),
-            result.timeline.as_ref().map_or(0, |t| t.revision),
-        ));
-    }
-    let checkpoint_revision = result
-        .timeline
-        .as_ref()
-        .and(publication.checkpoint.map(|(_, revision)| revision));
-    let timeline_changes = result.timeline.as_ref().map(|timeline| {
-        let mut upsert = Vec::new();
-        let mut remove = Vec::new();
-        for track in tracks.iter_mut() {
-            if let Some(schedule) = &mut track.canonical {
-                let (changed, removed) = schedule.take_changes();
-                upsert.extend(changed);
-                remove.extend(removed);
+        {
+            let projection = publication.reading.as_ref().unwrap().projection();
+            let mut result =
+                snapshot(options, directory, tracks, loaded, false, Some(&projection))?;
+            if let Some(worker) = speakers.as_ref() {
+                worker.metadata(&mut result);
             }
+            save(directory, &result, true)?;
+            publication.checkpoint = Some((Instant::now(), changes.revision));
         }
-        let changes = crate::transcript::timeline::ChangeSet {
-            version: 1,
-            base_revision: publication.revision,
-            revision: timeline.revision,
-            clean_output: timeline.clean_output,
-            source_frames: timeline.source_frames.clone(),
-            upsert,
-            remove,
-        };
-        publication.revision = timeline.revision;
-        changes
-    });
-    let reading_changes = if let Some(changes) = &timeline_changes {
-        let reading = publication
-            .reading
-            .get_or_insert_with(|| crate::transcript::live::LiveView::new(changes.clean_output));
-        let edits = reading.update(changes)?;
-        if Some(&reading.view) != result.conversation.as_ref() {
-            bail!("incremental reading disagrees with its full canonical projection");
-        }
-        Some(edits)
-    } else {
-        None
-    };
-    events.send("update", None, serde_json::json!({"provisional":true,"text":result.text,"segments":result.segments,"conversation":result.conversation,"timeline":result.timeline,"checkpoint_revision":checkpoint_revision,"timeline_changes":timeline_changes,"reading_changes":reading_changes,"addition":additions(tracks)?,"output_path":directory.join("transcript.partial.json")}))?;
+        return events.send(
+            "update",
+            None,
+            serde_json::json!({
+                "provisional": true,
+                "timeline_changes": changes,
+                "reading_changes": reading_changes,
+                "checkpoint_revision": publication.checkpoint.map(|(_, revision)| revision),
+                "output_path": directory.join("transcript.partial.json")
+            }),
+        );
+    }
+    let mut result = snapshot(options, directory, tracks, loaded, false, None)?;
+    identify(options, events, speakers, &mut result, directory, loaded)?;
+    save(directory, &result, true)?;
+    events.send("update", None, serde_json::json!({"provisional":true,"text":result.text,"segments":result.segments,"conversation":result.conversation,"addition":additions(tracks)?,"output_path":directory.join("transcript.partial.json")}))?;
     Ok(())
 }
 
@@ -1269,7 +1309,7 @@ mod tests {
             output_directory: root.path().into(),
             saved_directory: None,
         };
-        let result = snapshot(&options, &directory, &tracks, &loaded, true).unwrap();
+        let result = snapshot(&options, &directory, &tracks, &loaded, true, None).unwrap();
         let preview = result.preview_transcribe_seconds.unwrap();
         assert!(preview > 0.0);
         assert_eq!(result.chunk_seconds, Some(30.0));

@@ -83,6 +83,8 @@ def main():
         ready = meeting_fixture.meeting.event(process)
         assert ready['data']['requires_start'] is True
         process.stdin.write(b'{"action":"start"}\n'); process.stdin.flush()
+        from scripts.meeting_observer import MeetingObserver
+        observer = MeetingObserver(include_timeline=True)
         prefix = [ready]
         deadline = time.monotonic() + 15
         while True:
@@ -90,8 +92,9 @@ def main():
             assert remaining > 0, 'both canonical sources did not publish live words'
             event = meeting_fixture.meeting.event(process, timeout=remaining)
             prefix.append(event)
-            if (event['type'] == 'update' and event['data']['conversation']['text']
-                    and {record['source_id'] for record in event['data']['timeline']['records']} == {'microphone', 'system'}):
+            observed = observer.consume(event)
+            if (event['type'] == 'update' and observed['data']['conversation']['text']
+                    and {record['source_id'] for record in observed['data']['timeline']['records']} == {'microphone', 'system'}):
                 break
         process.stdin.write(b'{"action":"stop"}\n'); process.stdin.flush()
         events = meeting_fixture.meeting.finish(process, prefix)

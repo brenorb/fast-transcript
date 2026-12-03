@@ -10,6 +10,7 @@ import pytest
 
 from tests import test_meeting_speakers_cli as fixtures
 from tests import test_agent_notes_cli as agent_fixtures
+from scripts.meeting_observer import MeetingObserver
 
 
 @pytest.fixture
@@ -22,6 +23,24 @@ def session():
                                                  'processed_frames=position,confirmed_frames=position,'))
     case.env['FSCRIPT_MEETING_PIPELINE'] = 'canonical'
     case.env['FSCRIPT_INFERENCE_TRACE'] = str(case.root / 'trace.jsonl')
+    original_event, original_finish = case.meeting.event, case.meeting.finish
+    observers = {}
+
+    def observe(process, event):
+        if event['type'] == 'update':
+            assert not {'text', 'segments', 'conversation', 'timeline'} & event['data'].keys(), 'full transcript leaked into an incremental live update'
+        return observers.setdefault(process.pid, MeetingObserver(include_timeline=True)).consume(event)
+
+    def event(process, timeout=8):
+        return observe(process, original_event(process, timeout))
+
+    def finish(process, prefix=(), status=0):
+        result = original_finish(process, prefix, status)
+        observer = observers.setdefault(process.pid, MeetingObserver(include_timeline=True))
+        return [item if item['sequence'] <= observer.sequence else observe(process, item) for item in result]
+
+    case.meeting.event, case.meeting.finish = event, finish
+
     try:
         yield case
     finally:
@@ -55,7 +74,6 @@ def test_one_schedule_produces_channel_evidence_reading_export_and_saved_replay(
     assert len({r['id'] for r in timeline['records']}) == len(timeline['records'])
     assert all('speaker' not in cue for r in timeline['records'] for cue in r['cues'])
     known = {}
-    replica = {}
     revision = 0
     for event in events:
         snapshot = event['data'].get('timeline') if event['type'] == 'update' else None
@@ -66,12 +84,6 @@ def test_one_schedule_produces_channel_evidence_reading_export_and_saved_replay(
         assert changes['version'] == 1 and changes['base_revision'] == revision
         assert changes['revision'] == snapshot['revision']
         assert changes['source_frames'] == snapshot['source_frames']
-        for removed in changes['remove']:
-            assert replica[removed]['state'] == 'draft'
-            del replica[removed]
-        for record in changes['upsert']:
-            replica[record['id']] = record
-        assert replica == {r['id']: r for r in snapshot['records']}
         revision = snapshot['revision']
         for record in snapshot['records']:
             old = known.get(record['id'])
@@ -110,6 +122,12 @@ def test_one_schedule_produces_channel_evidence_reading_export_and_saved_replay(
                                '--format', 'plain', '--stdout'], env=session.env,
                               capture_output=True, check=True, timeout=5)
     assert exported.stdout.decode().strip() == result['conversation']['text']
+    full = subprocess.run([meeting.command()[0], 'export', str(directory / 'transcript.json'),
+                           '--format', 'json', '--stdout'], env=session.env, capture_output=True, check=True, timeout=5)
+    independent = json.loads(full.stdout)
+    assert independent['conversation'] == result['conversation']
+    assert independent['text'] == result['text']
+    assert independent['segments'] == result['segments']
 
 
 def test_failed_speaker_worker_preserves_capture_and_uses_the_same_unlabeled_schedule(session):
