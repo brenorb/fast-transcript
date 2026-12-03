@@ -54,7 +54,15 @@ final class ReadingChangesTests: XCTestCase {
     }
 
     func testRealRustMeetingPatchesMatchFullProjectionWithOrWithoutShadowSnapshots() throws {
-        guard let path = ProcessInfo.processInfo.environment["FSCRIPT_DESKTOP_TEST_MEETING_EVENTS"] else {
+        try checkRealStream(environmentKey: "FSCRIPT_DESKTOP_TEST_MEETING_EVENTS", mode: .live)
+    }
+
+    func testRealRustSavedMeetingPatchesRestoreProgressBeforeCompletion() throws {
+        try checkRealStream(environmentKey: "FSCRIPT_DESKTOP_TEST_SAVED_MEETING_EVENTS", mode: .saved)
+    }
+
+    private func checkRealStream(environmentKey: String, mode: MeetingStreamDecoder.Mode) throws {
+        guard let path = ProcessInfo.processInfo.environment[environmentKey] else {
             throw XCTSkip("Run python3 scripts/test_desktop_client.py for the Rust meeting differential check.")
         }
         let bytes = try Data(contentsOf: URL(fileURLWithPath: path))
@@ -70,28 +78,30 @@ final class ReadingChangesTests: XCTestCase {
                 transport += try JSONSerialization.data(withJSONObject: object)
                 transport.append(10)
             }
-            var wrapped = Data()
-            var sequence = 0
-            func appendWatch(_ type: String, _ data: [String: Any] = [:]) throws {
-                wrapped += try JSONSerialization.data(withJSONObject: ["version": 1, "sequence": sequence, "type": type, "data": data])
-                wrapped.append(10)
-                sequence += 1
+            if mode == .live {
+                var wrapped = Data()
+                var sequence = 0
+                func appendWatch(_ type: String, _ data: [String: Any] = [:]) throws {
+                    wrapped += try JSONSerialization.data(withJSONObject: ["version": 1, "sequence": sequence, "type": type, "data": data])
+                    wrapped.append(10)
+                    sequence += 1
+                }
+                try appendWatch("watch_ready", ["requires_accept": true])
+                try appendWatch("accepted", ["episode": 1])
+                for line in transport.split(separator: 10) {
+                    try appendWatch("meeting", ["episode": 1, "event": JSONSerialization.jsonObject(with: Data(line))])
+                }
+                try appendWatch("session_exit", ["episode": 1, "status": 0])
+                try appendWatch("watch_completed")
+                var watcher = MeetingWatchStreamDecoder()
+                let automatic = try watcher.append(wrapped)
+                try watcher.finish(exitStatus: 0)
+                let automaticUpdates = automatic.compactMap { $0.data.event }.filter { $0.type == "update" }
+                XCTAssertFalse(automaticUpdates.isEmpty)
+                XCTAssertTrue(automaticUpdates.allSatisfy { $0.data.conversation != nil })
             }
-            try appendWatch("watch_ready", ["requires_accept": true])
-            try appendWatch("accepted", ["episode": 1])
-            for line in transport.split(separator: 10) {
-                try appendWatch("meeting", ["episode": 1, "event": JSONSerialization.jsonObject(with: Data(line))])
-            }
-            try appendWatch("session_exit", ["episode": 1, "status": 0])
-            try appendWatch("watch_completed")
-            var watcher = MeetingWatchStreamDecoder()
-            let automatic = try watcher.append(wrapped)
-            try watcher.finish(exitStatus: 0)
-            let automaticUpdates = automatic.compactMap { $0.data.event }.filter { $0.type == "update" }
-            XCTAssertFalse(automaticUpdates.isEmpty)
-            XCTAssertTrue(automaticUpdates.allSatisfy { $0.data.conversation != nil })
             for width in [1, 17, 4096] {
-                var decoder = MeetingStreamDecoder(mode: .live)
+                var decoder = MeetingStreamDecoder(mode: mode)
                 var updates = 0
                 for offset in stride(from: 0, to: transport.count, by: width) {
                     for event in try decoder.append(transport.subdata(in: offset..<min(offset + width, transport.count))) where event.type == "update" {

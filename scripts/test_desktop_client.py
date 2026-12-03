@@ -101,6 +101,11 @@ def main():
         meeting_events = fixture.root / 'canonical-meeting-events.jsonl'
         meeting_events.write_text(''.join(json.dumps(event, ensure_ascii=False) + '\n' for event in events))
         environment['FSCRIPT_DESKTOP_TEST_MEETING_EVENTS'] = str(meeting_events)
+        saved = meeting_fixture.meeting.finish(meeting_fixture.meeting.replay(Path(events[-1]['data']['directory'])))
+        assert any(event['type'] == 'update' for event in saved), 'saved replay did not exercise incremental progress'
+        saved_events = fixture.root / 'canonical-saved-meeting-events.jsonl'
+        saved_events.write_text(''.join(json.dumps(event, ensure_ascii=False) + '\n' for event in saved))
+        environment['FSCRIPT_DESKTOP_TEST_SAVED_MEETING_EVENTS'] = str(saved_events)
         subprocess.run(['swift', 'test', '--package-path', str(ROOT / 'desktop'),
                         '--scratch-path', str(ROOT / 'target/desktop-build')],
                        env=environment, check=True)

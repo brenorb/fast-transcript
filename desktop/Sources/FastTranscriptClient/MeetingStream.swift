@@ -123,8 +123,8 @@ public struct MeetingStreamDecoder {
                 guard !recognitionFailed, event.data.state == "unavailable",
                       event.data.message?.isEmpty == false else { throw ClientError("Invalid speaker status.") }
             case "update":
-                guard mode == .live, modelReady, !recognitionFailed,
-                      event.data.text != nil || event.data.reading_changes != nil else { throw ClientError("Invalid live meeting update.") }
+                guard (mode == .live || audioSaved), modelReady, !recognitionFailed,
+                      event.data.text != nil || event.data.reading_changes != nil else { throw ClientError("Invalid meeting update.") }
                 if let changes = event.data.reading_changes {
                     var next = reading ?? ReadingState()
                     try next.apply(changes)

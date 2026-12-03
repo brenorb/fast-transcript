@@ -12,6 +12,25 @@ final class MeetingStreamTests: XCTestCase {
         return bytes
     }
 
+    func testSavedProgressRequiresRestoredAudioAndModelReadiness() throws {
+        let ready = try line("ready", 0, id: nil, ["requires_start": false])
+            + line("started", 1, ["directory": directory])
+        let restored = try line("restored", 2, ["directory": directory, "manifest": manifest])
+        let invalid = try [
+            ready + line("model_ready", 2) + line("update", 3, ["text": "before restore"]),
+            ready + restored + line("update", 3, ["text": "before model"]),
+        ]
+        for bytes in invalid {
+            var decoder = MeetingStreamDecoder(mode: .saved)
+            XCTAssertThrowsError(try decoder.append(bytes))
+        }
+        var decoder = MeetingStreamDecoder(mode: .saved)
+        let updates = try decoder.append(ready + restored + line("model_ready", 3)
+            + line("update", 4, ["text": "saved progress é 漢 ✍️"]))
+        XCTAssertEqual(updates.last?.data.text, "saved progress é 漢 ✍️")
+        XCTAssertFalse(decoder.completed)
+    }
+
     func testPropertyFragmentsAndIndependentReadinessReplacePreviewWithFinalText() throws {
         var random: UInt64 = 71
         for iteration in 0..<200 {

@@ -382,5 +382,12 @@ the final five-case paced comparison still precedes removing the control paths.
 
 The verified-silence change passes 267 Rust unit checks, 17 command contracts,
 9 CLI I/O checks and all 14 canonical process checks (one manual microphone check
-remains ignored). This completes the narrow cursor fix. Saved-meeting native
-progress and the final full paced release comparison remain outstanding.
+remains ignored). This completes the narrow cursor fix. The final full paced release comparison remains outstanding.
+
+
+The saved-meeting GUI check reproduced a separate lifecycle mismatch: real
+canonical replay emitted incremental updates that the native decoder restricted
+to live mode. Saved progress now requires a restored manifest and model readiness,
+then uses the same reading-edit state. The actual Rust live and saved streams
+pass native differential/fragmentation checks; all 56 native client/app process
+checks pass. This completes saved replay acceptance before the final comparison.

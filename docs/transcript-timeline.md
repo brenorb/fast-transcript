@@ -263,3 +263,19 @@ prefix capped at 16 seconds while source audio has reached 18 seconds; the new
 speech must become visible despite a 14-second confirmation limit. A separate
 check requires empty ASR output to retain the gate. Raw PCM remains available,
 and later identity revisions preserve all committed words and bounds.
+
+
+## Saved-meeting progress
+
+`meeting transcribe DIRECTORY --json` uses the same record/reading edits while
+replaying retained audio. Its readiness declares `requires_start: false`, then
+`started` and `restored` identify the saved session. The native client accepts
+progress only after a valid restored manifest and model readiness; live-only
+capture events remain invalid in saved mode. Manual, automatic and saved meeting
+views therefore apply one shared reading-edit consumer.
+
+The real Rust saved-replay differential initially failed with “Invalid live
+meeting update.” It now passes with and without shadow fields, including byte
+fragmentation. Additional lifecycle checks reject progress before restoration or
+model readiness. The desktop process script supplies both live and saved streams;
+all 27 client and 29 app checks pass with its WAV/model fixtures and no devices.
