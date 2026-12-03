@@ -10,8 +10,9 @@ one step, with its tests and documentation, before starting the next.
 | 2 | Candidate single recognition schedule per source, one bounded revisable tail and explicit commit rules | Complete: all five paced comparison gates pass, plus a shared-source third-voice quality gate; [accepted measurements](benchmarks/canonical-meetings-candidate-v3.md). The default pipeline is unchanged. |
 | 3 | Authoritative timeline with separate source/speaker IDs, stable segment IDs and revisions; shared GUI/CLI/export/notes views | Complete locally: typed authority, shared reading projection across live events/saved GUI opens/export/notes, and metadata-only identity revisions; [schema](transcript-timeline.md). Incremental publication remains step 4. |
 | 4a | Restrict identity reconciliation to the SDK's affected interval | Complete locally: binary-search selection, 1,000 full-history differential cases and an eight-hour bounded-visit check. |
-| 4b | Affected reading projections, incremental events and periodic checkpoints | Next. |
-| 4c | Default switch and removal of superseded paths | Planned; requires comparative acceptance, actual GUI buttons and complete green CI. |
+| 4b | Periodic reading checkpoints, independent of durable raw audio | Complete locally: 12 canonical process checks pass, including skipped intermediate writes, periodic refresh and complete final output. |
+| 4c | Affected reading projections and incremental events | Next. |
+| 4d | Default switch and removal of superseded paths | Planned; requires comparative acceptance, actual GUI buttons and complete green CI. |
 
 The existing pipeline recognizes each source for preview, longer-context channel
 results and speaker-aligned reading text. It then reconciles the reading view.

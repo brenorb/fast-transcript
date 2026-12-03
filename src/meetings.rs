@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::engine::LoadedEngine;
 use crate::inference::InferenceOutcome;
@@ -581,6 +581,7 @@ fn transcribe_meeting(
         LiveTrack::new(Track::Microphone)?,
         LiveTrack::new(Track::System)?,
     ];
+    let mut checkpoint: Option<(Instant, u64)> = None;
     loop {
         let mut progress = false;
         for index in 0..2 {
@@ -609,6 +610,7 @@ fn transcribe_meeting(
                     &mut tracks,
                     &mut loaded,
                     &mut speakers,
+                    &mut checkpoint,
                 )?;
             }
         }
@@ -633,6 +635,7 @@ fn transcribe_meeting(
                         &mut tracks,
                         &mut loaded,
                         &mut speakers,
+                        &mut checkpoint,
                     )?;
                 }
                 Ok(changed) => {
@@ -669,6 +672,7 @@ fn transcribe_meeting(
                 &mut tracks,
                 &mut loaded,
                 &mut speakers,
+                &mut checkpoint,
             )?;
         }
         if let Some(frames) = final_frames {
@@ -987,6 +991,7 @@ fn publish(
     tracks: &mut [LiveTrack; 2],
     loaded: &mut LoadedEngine,
     speakers: &mut Option<speakers::Speakers>,
+    checkpoint: &mut Option<(Instant, u64)>,
 ) -> Result<()> {
     let mut result = snapshot(options, directory, tracks, loaded, false)?;
     if tracks[0].canonical.is_some() {
@@ -996,8 +1001,23 @@ fn publish(
     } else {
         identify(options, events, speakers, &mut result, directory, loaded)?;
     }
-    save(directory, &result, true)?;
-    events.send("update", None, serde_json::json!({"provisional":true,"text":result.text,"segments":result.segments,"conversation":result.conversation,"timeline":result.timeline,"addition":additions(tracks)?,"output_path":directory.join("transcript.partial.json")}))?;
+    // Raw PCM and its manifest keep their independent durability checkpoints.
+    // The canonical reading checkpoint is immediate once, then at most once
+    // every five seconds on an update. Final output always writes in full.
+    if result.timeline.is_none()
+        || checkpoint.is_none_or(|(saved, _)| saved.elapsed() >= Duration::from_secs(5))
+    {
+        save(directory, &result, true)?;
+        *checkpoint = Some((
+            Instant::now(),
+            result.timeline.as_ref().map_or(0, |t| t.revision),
+        ));
+    }
+    let checkpoint_revision = result
+        .timeline
+        .as_ref()
+        .and(checkpoint.map(|(_, revision)| revision));
+    events.send("update", None, serde_json::json!({"provisional":true,"text":result.text,"segments":result.segments,"conversation":result.conversation,"timeline":result.timeline,"checkpoint_revision":checkpoint_revision,"addition":additions(tracks)?,"output_path":directory.join("transcript.partial.json")}))?;
     Ok(())
 }
 

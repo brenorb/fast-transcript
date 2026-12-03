@@ -263,3 +263,22 @@ def test_delayed_identity_updates_existing_live_records_without_recognition(sess
     assert (session.root / 'trace.jsonl').read_text().splitlines() == calls
     process.stdin.write(b'{"action":"cancel"}\n'); process.stdin.flush()
     assert session.meeting.finish(process, prefix)[-1]['type'] == 'cancelled'
+
+
+def test_periodic_reading_checkpoints_keep_live_updates_and_final_output_current(session):
+    events = session.meeting.finish(session.meeting.spawn('--duration', '9'))
+    updates = [e['data'] for e in events if e['type'] == 'update']
+    revisions = [u['timeline']['revision'] for u in updates]
+    checkpoints = [u['checkpoint_revision'] for u in updates]
+    assert checkpoints == sorted(checkpoints)
+    assert all(saved <= current for saved, current in zip(checkpoints, revisions))
+    assert any(saved < current for saved, current in zip(checkpoints, revisions)), 'each live change still rewrites the full checkpoint'
+    assert len(set(checkpoints)) >= 2, 'the first reading checkpoint was never refreshed'
+    directory = Path(events[-1]['data']['directory'])
+    partial = json.loads((directory / 'transcript.partial.json').read_text())
+    final = json.loads((directory / 'transcript.json').read_text())
+    assert partial['timeline']['revision'] == checkpoints[-1]
+    assert final == events[-1]['data']['result']
+    assert final['timeline']['revision'] >= checkpoints[-1]
+    assert all(r['state'] == 'committed' for r in final['timeline']['records'])
+    assert final['meeting']['track_frames'] == list(final['timeline']['source_frames'].values())

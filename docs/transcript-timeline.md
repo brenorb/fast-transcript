@@ -110,3 +110,20 @@ with full-history relabeling, including draft and committed records. An eight-ho
 fixture verifies that a one-second change in its middle visits at most three
 committed records. The worker's retained turn storage and reading projection are
 separate concerns; incremental projection/publication follows this change.
+
+
+## Reading checkpoints
+
+Canonical live updates continue on every changed reading view. The first update
+also saves `transcript.partial.json` atomically; later updates refresh that file
+at most once every five seconds. `checkpoint_revision` in an update identifies
+the timeline revision actually saved there, which can precede the update's
+`timeline.revision`. The next changed update after the interval refreshes the
+checkpoint. An idle meeting needs no rewrite of identical reading data.
+
+Stop always writes the complete final timeline through the existing pending-file
+promotion. Cancellation or a recognition failure can leave a reading checkpoint
+behind the live view; raw PCM, its one-second durability checkpoints, route
+annotations and recovery remain independent. Re-transcribing retained audio
+recovers words beyond the reading checkpoint. The legacy control pipeline keeps
+its existing per-update writes until its removal. There is no new CLI option.
