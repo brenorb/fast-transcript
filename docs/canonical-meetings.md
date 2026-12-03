@@ -7,7 +7,7 @@ one step, with its tests and documentation, before starting the next.
 | --- | --- | --- |
 | 1a | Shared opt-in accounting of actual model calls and repeated audio input | Complete: process/differential and shared inference checks passed; [all CI gates green](https://github.com/brenorb/fast-transcript/actions/runs/47166786022). |
 | 1b | Checked public-audio baseline: quality, speaker attribution, cold startup, warm updates, inference work and finishing time | Complete: all five public cases and separate speaker work measured; see the [baseline table](benchmarks/canonical-meetings-baseline.md). |
-| 2 | Candidate single recognition schedule per source, one bounded revisable tail and explicit commit rules | Experimental implementation under comparison; the installed app and default pipeline are unchanged. |
+| 2 | Candidate single recognition schedule per source, one bounded revisable tail and explicit commit rules | Complete: all five paced comparison gates pass, plus a shared-source third-voice quality gate; [accepted measurements](benchmarks/canonical-meetings-candidate-v3.md). The default pipeline is unchanged. |
 | 3 | Authoritative timeline with separate source/speaker IDs, stable segment IDs and revisions; shared GUI/CLI/export/notes views | Planned. |
 | 4 | Affected-region reconciliation, incremental events and periodic checkpoints; default switch and removal of superseded paths | Planned; requires comparative acceptance and complete green CI. |
 
@@ -175,7 +175,7 @@ the comparison and those gates pass.
 The first alternating-case diagnostic used 50 calls / 189.034 seconds of ASR
 input, versus the control's 96 calls / 517.303 seconds. It made seven word and
 speaker-word errors versus six in the control (118 reference words). This is
-promising work reduction, not acceptance: the five-case comparison is incomplete,
+promising work reduction; that early observation did not complete the five-case gate,
 and first visible text was later. Its cold startup also overlapped a test build;
 that timing is excluded from acceptance. The raw diagnostic remains under
 `target/canonical-meetings/candidate-v1/`. An unchanged clean repeat used 47 calls,
@@ -252,8 +252,19 @@ audio to recognition.
 One thousand randomized cases compare this bounded calculation against the
 existing full-timeline attribution policy. They pass, and the corrected real-model
 replay now matches the same-audio control at seven word and speaker-word errors,
-with two voices and complete labeled coverage. Other cases and paced latency
-still require comparison; the candidate remains disabled by default.
+with two voices and complete labeled coverage. The candidate remains disabled by
+default until the remaining release gates pass.
+
+The [complete corrected comparison](benchmarks/canonical-meetings-candidate-v3.md)
+passes every predeclared schedule gate. All five cases have the same reference
+word and speaker-word errors as the control, with 40–52% fewer calls and 54–62%
+less processed ASR input. First text is 0.12–0.41 seconds later, within the
+declared limit; latest-cue freshness and Stop completion improve. The additional
+three-voice fixture matches the control at five word and speaker-word errors
+out of 166 reference words, with three identities and complete labeled coverage.
+Two people share its system source. This completes the schedule proof, not the
+default switch: stable identity/revision records, common consumers, incremental
+updates, terminal progress and actual GUI validation remain in the next steps.
 
 The explicit `--case three-voices` validation adds a third public voice from two
 complete LibriSpeech validation-clean utterances (`2277-149896-0000/0001`). Both
