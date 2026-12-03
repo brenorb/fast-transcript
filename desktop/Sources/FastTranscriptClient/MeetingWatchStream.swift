@@ -5,7 +5,7 @@ public struct MeetingWatchEvent: Decodable, Sendable {
     public let sequence: UInt64
     public let type: String
     public let session_id: String?
-    public let data: Payload
+    public internal(set) var data: Payload
 
     public struct Payload: Decodable, Sendable {
         public let requires_accept: Bool?
@@ -13,7 +13,7 @@ public struct MeetingWatchEvent: Decodable, Sendable {
         public let apps: [String]?
         public let active: [String]?
         public let complete: Bool?
-        public let event: MeetingEvent?
+        public internal(set) var event: MeetingEvent?
         public let status: Int32?
         public let reason: String?
     }
@@ -34,7 +34,7 @@ public struct MeetingWatchStreamDecoder {
     public mutating func append(_ bytes: Data) throws -> [MeetingWatchEvent] {
         var result: [MeetingWatchEvent] = []
         for line in lines.append(bytes) {
-            let event = try JSONDecoder().decode(MeetingWatchEvent.self, from: line)
+            var event = try JSONDecoder().decode(MeetingWatchEvent.self, from: line)
             guard !terminal, event.version == 1, event.sequence == sequence,
                   sequence < UInt64.max, event.session_id == nil else { throw ClientError("Unsupported or out-of-order automatic meeting event.") }
             if event.type == "watch_ready" {
@@ -49,7 +49,7 @@ public struct MeetingWatchStreamDecoder {
                     meeting = MeetingStreamDecoder(mode: .live)
                 case "meeting":
                     guard event.data.episode == episode, meeting != nil, let inner = event.data.event else { throw ClientError("Meeting event names an inactive automatic episode.") }
-                    try meeting!.consume(inner)
+                    event.data.event = try meeting!.consume(inner)
                 case "session_exit":
                     guard event.data.episode == episode, let decoder = meeting,
                           event.data.status == 0, decoder.completed else { throw ClientError("Automatic meeting ended without a completed transcript.") }

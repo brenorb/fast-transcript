@@ -25,7 +25,7 @@ public struct MeetingEvent: Decodable, Sendable {
     public let sequence: UInt64
     public let type: String
     public let session_id: String?
-    public let data: Payload
+    public internal(set) var data: Payload
 
     public struct Payload: Decodable, Sendable {
         public let requires_start: Bool?
@@ -33,7 +33,8 @@ public struct MeetingEvent: Decodable, Sendable {
         public let output_path: String?
         public let text: String?
         public let segments: [TranscriptSegment]?
-        public let conversation: Conversation?
+        public internal(set) var conversation: Conversation?
+        public let reading_changes: ReadingChanges?
         public let result: TranscriptSnapshot?
         public let manifest: MeetingManifest?
         public let track: String?
@@ -62,6 +63,7 @@ public struct MeetingStreamDecoder {
     private var audioSaved = false
     private var savedManifest: MeetingManifest?
     private var recognitionFailed = false
+    private var reading: ReadingState?
     private var terminal = false
     public private(set) var completed = false
     public private(set) var cancelled = false
@@ -73,14 +75,15 @@ public struct MeetingStreamDecoder {
         var events: [MeetingEvent] = []
         for line in lines.append(bytes) {
             let event = try JSONDecoder().decode(MeetingEvent.self, from: line)
-            try consume(event)
-            events.append(event)
+            events.append(try consume(event))
         }
         return events
     }
 
     /// Shared validation for direct and watcher-wrapped meeting events.
-    public mutating func consume(_ event: MeetingEvent) throws {
+    @discardableResult
+    public mutating func consume(_ received: MeetingEvent) throws -> MeetingEvent {
+        var event = received
         guard !terminal, event.version == 1, event.sequence == sequence, sequence < UInt64.max else {
             throw ClientError("Unsupported or out-of-order meeting event.")
         }
@@ -120,7 +123,19 @@ public struct MeetingStreamDecoder {
                 guard !recognitionFailed, event.data.state == "unavailable",
                       event.data.message?.isEmpty == false else { throw ClientError("Invalid speaker status.") }
             case "update":
-                guard mode == .live, modelReady, !recognitionFailed, event.data.text != nil else { throw ClientError("Invalid live meeting update.") }
+                guard mode == .live, modelReady, !recognitionFailed,
+                      event.data.text != nil || event.data.reading_changes != nil else { throw ClientError("Invalid live meeting update.") }
+                if let changes = event.data.reading_changes {
+                    var next = reading ?? ReadingState()
+                    try next.apply(changes)
+                    if let reference = event.data.conversation, reference != next.view {
+                        throw ClientError("Reading changes disagree with their canonical projection.")
+                    }
+                    event.data.conversation = next.view
+                    reading = next
+                } else if reading != nil {
+                    throw ClientError("Canonical meeting omitted its reading changes.")
+                }
             case "recognition_error":
                 guard !recognitionFailed, let message = event.data.message, !message.isEmpty,
                       event.data.recording_continues == !audioSaved else { throw ClientError("Incomplete recognition failure.") }
@@ -148,6 +163,7 @@ public struct MeetingStreamDecoder {
             }
         }
         sequence += 1
+        return event
     }
 
     public func finish(exitStatus: Int32) throws {

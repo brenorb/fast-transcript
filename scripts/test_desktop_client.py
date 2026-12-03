@@ -8,6 +8,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import time
 import wave
 import uuid
 
@@ -36,6 +37,7 @@ def main():
     worker.write_text(worker.read_text().replace(
         '    if os.environ.get("STREAM_HANG_WORKER"): time.sleep(60)',
         '    if os.environ.get("STREAM_REQUEST_LOG"):\n        with open(os.environ["STREAM_REQUEST_LOG"], "a") as log: log.write("request\\n")\n    if os.environ.get("STREAM_HANG_WORKER"): time.sleep(60)'))
+    meeting_fixture = None
     try:
         # Compile the opt-in GUI acceptance fixtures without launching or granting them access.
         for name in ('PasteTarget', 'NativePasteCheck'):
@@ -69,10 +71,39 @@ def main():
                            FSCRIPT_DESKTOP_TEST_RECORDING_BATCH=str(recording_batch), FSCRIPT_DESKTOP_TEST_CLI=str(binary),
                            FSCRIPT_DESKTOP_TEST_SOURCE=str(source),
                            FSCRIPT_DESKTOP_TEST_BATCH=str(batch))
+        from tests.test_meeting_speakers_cli import MeetingSpeakersCLI
+        MeetingSpeakersCLI.setUpClass()
+        meeting_fixture = MeetingSpeakersCLI()
+        meeting_fixture.setUp()
+        speaker = meeting_fixture.root / 'speaker worker'
+        speaker.write_text(speaker.read_text().replace('processed_frames=position,',
+            'processed_frames=position,confirmed_frames=position,'))
+        meeting_fixture.env['FSCRIPT_MEETING_PIPELINE'] = 'canonical'
+        process = meeting_fixture.meeting.spawn('--control')
+        ready = meeting_fixture.meeting.event(process)
+        assert ready['data']['requires_start'] is True
+        process.stdin.write(b'{"action":"start"}\n'); process.stdin.flush()
+        prefix = [ready]
+        deadline = time.monotonic() + 15
+        while True:
+            remaining = deadline - time.monotonic()
+            assert remaining > 0, 'both canonical sources did not publish live words'
+            event = meeting_fixture.meeting.event(process, timeout=remaining)
+            prefix.append(event)
+            if (event['type'] == 'update' and event['data']['conversation']['text']
+                    and {record['source_id'] for record in event['data']['timeline']['records']} == {'microphone', 'system'}):
+                break
+        process.stdin.write(b'{"action":"stop"}\n'); process.stdin.flush()
+        events = meeting_fixture.meeting.finish(process, prefix)
+        meeting_events = fixture.root / 'canonical-meeting-events.jsonl'
+        meeting_events.write_text(''.join(json.dumps(event, ensure_ascii=False) + '\n' for event in events))
+        environment['FSCRIPT_DESKTOP_TEST_MEETING_EVENTS'] = str(meeting_events)
         subprocess.run(['swift', 'test', '--package-path', str(ROOT / 'desktop'),
                         '--scratch-path', str(ROOT / 'target/desktop-build')],
                        env=environment, check=True)
     finally:
+        if meeting_fixture is not None:
+            meeting_fixture.doCleanups()
         fixture.doCleanups()
 
 

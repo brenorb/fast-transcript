@@ -988,6 +988,7 @@ fn save(directory: &Path, result: &BenchmarkResult, partial: bool) -> Result<()>
 struct Publication {
     checkpoint: Option<(Instant, u64)>,
     revision: u64,
+    reading: Option<crate::types::Conversation>,
 }
 
 fn publish(
@@ -1025,6 +1026,20 @@ fn publish(
         .timeline
         .as_ref()
         .and(publication.checkpoint.map(|(_, revision)| revision));
+    let reading_changes = result.timeline.as_ref().map(|timeline| {
+        let reading = result
+            .conversation
+            .as_ref()
+            .expect("canonical reading projection");
+        let changes = crate::transcript::changes::ReadingChanges::between(
+            publication.revision,
+            timeline.revision,
+            publication.reading.as_ref(),
+            reading,
+        );
+        publication.reading = Some(reading.clone());
+        changes
+    });
     let timeline_changes = result.timeline.as_ref().map(|timeline| {
         let mut upsert = Vec::new();
         let mut remove = Vec::new();
@@ -1047,7 +1062,7 @@ fn publish(
         publication.revision = timeline.revision;
         changes
     });
-    events.send("update", None, serde_json::json!({"provisional":true,"text":result.text,"segments":result.segments,"conversation":result.conversation,"timeline":result.timeline,"checkpoint_revision":checkpoint_revision,"timeline_changes":timeline_changes,"addition":additions(tracks)?,"output_path":directory.join("transcript.partial.json")}))?;
+    events.send("update", None, serde_json::json!({"provisional":true,"text":result.text,"segments":result.segments,"conversation":result.conversation,"timeline":result.timeline,"checkpoint_revision":checkpoint_revision,"timeline_changes":timeline_changes,"reading_changes":reading_changes,"addition":additions(tracks)?,"output_path":directory.join("transcript.partial.json")}))?;
     Ok(())
 }
 

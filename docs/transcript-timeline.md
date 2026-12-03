@@ -165,4 +165,31 @@ the changes. Process checks independently reconstruct each full live timeline
 from these operations. Schedule checks reconstruct the same authority across
 11 publication cadences, including multiple recognition/metadata changes between
 publications. Invalid-transition checks require an unchanged consumer snapshot.
-Reading projection patches and GUI consumption are the next acceptance step.
+Reading projection patches use the companion contract below.
+
+
+## Reading-view patches
+
+Canonical updates include `reading_changes` version 1, with the same
+`base_revision` and `revision` as `timeline_changes`. `segments` and `paragraphs`
+each contain one array splice: `start`, `delete` and `insert`. Apply both edits to
+the corresponding arrays at the previous revision. Indices count array elements,
+so Unicode text needs no byte/UTF-16 offset conversion. Display text is the
+resulting paragraph text joined with two newline characters, matching the Rust
+reading projection. The first patch applies to empty arrays at revision 0.
+
+The shared native client validates versions, revision order and edit bounds,
+constructs both arrays before changing state, and passes the resulting view to
+the existing reader. Manual and automatic meetings use the same consumer. Swift
+performs no recognition, attribution, overlap matching or paragraph grouping.
+Older noncanonical full updates keep their existing display behavior.
+
+During migration, full reading snapshots accompany patches. The native consumer
+requires exact agreement when this reference is present. Its real-process check
+runs the GUI's Start/Stop control handshake with WAV transports, then feeds actual
+Rust events through direct and watcher-wrapped native decoders, both with and
+without full snapshots. Byte fragmentation includes Unicode boundaries. Rust and
+Swift each check 2,000 array edits, and malformed native edits must leave the view
+and revision unchanged. The publisher still calculates the shared full projection
+and finds unchanged prefixes/suffixes; affected-region projection is the next
+optimization, followed by removing the shadow traffic after acceptance.

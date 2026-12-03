@@ -11,7 +11,7 @@ one step, with its tests and documentation, before starting the next.
 | 3 | Authoritative timeline with separate source/speaker IDs, stable segment IDs and revisions; shared GUI/CLI/export/notes views | Complete locally: typed authority, shared reading projection across live events/saved GUI opens/export/notes, and metadata-only identity revisions; [schema](transcript-timeline.md). Incremental publication remains step 4. |
 | 4a | Restrict identity reconciliation to the SDK's affected interval | Complete locally: binary-search selection, 1,000 full-history differential cases and an eight-hour bounded-visit check. |
 | 4b | Periodic reading checkpoints, independent of durable raw audio | Complete locally: 12 canonical process checks pass, including skipped intermediate writes, periodic refresh and complete final output. |
-| 4c | Affected reading projections and incremental events | In progress: coalesced record changes and differential reconstruction; reading patches and GUI application follow. |
+| 4c | Affected reading projections and incremental events | In progress: coalesced record changes, reading patches and native direct/automatic consumers pass differential checks; affected projection and removal of full shadow traffic remain. |
 | 4d | Default switch and removal of superseded paths | Planned; requires comparative acceptance, actual GUI buttons and complete green CI. |
 
 The existing pipeline recognizes each source for preview, longer-context channel
