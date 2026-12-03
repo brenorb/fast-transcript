@@ -126,3 +126,10 @@ checks, twelve benchmark reference/property/process checks, 250 independent
 exhaustive speaker-assignment comparisons, and the real local-model cases.
 The current installed app is unchanged. Additional decoding schedules require
 quality/cost evidence; candidate work starts from this recorded baseline.
+
+The capture recovery E2E gate waits for the system source's `receiving` event
+before issuing Stop. It still requires a three-second idle route, the original
+0.8-second retry budget and durable resumed audio after the route change. A
+fixed 4.8-second Stop previously raced packet delivery on a busy CI runner;
+elapsed process time alone does not establish that coverage resumed. The wait
+remains bounded to ten seconds and a missing recovery event fails the test.

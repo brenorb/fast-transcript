@@ -399,7 +399,23 @@ class MeetingCLI(unittest.TestCase):
             audio.setparams((1, 2, 16000, 0, 'NONE', 'not compressed'))
         self.env['FSCRIPT_MEETING_TEST_ROUTES'] = json.dumps(dict(system=[dict(after_seconds=0, wav=str(self.remote)), dict(after_seconds=.2, wav=str(empty)), dict(after_seconds=3.2, wav=str(self.remote))]))
         self.env['FSCRIPT_MEETING_TEST_RETRY_SECONDS'] = '.8'
-        events = self.finish(self.spawn('--duration', '4.8'))
+        process = self.spawn('--control')
+        prefix = [self.event(process)]
+        process.stdin.write(b'{"action":"start"}\n'); process.stdin.flush()
+        prefix += self.through(process, 'recording')
+        # The resumed source, rather than an unrelated Stop timer, owns this
+        # acceptance gate. A busy runner may deliver its first packet later.
+        deadline = time.monotonic() + 10
+        while True:
+            remaining = deadline - time.monotonic()
+            self.assertGreater(remaining, 0, 'system audio did not resume')
+            event = self.event(process, timeout=remaining)
+            prefix.append(event)
+            if (event['type'] == 'source_status' and event['data']['track'] == 'system'
+                    and event['data']['state'] == 'receiving'):
+                break
+        process.stdin.write(b'{"action":"stop"}\n'); process.stdin.flush()
+        events = self.finish(process, prefix)
         self.assertEqual(events[-1]['type'], 'completed')
         gap = events[-1]['data']['result']['meeting']['route_interruptions'][0]
         self.assertEqual(gap['resolution'], 'reconnected')
