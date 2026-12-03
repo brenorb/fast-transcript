@@ -158,8 +158,9 @@ It schedules one source at a time through `meetings::schedule::Schedule`:
 - Cache keys contain the actual audio interval, independently of speaker names.
   Draft cache entries are discarded as the cursor advances. Committed results
   own their words; the draft replaces its previous version.
-- Detection more than eight seconds behind source audio is treated as optional:
-  the same schedule continues with unknown identities and ignores stale partial
+- If confirmed predictions stop advancing for eight elapsed seconds and lie more
+  than eight seconds behind source audio, the same schedule continues with
+  unknown identities and ignores stale partial
   turns. A slow helper cannot indefinitely hold the reading view at its first
   draft. Cancellation still terminates the owned helper and preserves raw audio.
 - Channel evidence and identified reading text are projections of these same
@@ -221,6 +222,15 @@ now retries an empty opening after one further second, switching to its steady
 two-second cadence once text exists. Its regression previously observed requests
 at 2/4/6 seconds; it now requires 2/3/4/5/7 for speech beginning at five seconds.
 This adapts one schedule rather than adding an independent preview recognizer.
+
+Quality-only replay of copied saved audio exposed a separate fallback bug:
+reading samples faster than real time created an apparent eight-second audio
+backlog while the speaker worker was healthy. Confirmation progress now has an
+elapsed-time watchdog; audio backlog alone cannot activate fallback. The
+nineteen-second replay regression previously lost the first speaker and emitted
+unknown labels. It now requires both identities throughout, alongside the
+existing genuinely stalled-worker test. Original benchmark sessions are copied
+before diagnostic replay so their retained transcripts and provenance stay intact.
 
 The explicit `--case three-voices` validation adds a third public voice from two
 complete LibriSpeech validation-clean utterances (`2277-149896-0000/0001`). Both

@@ -646,9 +646,7 @@ fn transcribe_meeting(
                 directory,
                 &mut loaded,
                 speakers.as_ref().map_or(&[], |worker| worker.turns()),
-                speakers
-                    .as_ref()
-                    .map(|worker| worker.confirmed_position().unwrap_or(0)),
+                speakers.as_ref().map(|worker| worker.confirmation()),
                 finalized,
             )?;
         }
@@ -800,7 +798,7 @@ impl LiveTrack {
         directory: &Path,
         engine: &mut LoadedEngine,
         turns: &[attribution::Turn],
-        speaker_position: Option<u64>,
+        speaker_progress: Option<(u64, bool)>,
         finished: bool,
     ) -> Result<bool> {
         let Some(schedule) = &mut self.canonical else {
@@ -810,15 +808,17 @@ impl LiveTrack {
         // stale partial turns would create false boundaries, so use unknown
         // identity while the same source schedule catches up from durable PCM.
         let stale = !finished
-            && speaker_position
-                .is_some_and(|cursor| self.position.saturating_sub(cursor) > schedule::WINDOW);
+            && speaker_progress.is_some_and(|(cursor, stalled)| {
+                stalled && self.position.saturating_sub(cursor) > schedule::WINDOW
+            });
         let turns = if stale { &[][..] } else { turns };
         let stable = if finished {
             self.position
         } else if stale {
             self.position.saturating_sub(2 * crate::SAMPLE_RATE as u64)
         } else {
-            speaker_position
+            speaker_progress
+                .map(|(cursor, _)| cursor)
                 .unwrap_or(self.position)
                 .min(self.position)
                 .saturating_sub(2 * crate::SAMPLE_RATE as u64)

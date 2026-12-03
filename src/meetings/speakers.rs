@@ -37,6 +37,7 @@ pub(super) struct Speakers {
     complete: bool,
     position: u64,
     confirmed: Option<u64>,
+    confirmed_at: Instant,
     turns: Vec<Turn>,
     cache: HashMap<String, Vec<TranscriptSegment>>,
     extra_seconds: f64,
@@ -131,6 +132,7 @@ impl Speakers {
             complete: false,
             position: 0,
             confirmed: None,
+            confirmed_at: Instant::now(),
             turns: Vec::new(),
             cache: HashMap::new(),
             extra_seconds: 0.,
@@ -146,8 +148,11 @@ impl Speakers {
         &self.turns
     }
 
-    pub fn confirmed_position(&self) -> Option<u64> {
-        self.confirmed
+    pub fn confirmation(&self) -> (u64, bool) {
+        (
+            self.confirmed.unwrap_or(0),
+            self.confirmed_at.elapsed() > Duration::from_secs(8),
+        )
     }
 
     /// One bounded in-flight request. Capture and first ASR text never wait for
@@ -217,6 +222,12 @@ impl Speakers {
             });
             self.turns.extend(reply.turns);
             self.position = expected;
+            if reply
+                .confirmed_frames
+                .is_some_and(|cursor| cursor > self.confirmed.unwrap_or(0))
+            {
+                self.confirmed_at = Instant::now();
+            }
             self.confirmed = reply.confirmed_frames;
             self.complete = self.finish_sent;
             changed = true;

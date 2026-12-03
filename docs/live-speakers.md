@@ -89,7 +89,8 @@ The candidate holds back two further seconds for short-gap reconciliation. Its
 real-model differential gate checks that successive speaker updates preserve
 labels in the confirmed prefix outside this holdback for both one-second and
 half-second arrivals. A stalled optional detector cannot freeze speech: after
-eight seconds of lag, the same source schedule advances with unknown identity.
+eight elapsed seconds without confirmed progress, with more than eight seconds
+of unconfirmed source audio, the same schedule advances with unknown identity.
 The process test supplies twenty seconds of actual fixture audio so it exercises
 ongoing arrival beyond the eight-second window and two-second holdback.
 It requires a cue ending after nine seconds; a new cue can legitimately start

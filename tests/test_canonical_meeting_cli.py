@@ -101,3 +101,14 @@ def test_invalid_speaker_confirmation_degrades_labels_without_losing_audio(sessi
     assert events[-1]['type'] == 'completed'
     assert any(e['type'] == 'speaker_status' and e['data']['state'] == 'unavailable' for e in events)
     assert all(n > 2 * 16000 for n in events[-1]['data']['result']['meeting']['track_frames'])
+
+
+def test_fast_saved_audio_does_not_mistake_healthy_speaker_progress_for_a_stall(session):
+    worker = session.root / 'speaker worker'
+    worker.write_text(worker.read_text().replace('    request=json.loads(line)',
+                                                '    time.sleep(.05)\n    request=json.loads(line)'))
+    saved = session.meeting.saved_fixture(frames=(19 * 16000, 19 * 16000), state='stopped')
+    result = session.meeting.finish(session.meeting.replay(saved))[-1]['data']['result']
+    segments = result['conversation']['segments']
+    assert {s.get('speaker') for s in segments} == {'Speaker 1', 'Speaker 2'}
+    assert all(s.get('speaker') is not None for s in segments)
