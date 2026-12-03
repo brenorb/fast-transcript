@@ -7,7 +7,7 @@ one step, with its tests and documentation, before starting the next.
 | --- | --- | --- |
 | 1a | Shared opt-in accounting of actual model calls and repeated audio input | Locally accepted: four process/differential checks and shared inference regressions passed; CI gate added. |
 | 1b | Checked public-audio baseline: quality, speaker attribution, cold startup, warm updates, inference work and finishing time | Locally measured: all five public cases and separate speaker work complete; see the [baseline table](benchmarks/canonical-meetings-baseline.md). |
-| 2 | Candidate single recognition schedule per source, one bounded revisable tail and explicit commit rules | Planned; compare against the recorded baseline. |
+| 2 | Candidate single recognition schedule per source, one bounded revisable tail and explicit commit rules | Experimental implementation under comparison; the installed app and default pipeline are unchanged. |
 | 3 | Authoritative timeline with separate source/speaker IDs, stable segment IDs and revisions; shared GUI/CLI/export/notes views | Planned. |
 | 4 | Affected-region reconciliation, incremental events and periodic checkpoints; default switch and removal of superseded paths | Planned; requires comparative acceptance and complete green CI. |
 
@@ -133,3 +133,60 @@ before issuing Stop. It still requires a three-second idle route, the original
 fixed 4.8-second Stop previously raced packet delivery on a busy CI runner;
 elapsed process time alone does not establish that coverage resumed. The wait
 remains bounded to ten seconds and a missing recovery event fails the test.
+
+## Candidate schedule (experimental)
+
+`FSCRIPT_MEETING_PIPELINE=canonical` selects the candidate inside the same meeting
+worker used by the GUI and noninteractive CLI. An unset variable selects the
+existing pipeline. This is an internal comparison switch, not another command or
+an additional setup step for ordinary use. Invalid values fail visibly.
+
+The candidate reads the same durable per-source PCM and uses the same loaded
+speech engine, control protocol, cancellation, publication and recovery boundary.
+It schedules one source at a time through `meetings::schedule::Schedule`:
+
+- A draft covers at most eight seconds of audio, with at most half a second of
+  left context. Refreshes require two seconds of newly observed source audio;
+  polling alone cannot create recognition work.
+- A closed speaker region or full eight-second window can be committed after
+  the two-second holdback. While speaker detection is active, its processed-audio
+  cursor also gates commitment. Reading saved audio faster than its speaker
+  worker must not turn an incomplete speaker response into a permanent boundary.
+- Stop drains speaker detection and commits the remaining short tail through the
+  same schedule. It does not run a separate thirty-second final recognizer.
+- Cache keys contain the actual audio interval, independently of speaker names.
+  Draft cache entries are discarded as the cursor advances. Committed results
+  own their words; the draft replaces its previous version.
+- Channel evidence and identified reading text are projections of these same
+  decoded regions. Speaker metadata decoration performs no further recognition.
+
+This is not yet the accepted replacement. In particular, processed audio plus a
+holdback is a policy, not a native guarantee that all speaker boundaries are
+final. Native speaker stability, late labels, slow/unavailable detection,
+non-JSON terminal progress and held-out multi-voice quality remain switch gates.
+Stable IDs, metadata revision rules and incremental consumer updates belong to
+the next steps. Do not delete the control pipeline or install the candidate before
+the comparison and those gates pass.
+
+The first alternating-case diagnostic used 50 calls / 189.034 seconds of ASR
+input, versus the control's 96 calls / 517.303 seconds. It made seven word and
+speaker-word errors versus six in the control (118 reference words). This is
+promising work reduction, not acceptance: the five-case comparison is incomplete,
+and first visible text was later. Its cold startup also overlapped a test build;
+that timing is excluded from acceptance. The raw diagnostic remains under
+`target/canonical-meetings/candidate-v1/`. A clean run must distinguish startup
+contention from the schedule's two-second opening cadence before changing policy.
+
+The candidate process tests check actual per-region audio hashes, one inference
+process, complete request accounting, saved replay, plain export, cancellation
+after durable capture and speaker-worker failure. Schedule properties check
+bounded audio requests/cache, unchanged committed prefixes, label-only input
+reuse, polling invariance and identical committed regions for paced/complete audio.
+
+```bash
+uv run --no-project --with pytest python -m pytest -q tests/test_canonical_meeting_cli.py
+uv run --no-project python scripts/benchmark_meeting_pipeline.py \
+  --binary /path/to/optimized/fscript --pipeline canonical \
+  --speaker-model-dir /path/to/cached/speaker-models \
+  --output-dir target/canonical-meetings/candidate
+```

@@ -139,6 +139,14 @@ impl Speakers {
         self.complete
     }
 
+    pub fn turns(&self) -> &[Turn] {
+        &self.turns
+    }
+
+    pub fn position(&self) -> u64 {
+        self.position
+    }
+
     /// One bounded in-flight request. Capture and first ASR text never wait for
     /// speaker model downloading or for a blocked helper pipe.
     pub fn advance(
@@ -388,6 +396,11 @@ impl Speakers {
             result.seconds_per_audio_second = result.total_inside_seconds / result.audio_seconds;
             result.realtime_speedup = result.audio_seconds / result.total_inside_seconds;
         }
+        self.metadata(result);
+        Ok(())
+    }
+
+    pub fn metadata(&self, result: &mut BenchmarkResult) {
         result.speaker_diarization = Some(crate::diarization::SpeakerDiarizationMetadata {
             backend: "FluidAudio LS-EEND DIHARD III streaming (500ms)".into(),
             requested_num_speakers: None,
@@ -400,7 +413,6 @@ impl Speakers {
             ),
             segment_count: self.turns.len(),
         });
-        Ok(())
     }
 }
 

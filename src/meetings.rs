@@ -21,6 +21,7 @@ const FINAL_CHUNK_SECONDS: f64 = 30.0;
 const FINAL_OVERLAP_SECONDS: f64 = 2.0;
 
 mod attribution;
+mod schedule;
 mod speakers;
 
 static STOP: AtomicBool = AtomicBool::new(false);
@@ -619,7 +620,9 @@ fn transcribe_meeting(
         });
         if let Some(worker) = speakers.as_mut() {
             match worker.advance(directory, [tracks[0].position, tracks[1].position], at_end) {
-                Ok(changed) if changed && final_frames.is_none() => {
+                Ok(changed)
+                    if changed && final_frames.is_none() && tracks[0].canonical.is_none() =>
+                {
                     publish(
                         options,
                         events,
@@ -636,6 +639,27 @@ fn transcribe_meeting(
                 }
             }
         }
+        let finalized = at_end && speakers.as_ref().is_none_or(|worker| worker.complete());
+        let mut changed = false;
+        for track in &mut tracks {
+            changed |= track.advance_canonical(
+                directory,
+                &mut loaded,
+                speakers.as_ref().map_or(&[], |worker| worker.turns()),
+                speakers.as_ref().map(|worker| worker.position()),
+                finalized,
+            )?;
+        }
+        if changed && !finalized {
+            publish(
+                options,
+                events,
+                directory,
+                &mut tracks,
+                &mut loaded,
+                &mut speakers,
+            )?;
+        }
         if let Some(frames) = final_frames {
             if tracks
                 .iter()
@@ -647,6 +671,9 @@ fn transcribe_meeting(
                     continue;
                 }
                 for track in &mut tracks {
+                    if track.canonical.is_some() {
+                        continue;
+                    }
                     track.refiner.finish(|start, samples| {
                         track
                             .refined
@@ -654,14 +681,20 @@ fn transcribe_meeting(
                     })?;
                 }
                 let mut result = snapshot(options, directory, &tracks, &loaded, true)?;
-                identify(
-                    options,
-                    events,
-                    &mut speakers,
-                    &mut result,
-                    directory,
-                    &mut loaded,
-                )?;
+                if tracks[0].canonical.is_some() {
+                    if let Some(worker) = speakers.as_ref() {
+                        worker.metadata(&mut result);
+                    }
+                } else {
+                    identify(
+                        options,
+                        events,
+                        &mut speakers,
+                        &mut result,
+                        directory,
+                        &mut loaded,
+                    )?;
+                }
                 save(directory, &result, false)?;
                 events.send("transcribed", None, serde_json::json!({"directory":directory,"output_path":directory.join("transcript.json"),"result":result}))?;
                 return Ok(());
@@ -683,10 +716,16 @@ struct LiveTrack {
     refiner: PcmChunker,
     refined: InferenceOutcome,
     printed: String,
+    canonical: Option<schedule::Schedule>,
 }
 
 impl LiveTrack {
     fn new(track: Track) -> Result<Self> {
+        let canonical = match std::env::var("FSCRIPT_MEETING_PIPELINE").as_deref() {
+            Err(std::env::VarError::NotPresent) | Ok("legacy") => None,
+            Ok("canonical") => Some(schedule::Schedule::default()),
+            _ => bail!("FSCRIPT_MEETING_PIPELINE must be legacy or canonical"),
+        };
         let mut chunker = PcmChunker::new(
             8 * crate::SAMPLE_RATE,
             crate::SAMPLE_RATE / 2,
@@ -705,6 +744,7 @@ impl LiveTrack {
             )?,
             refined: InferenceOutcome::default(),
             printed: String::new(),
+            canonical,
         })
     }
 
@@ -729,6 +769,9 @@ impl LiveTrack {
             );
         }
         self.position += samples.len() as u64;
+        if self.canonical.is_some() {
+            return Ok(false);
+        }
         let samples: Vec<_> = samples
             .into_iter()
             .map(|value| value as f32 / i16::MAX as f32)
@@ -749,6 +792,47 @@ impl LiveTrack {
         }
         Ok(self.outcome.chunks.len() != previous)
     }
+
+    fn advance_canonical(
+        &mut self,
+        directory: &Path,
+        engine: &mut LoadedEngine,
+        turns: &[attribution::Turn],
+        speaker_position: Option<u64>,
+        finished: bool,
+    ) -> Result<bool> {
+        let Some(schedule) = &mut self.canonical else {
+            return Ok(false);
+        };
+        let stable = if finished {
+            self.position
+        } else {
+            speaker_position
+                .unwrap_or(self.position)
+                .min(self.position)
+                .saturating_sub(2 * crate::SAMPLE_RATE as u64)
+        };
+        schedule.advance(self.position, stable, turns, finished, |start, end| {
+            let audio = crate::meeting_store::read_frames(
+                directory,
+                self.track,
+                start,
+                (end - start) as usize,
+            )?;
+            if audio.len() as u64 != end - start {
+                bail!("recognition audio was truncated")
+            }
+            let mut outcome = InferenceOutcome::default();
+            if audio.iter().any(|sample| *sample != 0) {
+                let samples: Vec<_> = audio
+                    .into_iter()
+                    .map(|v| v as f32 / i16::MAX as f32)
+                    .collect();
+                outcome.decode_chunk(engine.engine.as_mut(), &samples, start as usize, true)?;
+            }
+            Ok(outcome)
+        })
+    }
 }
 
 fn snapshot(
@@ -759,11 +843,24 @@ fn snapshot(
     finalized: bool,
 ) -> Result<BenchmarkResult> {
     let mut outcome = InferenceOutcome::default();
+    let mut identified = Vec::new();
     let preview_seconds: f64 = tracks
         .iter()
         .map(|track| track.outcome.transcribe_seconds)
         .sum();
     for (track, label) in tracks.iter().zip(["Microphone", "System"]) {
+        if let Some(schedule) = &track.canonical {
+            outcome.transcribe_seconds += schedule.seconds;
+            outcome.chunks.extend(schedule.chunks.iter().cloned());
+            for segment in schedule.segments() {
+                let identity = segment.speaker.clone();
+                let mut source = segment;
+                source.speaker = Some(label.into());
+                identified.push((source.clone(), identity));
+                outcome.segments.push(source);
+            }
+            continue;
+        }
         let current = if finalized {
             &track.refined
         } else {
@@ -825,6 +922,14 @@ fn snapshot(
         result.meeting = Some(crate::meeting_store::inspect(directory)?);
     }
     crate::output::conversation::prepare(&mut result);
+    if tracks[0].canonical.is_some() {
+        result.conversation = Some(crate::output::conversation::from_identified_channels(
+            &identified,
+        ));
+        result.chunk_seconds = Some(schedule::WINDOW as f64 / crate::SAMPLE_RATE as f64);
+        result.chunk_overlap_seconds = 0.5;
+        result.preview_transcribe_seconds = Some(0.);
+    }
     Ok(if options.args.clean_output {
         crate::output::cleaned_benchmark_result(&result)
     } else {
@@ -853,7 +958,13 @@ fn publish(
     speakers: &mut Option<speakers::Speakers>,
 ) -> Result<()> {
     let mut result = snapshot(options, directory, tracks, loaded, false)?;
-    identify(options, events, speakers, &mut result, directory, loaded)?;
+    if tracks[0].canonical.is_some() {
+        if let Some(worker) = speakers.as_ref() {
+            worker.metadata(&mut result);
+        }
+    } else {
+        identify(options, events, speakers, &mut result, directory, loaded)?;
+    }
     save(directory, &result, true)?;
     events.send("update", None, serde_json::json!({"provisional":true,"text":result.text,"segments":result.segments,"conversation":result.conversation,"addition":additions(tracks)?,"output_path":directory.join("transcript.partial.json")}))?;
     Ok(())

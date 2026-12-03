@@ -340,6 +340,7 @@ def main():
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--model", default="parakeet-ultra")
+    parser.add_argument("--pipeline", choices=("legacy", "canonical"), default="legacy")
     parser.add_argument("--speaker-model-dir", type=Path)
     parser.add_argument("--case", choices=CASES, action="append")
     parser.add_argument("--long-repeats", type=int, default=6)
@@ -353,7 +354,7 @@ def main():
     speaker_models = args.speaker_model_dir.absolute() if args.speaker_model_dir else Path.home() / "Library/Application Support/fast-transcript/speakers"
     require_speaker_cache(speaker_models)
     voices = sources()
-    report = dict(protocol="meeting-pipeline-baseline-v1", binary=str(binary), binary_sha256=digest(binary),
+    report = dict(protocol="meeting-pipeline-baseline-v1", pipeline=args.pipeline, binary=str(binary), binary_sha256=digest(binary),
                   machine=subprocess.check_output(["sysctl", "-n", "machdep.cpu.brand_string"], text=True).strip(),
                   architecture=platform.machine(), macos=platform.mac_ver()[0],
                   cache_scope="Fresh processes with existing download caches; filesystem cache uncontrolled; no build/download in timings",
@@ -369,7 +370,8 @@ def main():
             directory = output / f"{kind}-{repetition + 1}"
             reference = prepare_case(directory, kind, voices, args.long_repeats)
             print(f"Running {directory.name}: {reference['frames'] / RATE:.1f}s", flush=True)
-            metrics = run_case(binary, directory, reference, args.model, speaker_models)
+            metrics = run_case(binary, directory, reference, args.model, speaker_models,
+                               extra_environment={"FSCRIPT_MEETING_PIPELINE": args.pipeline})
             metrics["repetition"] = repetition + 1
             report["runs"].append(metrics)
             (output / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")

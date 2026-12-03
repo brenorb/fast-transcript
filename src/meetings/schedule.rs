@@ -1,0 +1,295 @@
+//! One source's recognition schedule. Only the current audio tail is revisable.
+
+use super::attribution::{self, Turn};
+use crate::inference::InferenceOutcome;
+use crate::types::{BenchmarkChunk, TranscriptSegment};
+use anyhow::{bail, Result};
+use std::collections::{BTreeSet, HashMap};
+
+const RATE: u64 = crate::SAMPLE_RATE as u64;
+pub(super) const WINDOW: u64 = 8 * RATE;
+const CADENCE: u64 = 2 * RATE;
+const CONTEXT: u64 = RATE / 2;
+
+#[derive(Clone)]
+struct Span {
+    start: u64,
+    end: u64,
+    speaker: Option<String>,
+    segments: Vec<TranscriptSegment>,
+}
+
+#[derive(Default)]
+pub(super) struct Schedule {
+    committed: Vec<Span>,
+    draft: Vec<Span>,
+    through: u64,
+    observed: u64,
+    // Audio identity deliberately excludes speaker identity. Relabeling the
+    // same samples cannot create another inference request.
+    cache: HashMap<(u64, u64), Vec<TranscriptSegment>>,
+    pub chunks: Vec<BenchmarkChunk>,
+    pub seconds: f64,
+}
+
+impl Schedule {
+    /// Stable coverage is supplied by the caller. Commit only a closed speaker
+    /// region or a complete eight-second window; Stop commits the short tail.
+    /// Draft growth is paced by audio frames, never by polling frequency.
+    pub fn advance(
+        &mut self,
+        available: u64,
+        stable: u64,
+        turns: &[Turn],
+        finished: bool,
+        mut decode: impl FnMut(u64, u64) -> Result<InferenceOutcome>,
+    ) -> Result<bool> {
+        if available < self.observed || stable > available {
+            bail!("recognition schedule received an invalid audio cursor");
+        }
+        if !finished && available.saturating_sub(self.observed) < CADENCE {
+            return Ok(false);
+        }
+        let previous = self.through;
+        self.draft.clear();
+        while self.through < available {
+            let end = available.min(self.through.saturating_add(WINDOW));
+            let parts = self.partition(self.through, end, turns);
+            let first = &parts[0];
+            let closes = first.end < end || end - self.through == WINDOW || finished;
+            if !closes || first.end > stable {
+                break;
+            }
+            let mut span = first.clone();
+            self.recognize(&mut span, &mut decode)?;
+            self.through = span.end;
+            self.committed.push(span);
+        }
+        let end = available.min(self.through.saturating_add(WINDOW));
+        for mut span in self.partition(self.through, end, turns) {
+            self.recognize(&mut span, &mut decode)?;
+            self.draft.push(span);
+        }
+        // Retain only inputs referenced by this draft. Committed text owns its
+        // decoded result; old previews never accumulate behind the cursor.
+        let retained: BTreeSet<_> = self
+            .draft
+            .iter()
+            .map(|span| (self.read_start(span), span.end))
+            .collect();
+        self.cache.retain(|key, _| retained.contains(key));
+        self.observed = available;
+        Ok(previous != self.through || !self.draft.is_empty() || finished)
+    }
+
+    fn partition(&self, start: u64, end: u64, turns: &[Turn]) -> Vec<Span> {
+        if end <= start {
+            return Vec::new();
+        }
+        let cue = TranscriptSegment {
+            start_s: start as f64 / RATE as f64,
+            end_s: end as f64 / RATE as f64,
+            text: String::new(),
+            speaker: None,
+        };
+        attribution::regions(&cue, turns)
+            .into_iter()
+            .filter_map(|part| {
+                let start = (part.start_s * RATE as f64).round() as u64;
+                let end = (part.end_s * RATE as f64).round() as u64;
+                (end > start).then_some(Span {
+                    start,
+                    end,
+                    speaker: part.speaker,
+                    segments: Vec::new(),
+                })
+            })
+            .collect()
+    }
+
+    fn read_start(&self, span: &Span) -> u64 {
+        if self
+            .committed
+            .last()
+            .is_some_and(|last| last.end == span.start && last.speaker == span.speaker)
+        {
+            span.start.saturating_sub(CONTEXT)
+        } else {
+            span.start
+        }
+    }
+
+    fn recognize(
+        &mut self,
+        span: &mut Span,
+        decode: &mut impl FnMut(u64, u64) -> Result<InferenceOutcome>,
+    ) -> Result<()> {
+        let start = self.read_start(span);
+        let key = (start, span.end);
+        if !self.cache.contains_key(&key) {
+            let mut decoded = decode(start, span.end)?;
+            self.seconds += decoded.transcribe_seconds;
+            for chunk in &mut decoded.chunks {
+                chunk.index = self.chunks.len();
+                self.chunks.push(chunk.clone());
+            }
+            self.cache.insert(key, decoded.segments);
+        }
+        span.segments = self.cache[&key].clone();
+        for segment in &mut span.segments {
+            segment.start_s = segment.start_s.max(span.start as f64 / RATE as f64);
+            segment.end_s = segment.end_s.min(span.end as f64 / RATE as f64);
+            segment.speaker.clone_from(&span.speaker);
+        }
+        span.segments
+            .retain(|s| s.end_s > s.start_s && !s.text.trim().is_empty());
+        Ok(())
+    }
+
+    pub fn segments(&self) -> Vec<TranscriptSegment> {
+        let mut output = Vec::new();
+        for span in self.committed.iter().chain(&self.draft) {
+            crate::transcript::merge_transcript_segments(&mut output, span.segments.clone());
+        }
+        output
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn decoded(start: u64, end: u64) -> Result<InferenceOutcome> {
+        Ok(InferenceOutcome {
+            segments: vec![TranscriptSegment {
+                start_s: start as f64 / RATE as f64,
+                end_s: end as f64 / RATE as f64,
+                text: format!("audio {start} through {end}"),
+                speaker: None,
+            }],
+            ..Default::default()
+        })
+    }
+
+    #[test]
+    fn label_only_revision_reuses_identical_audio() {
+        let mut schedule = Schedule::default();
+        let mut requests = Vec::new();
+        let mut recognize = |start, end| {
+            requests.push((start, end));
+            decoded(start, end)
+        };
+        schedule
+            .advance(2 * RATE, 0, &[], false, &mut recognize)
+            .unwrap();
+        let turns = [Turn {
+            start_s: 0.,
+            end_s: 2.,
+            speaker: "Speaker 1".into(),
+        }];
+        schedule
+            .advance(2 * RATE, 2 * RATE, &turns, true, &mut recognize)
+            .unwrap();
+        assert_eq!(requests, vec![(0, 2 * RATE)]);
+        assert_eq!(schedule.segments()[0].speaker.as_deref(), Some("Speaker 1"));
+        assert!(schedule.cache.is_empty());
+    }
+
+    #[test]
+    fn polling_cannot_schedule_more_inference() {
+        let mut schedule = Schedule::default();
+        let mut calls = 0;
+        for _ in 0..1000 {
+            schedule
+                .advance(3 * RATE, RATE, &[], false, |a, b| {
+                    calls += 1;
+                    decoded(a, b)
+                })
+                .unwrap();
+        }
+        assert_eq!(calls, 1);
+        assert_eq!(schedule.through, 0);
+    }
+
+    #[test]
+    fn paced_and_complete_audio_use_identical_committed_regions() {
+        let turns = [
+            Turn {
+                start_s: 0.,
+                end_s: 7.,
+                speaker: "Speaker 1".into(),
+            },
+            Turn {
+                start_s: 7.,
+                end_s: 14.,
+                speaker: "Speaker 2".into(),
+            },
+            Turn {
+                start_s: 14.,
+                end_s: 20.,
+                speaker: "Speaker 1".into(),
+            },
+        ];
+        let mut live = Schedule::default();
+        for second in 1..=20 {
+            live.advance(
+                second * RATE,
+                (second * RATE).saturating_sub(2 * RATE),
+                &turns,
+                false,
+                decoded,
+            )
+            .unwrap();
+        }
+        live.advance(20 * RATE, 20 * RATE, &turns, true, decoded)
+            .unwrap();
+        let mut complete = Schedule::default();
+        complete
+            .advance(20 * RATE, 20 * RATE, &turns, true, decoded)
+            .unwrap();
+        assert_eq!(live.segments(), complete.segments());
+        assert_eq!(
+            live.committed
+                .iter()
+                .map(|s| (s.start, s.end))
+                .collect::<Vec<_>>(),
+            vec![(0, 7 * RATE), (7 * RATE, 14 * RATE), (14 * RATE, 20 * RATE)]
+        );
+    }
+
+    #[test]
+    fn property_committed_prefix_is_immutable_and_draft_and_cache_are_bounded() {
+        let mut schedule = Schedule::default();
+        let mut seed = 231u64;
+        let mut at = 0;
+        let mut requests = BTreeSet::new();
+        for _ in 0..1200 {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            at += 1 + seed % (RATE / 2);
+            let prefix: Vec<_> = schedule
+                .committed
+                .iter()
+                .flat_map(|s| s.segments.clone())
+                .collect();
+            schedule
+                .advance(at, at.saturating_sub(2 * RATE), &[], false, |a, b| {
+                    assert!(requests.insert((a, b)), "same input decoded twice");
+                    assert!(b - a <= WINDOW + CONTEXT);
+                    decoded(a, b)
+                })
+                .unwrap();
+            assert!(at - schedule.through <= WINDOW + 2 * RATE + CADENCE);
+            assert!(schedule.cache.len() <= 1);
+            let current: Vec<_> = schedule
+                .committed
+                .iter()
+                .flat_map(|s| s.segments.clone())
+                .collect();
+            assert_eq!(&current[..prefix.len()], prefix);
+        }
+        schedule.advance(at, at, &[], true, decoded).unwrap();
+        assert_eq!(schedule.through, at);
+        assert!(schedule.draft.is_empty());
+        assert!(schedule.cache.is_empty());
+    }
+}
