@@ -55,12 +55,23 @@ def test_one_schedule_produces_channel_evidence_reading_export_and_saved_replay(
     assert len({r['id'] for r in timeline['records']}) == len(timeline['records'])
     assert all('speaker' not in cue for r in timeline['records'] for cue in r['cues'])
     known = {}
+    replica = {}
     revision = 0
     for event in events:
         snapshot = event['data'].get('timeline') if event['type'] == 'update' else None
         if snapshot is None:
             continue
         assert snapshot['revision'] >= revision
+        changes = event['data']['timeline_changes']
+        assert changes['version'] == 1 and changes['base_revision'] == revision
+        assert changes['revision'] == snapshot['revision']
+        assert changes['source_frames'] == snapshot['source_frames']
+        for removed in changes['remove']:
+            assert replica[removed]['state'] == 'draft'
+            del replica[removed]
+        for record in changes['upsert']:
+            replica[record['id']] = record
+        assert replica == {r['id']: r for r in snapshot['records']}
         revision = snapshot['revision']
         for record in snapshot['records']:
             old = known.get(record['id'])

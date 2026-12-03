@@ -5,7 +5,7 @@ use crate::inference::InferenceOutcome;
 use crate::transcript::timeline::{Cue, Record, RecordState, SourceId, SpeakerId};
 use crate::types::{BenchmarkChunk, TranscriptSegment};
 use anyhow::{bail, Context, Result};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
 
 const RATE: u64 = crate::SAMPLE_RATE as u64;
@@ -27,6 +27,9 @@ pub(super) struct Schedule {
     pub chunks: Vec<BenchmarkChunk>,
     pub seconds: f64,
     pub revision: u64,
+    // Coalesced transport changes since publication, not a second transcript.
+    pending: BTreeMap<String, Option<Record>>,
+    published_draft: BTreeSet<String>,
 }
 
 impl Schedule {
@@ -42,6 +45,8 @@ impl Schedule {
             chunks: Vec::new(),
             seconds: 0.,
             revision: 0,
+            pending: BTreeMap::new(),
+            published_draft: BTreeSet::new(),
         }
     }
     /// Stable coverage is supplied by the caller. Commit only a closed speaker
@@ -67,6 +72,7 @@ impl Schedule {
             return Ok(false);
         }
         let previous = self.through;
+        let committed_start = self.committed.len();
         let previous_draft = std::mem::take(&mut self.draft);
         while self.through < available {
             let end = available.min(self.through.saturating_add(WINDOW));
@@ -83,6 +89,7 @@ impl Schedule {
                 span.revise_after(old)?;
             }
             self.through = span.core_end_frame;
+            self.pending.insert(span.id.clone(), Some(span.clone()));
             self.committed.push(span);
         }
         let end = available.min(self.through.saturating_add(WINDOW));
@@ -91,7 +98,23 @@ impl Schedule {
             if let Some(old) = previous_draft.iter().find(|old| old.id == span.id) {
                 span.revise_after(old)?;
             }
+            if !previous_draft.iter().any(|old| old == &span) {
+                self.pending.insert(span.id.clone(), Some(span.clone()));
+            }
             self.draft.push(span);
+        }
+        for old in &previous_draft {
+            if !self.committed[committed_start..]
+                .iter()
+                .chain(&self.draft)
+                .any(|r| r.id == old.id)
+            {
+                if self.published_draft.contains(&old.id) {
+                    self.pending.insert(old.id.clone(), None);
+                } else {
+                    self.pending.remove(&old.id);
+                }
+            }
         }
         // Retain only inputs referenced by this draft. Committed text owns its
         // decoded result; old previews never accumulate behind the cursor.
@@ -197,6 +220,19 @@ impl Schedule {
 
     /// Identity is metadata. Never read audio or call the speech engine here.
     /// A coarse cue crossing different/unknown voices remains unattributed.
+    pub fn take_changes(&mut self) -> (Vec<Record>, Vec<String>) {
+        let mut upsert = Vec::new();
+        let mut remove = Vec::new();
+        for (id, record) in std::mem::take(&mut self.pending) {
+            match record {
+                Some(record) => upsert.push(record),
+                None => remove.push(id),
+            }
+        }
+        self.published_draft = self.draft.iter().map(|r| r.id.clone()).collect();
+        (upsert, remove)
+    }
+
     fn affected_committed(&self, changed: &Range<u64>) -> Range<usize> {
         // Attribution consults two seconds around each cue; recognition cues
         // can begin half a second before their record's core. Include both.
@@ -263,6 +299,8 @@ impl Schedule {
                 let mut revised = record.clone();
                 revised.speaker_id = identity;
                 revised.revise_after(record)?;
+                self.pending
+                    .insert(revised.id.clone(), Some(revised.clone()));
                 *record = revised;
                 changed = true;
             }
@@ -331,6 +369,94 @@ mod tests {
         }
         assert_eq!(calls, 1);
         assert_eq!(schedule.through, 0);
+    }
+
+    #[test]
+    fn unpublished_repartitioned_drafts_do_not_emit_unknown_removals() {
+        let mut schedule = Schedule::new(SourceId::System);
+        for (available, boundary) in [(10, 3), (12, 4), (14, 5)] {
+            let turns = [
+                Turn {
+                    start_s: 0.,
+                    end_s: boundary as f64,
+                    speaker: "Speaker 1".into(),
+                },
+                Turn {
+                    start_s: boundary as f64,
+                    end_s: available as f64,
+                    speaker: "Speaker 2".into(),
+                },
+            ];
+            schedule
+                .advance(available * RATE, 0, &turns, false, decoded)
+                .unwrap();
+        }
+        let (upsert, remove) = schedule.take_changes();
+        assert!(remove.is_empty());
+        assert_eq!(upsert.len(), 2);
+        assert!(upsert.iter().any(|r| r.id == "system:80000"));
+        assert_eq!(
+            upsert.iter().map(|r| &r.id).collect::<BTreeSet<_>>(),
+            schedule.records().map(|r| &r.id).collect()
+        );
+    }
+
+    #[test]
+    fn coalesced_record_changes_reconstruct_the_authoritative_timeline() {
+        use crate::transcript::timeline::{ChangeSet, Snapshot, SourceFrames};
+        for publish_every in 1..=11 {
+            let mut schedule = Schedule::new(SourceId::Microphone);
+            let mut client = Snapshot::new(0, [0, 0], Vec::new(), true).unwrap();
+            for second in 1..=64 {
+                let end = second * RATE;
+                let turns = if second < 6 {
+                    Vec::new()
+                } else {
+                    vec![
+                        Turn {
+                            start_s: 0.,
+                            end_s: 17.,
+                            speaker: "Speaker 1".into(),
+                        },
+                        Turn {
+                            start_s: 17.,
+                            end_s: 64.,
+                            speaker: "Speaker 2".into(),
+                        },
+                    ]
+                };
+                schedule
+                    .advance(end, end.saturating_sub(2 * RATE), &turns, false, decoded)
+                    .unwrap();
+                schedule.relabel(end, &turns, 0..end).unwrap();
+                if second % publish_every != 0 && second != 64 {
+                    continue;
+                }
+                let (upsert, remove) = schedule.take_changes();
+                let changes = ChangeSet {
+                    version: 1,
+                    base_revision: client.revision,
+                    revision: schedule.revision,
+                    clean_output: true,
+                    source_frames: SourceFrames::new([end, 0]),
+                    upsert,
+                    remove,
+                };
+                changes.apply(&mut client).unwrap();
+                let expected = Snapshot::new(
+                    schedule.revision,
+                    [end, 0],
+                    schedule.records().cloned().collect(),
+                    true,
+                )
+                .unwrap();
+                assert_eq!(
+                    client, expected,
+                    "publication interval {publish_every} at {second}"
+                );
+                assert!(schedule.take_changes().0.is_empty());
+            }
+        }
     }
 
     #[test]

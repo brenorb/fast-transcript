@@ -127,3 +127,42 @@ behind the live view; raw PCM, its one-second durability checkpoints, route
 annotations and recovery remain independent. Re-transcribing retained audio
 recovers words beyond the reading checkpoint. The legacy control pipeline keeps
 its existing per-update writes until its removal. There is no new CLI option.
+
+
+## Incremental record contract
+
+Canonical `update` payloads also carry `timeline_changes` version 1. The complete
+timeline remains alongside it during consumer migration, providing a differential
+reference before full-snapshot traffic is removed. This is additive within the
+existing outer event version; ordinary commands and flags are unchanged.
+
+```json
+{
+  "version": 1,
+  "base_revision": 2,
+  "revision": 3,
+  "clean_output": true,
+  "source_frames": {"microphone": 64000, "system": 64000},
+  "upsert": [],
+  "remove": []
+}
+```
+
+Start with an empty version-1 timeline, revision 0, the declared cleanup policy
+and zero source frames. Require `base_revision` to equal the last applied
+revision. Replace records in `upsert` by their stable IDs and remove IDs named in
+`remove`; then adopt `revision` and `source_frames`. Sort records by core start
+and source order (microphone before system). An upsert has the same record schema
+as a full snapshot. Several internal revisions may coalesce into one published
+record, so its revision can advance by more than one. Unpublished draft records
+that disappear produce no removal. Committed recognition cannot be removed or
+rewritten, though its identity can change. Reject unknown removals, duplicate
+operation IDs, stale bases, regressing cursors and invalid records atomically.
+
+Each schedule accumulates only changed records and removed published draft IDs;
+publication drains and coalesces this buffer. No full-history comparison creates
+the changes. Process checks independently reconstruct each full live timeline
+from these operations. Schedule checks reconstruct the same authority across
+11 publication cadences, including multiple recognition/metadata changes between
+publications. Invalid-transition checks require an unchanged consumer snapshot.
+Reading projection patches and GUI consumption are the next acceptance step.

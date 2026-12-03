@@ -581,7 +581,7 @@ fn transcribe_meeting(
         LiveTrack::new(Track::Microphone)?,
         LiveTrack::new(Track::System)?,
     ];
-    let mut checkpoint: Option<(Instant, u64)> = None;
+    let mut publication = Publication::default();
     loop {
         let mut progress = false;
         for index in 0..2 {
@@ -610,7 +610,7 @@ fn transcribe_meeting(
                     &mut tracks,
                     &mut loaded,
                     &mut speakers,
-                    &mut checkpoint,
+                    &mut publication,
                 )?;
             }
         }
@@ -635,7 +635,7 @@ fn transcribe_meeting(
                         &mut tracks,
                         &mut loaded,
                         &mut speakers,
-                        &mut checkpoint,
+                        &mut publication,
                     )?;
                 }
                 Ok(changed) => {
@@ -672,7 +672,7 @@ fn transcribe_meeting(
                 &mut tracks,
                 &mut loaded,
                 &mut speakers,
-                &mut checkpoint,
+                &mut publication,
             )?;
         }
         if let Some(frames) = final_frames {
@@ -984,6 +984,12 @@ fn save(directory: &Path, result: &BenchmarkResult, partial: bool) -> Result<()>
     Ok(())
 }
 
+#[derive(Default)]
+struct Publication {
+    checkpoint: Option<(Instant, u64)>,
+    revision: u64,
+}
+
 fn publish(
     options: &Options,
     events: &mut Events,
@@ -991,7 +997,7 @@ fn publish(
     tracks: &mut [LiveTrack; 2],
     loaded: &mut LoadedEngine,
     speakers: &mut Option<speakers::Speakers>,
-    checkpoint: &mut Option<(Instant, u64)>,
+    publication: &mut Publication,
 ) -> Result<()> {
     let mut result = snapshot(options, directory, tracks, loaded, false)?;
     if tracks[0].canonical.is_some() {
@@ -1005,10 +1011,12 @@ fn publish(
     // The canonical reading checkpoint is immediate once, then at most once
     // every five seconds on an update. Final output always writes in full.
     if result.timeline.is_none()
-        || checkpoint.is_none_or(|(saved, _)| saved.elapsed() >= Duration::from_secs(5))
+        || publication
+            .checkpoint
+            .is_none_or(|(saved, _)| saved.elapsed() >= Duration::from_secs(5))
     {
         save(directory, &result, true)?;
-        *checkpoint = Some((
+        publication.checkpoint = Some((
             Instant::now(),
             result.timeline.as_ref().map_or(0, |t| t.revision),
         ));
@@ -1016,8 +1024,30 @@ fn publish(
     let checkpoint_revision = result
         .timeline
         .as_ref()
-        .and(checkpoint.map(|(_, revision)| revision));
-    events.send("update", None, serde_json::json!({"provisional":true,"text":result.text,"segments":result.segments,"conversation":result.conversation,"timeline":result.timeline,"checkpoint_revision":checkpoint_revision,"addition":additions(tracks)?,"output_path":directory.join("transcript.partial.json")}))?;
+        .and(publication.checkpoint.map(|(_, revision)| revision));
+    let timeline_changes = result.timeline.as_ref().map(|timeline| {
+        let mut upsert = Vec::new();
+        let mut remove = Vec::new();
+        for track in tracks.iter_mut() {
+            if let Some(schedule) = &mut track.canonical {
+                let (changed, removed) = schedule.take_changes();
+                upsert.extend(changed);
+                remove.extend(removed);
+            }
+        }
+        let changes = crate::transcript::timeline::ChangeSet {
+            version: 1,
+            base_revision: publication.revision,
+            revision: timeline.revision,
+            clean_output: timeline.clean_output,
+            source_frames: timeline.source_frames.clone(),
+            upsert,
+            remove,
+        };
+        publication.revision = timeline.revision;
+        changes
+    });
+    events.send("update", None, serde_json::json!({"provisional":true,"text":result.text,"segments":result.segments,"conversation":result.conversation,"timeline":result.timeline,"checkpoint_revision":checkpoint_revision,"timeline_changes":timeline_changes,"addition":additions(tracks)?,"output_path":directory.join("transcript.partial.json")}))?;
     Ok(())
 }
 

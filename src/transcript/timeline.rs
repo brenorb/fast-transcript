@@ -254,6 +254,80 @@ impl Snapshot {
     }
 }
 
+/// Coalesced changes from one published timeline revision to the next.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ChangeSet {
+    pub version: u32,
+    pub base_revision: u64,
+    pub revision: u64,
+    pub clean_output: bool,
+    pub source_frames: SourceFrames,
+    pub upsert: Vec<Record>,
+    pub remove: Vec<String>,
+}
+
+impl ChangeSet {
+    /// Reference consumer: validate the complete transition before publication.
+    /// A transport may coalesce several internal revisions of the same record.
+    #[cfg(test)]
+    pub fn apply(&self, snapshot: &mut Snapshot) -> Result<()> {
+        if self.version != 1
+            || self.base_revision != snapshot.revision
+            || self.revision < self.base_revision
+            || self.clean_output != snapshot.clean_output
+            || SourceId::ALL
+                .into_iter()
+                .any(|s| self.source_frames.get(s) < snapshot.source_frames.get(s))
+        {
+            bail!("invalid transcript change version, base revision or source cursor");
+        }
+        let mut records = snapshot.records.clone();
+        let mut seen = HashSet::new();
+        for id in &self.remove {
+            if !seen.insert(id.as_str()) {
+                bail!("duplicate transcript removal");
+            }
+            let index = records
+                .iter()
+                .position(|r| &r.id == id)
+                .context("transcript removal names an unknown record")?;
+            if records[index].state == RecordState::Committed {
+                bail!("transcript changes removed committed recognition");
+            }
+            records.remove(index);
+        }
+        for incoming in &self.upsert {
+            if !seen.insert(incoming.id.as_str()) {
+                bail!("duplicate transcript change identity");
+            }
+            if let Some(previous) = records.iter_mut().find(|r| r.id == incoming.id) {
+                let mut checked = incoming.clone();
+                checked.revise_after(previous)?;
+                if incoming.revision < checked.revision {
+                    bail!("transcript change regressed its record revision");
+                }
+                *previous = incoming.clone();
+            } else {
+                records.push(incoming.clone());
+            }
+        }
+        if (!self.upsert.is_empty() || !self.remove.is_empty())
+            && self.revision == self.base_revision
+        {
+            bail!("transcript changes did not advance their revision");
+        }
+        let revised = Snapshot::new(
+            self.revision,
+            [self.source_frames.microphone, self.source_frames.system],
+            records,
+            self.clean_output,
+        )?;
+        *snapshot = revised;
+        Ok(())
+    }
+}
+
 pub(crate) struct Projection {
     pub text: String,
     pub channels: Vec<TranscriptSegment>,
@@ -323,6 +397,54 @@ mod tests {
         let mut another_source = record(SourceId::System, 0, 16000);
         assert_ne!(another_source.id, draft.id);
         assert!(another_source.revise_after(&draft).is_err());
+    }
+
+    #[test]
+    fn invalid_changes_leave_the_client_snapshot_untouched() {
+        let mut item = record(SourceId::Microphone, 0, 16000);
+        item.state = RecordState::Committed;
+        let original = Snapshot::new(1, [16000, 0], vec![item.clone()], true).unwrap();
+        let mut identity = item.clone();
+        identity.speaker_id = Some(SpeakerId(2));
+        identity.revision = 2;
+        let good = ChangeSet {
+            version: 1,
+            base_revision: 1,
+            revision: 2,
+            clean_output: true,
+            source_frames: original.source_frames.clone(),
+            upsert: vec![identity],
+            remove: Vec::new(),
+        };
+        for fault in 0..9 {
+            let mut changes = good.clone();
+            match fault {
+                0 => changes.base_revision = 0,
+                1 => changes.version = 99,
+                2 => changes.upsert[0].cues[0].text = "rewritten committed words".into(),
+                3 => changes.remove.push(item.id.clone()),
+                4 => changes.remove.push("microphone:123".into()),
+                5 => changes.upsert.push(changes.upsert[0].clone()),
+                6 => changes.upsert[0].revision = 1,
+                7 => changes.source_frames.microphone = 0,
+                _ => changes.clean_output = false,
+            }
+            let mut client = original.clone();
+            assert!(
+                changes.apply(&mut client).is_err(),
+                "accepted fault {fault}"
+            );
+            assert_eq!(client, original);
+        }
+        let mut client = original.clone();
+        good.apply(&mut client).unwrap();
+        assert_eq!(client.records[0].speaker_id, Some(SpeakerId(2)));
+        let accepted = client.clone();
+        assert!(
+            good.apply(&mut client).is_err(),
+            "accepted duplicate/out-of-order update"
+        );
+        assert_eq!(client, accepted);
     }
 
     #[test]
