@@ -205,6 +205,17 @@ Single observations establish regression checks, not statistically significant
 speedup claims. A failed gate drives a focused change and another comparison;
 it must not be hidden by a favorable average or a missing metric.
 
+The explicit `--case three-voices` validation adds a third public voice from two
+complete LibriSpeech validation-clean utterances (`2277-149896-0000/0001`). Both
+belong to speaker 2277: they are returning speech from one person, not two new
+identities. The sequence is PT/JFK/LibriSpeech/PT/LibriSpeech/JFK. JFK and the third
+voice share the system source, which prevents capture-channel labels from
+passing for speaker identities. Input and human-reference manifest hashes are
+checked, and no utterance is cut. This option requires the existing benchmark
+dataset cache and performs no implicit audio download. CI tests construction and
+scoring with local synthetic entries; real voice quality is a separate local
+control/candidate run. The original default five-case suite remains unchanged.
+
 ```bash
 uv run --no-project --with pytest python -m pytest -q tests/test_canonical_meeting_cli.py
 uv run --no-project python scripts/benchmark_meeting_pipeline.py \

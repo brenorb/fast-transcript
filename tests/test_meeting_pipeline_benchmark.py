@@ -54,6 +54,28 @@ def test_wrong_speaker_changes_are_penalized_even_when_words_are_exact():
     assert benchmark.speaker_word_errors(turns, [*correct, dict(speaker="extra", text="hallucination")]) == 1
 
 
+def test_three_voices_share_two_capture_sources_without_cutting_held_out_utterances(tmp_path):
+    # Construction/scoring is device-free and needs no optional dataset cache.
+    # The actual held-out run separately verifies the human manifest/audio hashes.
+    voices = benchmark.sources()
+    voices.update({'ls-0': dict(voices['jfk'], text='first third-voice utterance'),
+                   'ls-1': dict(voices['jfk'], text='returning third-voice utterance')})
+    reference = benchmark.prepare_case(tmp_path / 'three', 'three-voices', voices)
+    turns = reference['turns']
+    assert {t['speaker'] for t in turns} == {'pt', 'jfk', 'librispeech-2277'}
+    assert {t['speaker'] for t in turns if t['source'] == 'system'} == {'jfk', 'librispeech-2277'}
+    assert [t['audio_key'] for t in turns if t['speaker'] == 'librispeech-2277'] == ['ls-0', 'ls-1']
+    for turn in turns:
+        assert turn['end_frame'] - turn['start_frame'] == len(voices[turn['audio_key']]['pcm'])
+        assert turn['text'] == voices[turn['audio_key']]['text']
+    segments = [dict(start_s=t['start_frame'] / 16000, end_s=t['end_frame'] / 16000,
+                     speaker='renamed-' + t['speaker'], text=t['text']) for t in turns]
+    result = dict(conversation=dict(text=' '.join(s['text'] for s in segments), segments=segments))
+    scores = benchmark.score(reference, result)
+    assert scores['wer'] == scores['cpwer'] == 0
+    assert scores['hypothesis_speakers'] == 3
+
+
 def brute_force_errors(turns, segments):
     left, right = defaultdict(list), defaultdict(list)
     for t in turns:

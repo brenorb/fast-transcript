@@ -25,6 +25,7 @@ from scripts.test_live_speakers import run as run_speaker_requests
 
 RATE = 16000
 CASES = ("alternating", "echo", "overlap", "pauses", "long")
+EXTRA_CASES = ("three-voices",)
 JFK_TEXT = "And so, my fellow Americans, ask not what your country can do for you. Ask what you can do for your country."
 
 
@@ -44,7 +45,7 @@ def read_pcm(path, expected):
     return samples
 
 
-def sources():
+def sources(*, third_voice=False):
     reference = ROOT / "experiments/transcription_benchmarks/datasets/unified-v2/pt-15s.json"
     if digest(reference) != "3b2b64d39a1d7daff3b60c602b2cdf2506078bf597c5719d8880cbf0f4c16a75":
         raise ValueError("Portuguese reference checksum differs")
@@ -57,6 +58,16 @@ def sources():
          "59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e",
          JFK_TEXT, "public-domain speech; transcribe-rs 0.3.8 tests/parakeet.rs expected transcript"),
     ]
+    if third_voice:
+        manifest = ROOT / "experiments/transcription_benchmarks/datasets/librispeech-validation-clean-50/manifest.json"
+        if digest(manifest) != "cc73c1c349d941af8cd6db28ab96c5460351978c47937d4b6f14a221101758f3":
+            raise ValueError("LibriSpeech human reference checksum differs")
+        for index, utterance in enumerate(json.loads(manifest.read_text())["utterances"][:2]):
+            if utterance["speaker_id"] != 2277:
+                raise ValueError("Expected the same third voice in both held-out utterances")
+            entries.append((f"ls-{index}", manifest.parent / utterance["audio_path"],
+                            utterance["wav_sha256"], utterance["text"],
+                            "LibriSpeech validation-clean human reference, speaker 2277"))
     return {name: dict(pcm=read_pcm(path, sha), text=text, sha256=sha,
                        reference_type=kind, path=str(path.relative_to(ROOT)))
             for name, path, sha, text, kind in entries}
@@ -72,23 +83,25 @@ def write_pcm(path, samples):
 
 
 def prepare_case(directory, kind, voices, long_repeats=6):
-    if kind not in CASES or long_repeats < 1:
+    if kind not in (*CASES, *EXTRA_CASES) or long_repeats < 1:
         raise ValueError("Unknown case or nonpositive repeat count")
     directory.mkdir(parents=True, exist_ok=False)
     turns, position = [], 0
     gap = 4 * RATE if kind == "pauses" else RATE
     repeats = long_repeats if kind == "long" else 1
+    sequence = ("pt", "jfk", "ls-0", "pt", "ls-1", "jfk") if kind == "three-voices" else ("pt", "jfk", "pt", "jfk")
     for _ in range(repeats):
-        for speaker in ("pt", "jfk", "pt", "jfk"):
-            count = len(voices[speaker]["pcm"])
-            turns.append(dict(speaker=speaker, source="microphone" if speaker == "pt" else "system",
+        for key in sequence:
+            count = len(voices[key]["pcm"])
+            speaker = "librispeech-2277" if key.startswith("ls-") else key
+            turns.append(dict(speaker=speaker, audio_key=key, source="microphone" if key == "pt" else "system",
                               start_frame=position, end_frame=position + count,
-                              text=voices[speaker]["text"]))
+                              text=voices[key]["text"]))
             position += count + (-2 * RATE if kind == "overlap" else gap)
     frames = max(turn["end_frame"] for turn in turns) + RATE
     tracks = {source: array.array("h", [0]) * frames for source in ("microphone", "system")}
     for turn in turns:
-        tracks[turn["source"]][turn["start_frame"]:turn["end_frame"]] = voices[turn["speaker"]]["pcm"]
+        tracks[turn["source"]][turn["start_frame"]:turn["end_frame"]] = voices[turn["audio_key"]]["pcm"]
     if kind == "echo":
         for index, sample in enumerate(tracks["system"][:-2400]):
             at = index + 2400
@@ -342,7 +355,7 @@ def main():
     parser.add_argument("--model", default="parakeet-ultra")
     parser.add_argument("--pipeline", choices=("legacy", "canonical"), default="legacy")
     parser.add_argument("--speaker-model-dir", type=Path)
-    parser.add_argument("--case", choices=CASES, action="append")
+    parser.add_argument("--case", choices=(*CASES, *EXTRA_CASES), action="append")
     parser.add_argument("--long-repeats", type=int, default=6)
     parser.add_argument("--repetitions", type=int, default=1)
     args = parser.parse_args()
@@ -353,7 +366,7 @@ def main():
     binary = args.binary.absolute()
     speaker_models = args.speaker_model_dir.absolute() if args.speaker_model_dir else Path.home() / "Library/Application Support/fast-transcript/speakers"
     require_speaker_cache(speaker_models)
-    voices = sources()
+    voices = sources(third_voice="three-voices" in (args.case or ()))
     report = dict(protocol="meeting-pipeline-baseline-v1", pipeline=args.pipeline, binary=str(binary), binary_sha256=digest(binary),
                   machine=subprocess.check_output(["sysctl", "-n", "machdep.cpu.brand_string"], text=True).strip(),
                   architecture=platform.machine(), macos=platform.mac_ver()[0],
