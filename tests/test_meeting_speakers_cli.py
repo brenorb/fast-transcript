@@ -72,8 +72,8 @@ class MeetingSpeakersCLI(unittest.TestCase):
             expected = {hashlib.sha256(audio[:64000]).hexdigest(), hashlib.sha256(audio[64000:]).hexdigest()}
             self.assertTrue(expected.issubset({s['text'] for s in view}), (source, expected, view))
             raw = [s for s in result['segments'] if s['speaker'] == label]
-            self.assertEqual(len(raw), 1)
-            self.assertEqual(raw[0]['text'], hashlib.sha256(audio).hexdigest())
+            self.assertEqual(len(raw), 2)
+            self.assertEqual({s['text'] for s in raw}, expected, 'channel and speaker views must share the same recognized evidence')
         self.assertEqual(result['speaker_diarization']['detected_speaker_count'], 2)
 
     def test_worker_failure_does_not_interrupt_transcription_or_capture(self):

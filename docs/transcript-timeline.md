@@ -1,10 +1,10 @@
 # Authoritative meeting timeline
 
-The experimental canonical meeting pipeline stores `timeline` in completed
+The canonical meeting pipeline stores `timeline` in completed
 results and partial/final JSON. Live `update` payloads carry `timeline_changes`
 and `reading_changes` instead of retransmitting complete transcripts.
-The existing pipeline remains the default while consumer migration and incremental
-publication are completed. Ordinary `fscript` commands and flags are unchanged.
+This is the default for manual, automatic and saved meetings. Ordinary `fscript`
+commands and flags are unchanged.
 
 The schema follows [clig.dev's structured-output guidance](https://clig.dev/#output):
 JSON stays on stdout, diagnostics stay on stderr, and automated workflows require
@@ -126,8 +126,7 @@ Stop always writes the complete final timeline through the existing pending-file
 promotion. Cancellation or a recognition failure can leave a reading checkpoint
 behind the live view; raw PCM, its one-second durability checkpoints, route
 annotations and recovery remain independent. Re-transcribing retained audio
-recovers words beyond the reading checkpoint. The legacy control pipeline keeps
-its existing per-update writes until its removal. There is no new CLI option.
+recovers words beyond the reading checkpoint. There is no new CLI option.
 
 
 ## Incremental record contract
@@ -135,8 +134,8 @@ its existing per-update writes until its removal. There is no new CLI option.
 Canonical `update` payloads carry `timeline_changes` version 1 and the companion
 reading edits. They omit full `timeline`, `text`, `segments` and `conversation`
 fields; complete records remain in checkpoints and terminal results. The outer
-event version remains 1. Ordinary commands and flags are unchanged; the legacy
-control still sends its existing full updates.
+event version remains 1. Ordinary commands and flags are unchanged. Older stored
+full results remain readable; the current service always transmits edits.
 
 ```json
 {

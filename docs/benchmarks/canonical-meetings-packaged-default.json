@@ -1,0 +1,35 @@
+{
+  "capture_devices_opened": false,
+  "audio_seconds": 28,
+  "worker_selection": "packaged adjacent worker",
+  "speech_model": {
+    "device": "mps",
+    "name": "parakeet-ultra",
+    "revision": "510e6f5a1c4619f39c72b083c091476935734e65",
+    "runtime": "photon",
+    "source_url": "https://huggingface.co/moondream/parakeet-ultra"
+  },
+  "speaker_backend": {
+    "backend": "FluidAudio LS-EEND DIHARD III streaming (500ms)",
+    "detected_speaker_count": 2,
+    "segment_count": 9
+  },
+  "voice_order": [
+    "Speaker 1",
+    "Speaker 2",
+    "Speaker 1",
+    "Speaker 2"
+  ],
+  "live_updates": 18,
+  "canonical_inputs_match_independent_file_inference": true,
+  "checked_nonzero_inputs": 10,
+  "verified_zero_inputs": 0,
+  "labeled_export": true,
+  "scope": "Packaged default-path acceptance on paced public WAV transports; no devices or user recordings",
+  "source_base_commit": "491a80bf1ea946a88b898ada0fd8f85085ebb57a",
+  "default_source_patch_sha256": "055c82ff21c3a77a6571afbe3b34953df4adbff10ec58814eb590a283edc9eb9",
+  "packaged_binary_sha256": {
+    "fscript": "3c0679816fdb8fd4c05cee6ae3582a0e4cbbe7f7cd98b2b36532fc16e21c5eb0",
+    "FastTranscriptSpeakers": "b7f56b2adaaf83f88696274d5632a5324820e657220d98710fd93ff772ff06ac"
+  }
+}

@@ -7,17 +7,17 @@ one step, with its tests and documentation, before starting the next.
 | --- | --- | --- |
 | 1a | Shared opt-in accounting of actual model calls and repeated audio input | Complete: process/differential and shared inference checks passed; [all CI gates green](https://github.com/brenorb/fast-transcript/actions/runs/47166786022). |
 | 1b | Checked public-audio baseline: quality, speaker attribution, cold startup, warm updates, inference work and finishing time | Complete: all five public cases and separate speaker work measured; see the [baseline table](benchmarks/canonical-meetings-baseline.md). |
-| 2 | Candidate single recognition schedule per source, one bounded revisable tail and explicit commit rules | Complete: all five paced comparison gates pass, plus a shared-source third-voice quality gate; [accepted measurements](benchmarks/canonical-meetings-candidate-v3.md). The default pipeline is unchanged. |
+| 2 | Candidate single recognition schedule per source, one bounded revisable tail and explicit commit rules | Complete: all five paced comparison gates pass, plus a shared-source third-voice quality gate; [accepted measurements](benchmarks/canonical-meetings-candidate-v3.md). The final release comparison is recorded in step 4d. |
 | 3 | Authoritative timeline with separate source/speaker IDs, stable segment IDs and revisions; shared GUI/CLI/export/notes views | Complete locally: typed authority, shared reading projection across live events/saved GUI opens/export/notes, and metadata-only identity revisions; [schema](transcript-timeline.md). Incremental publication remains step 4. |
 | 4a | Restrict identity reconciliation to the SDK's affected interval | Complete locally: binary-search selection, 1,000 full-history differential cases and an eight-hour bounded-visit check. |
 | 4b | Periodic reading checkpoints, independent of durable raw audio | Complete locally: 12 canonical process checks pass, including skipped intermediate writes, periodic refresh and complete final output. |
 | 4c | Affected reading projections and incremental events | Complete locally: affected-component projection, record/reading edits, native manual/automatic consumers and delta-only traffic; property/process/export comparisons pass. Final comparative and GUI acceptance remain in step 4d. |
-| 4d | Final release acceptance, default switch and removal of superseded paths | In progress: plain manual/automatic CLI progress passes 14 canonical and 9 watcher process checks. Final comparison, actual GUI buttons and complete green CI precede removal. |
+| 4d | Final release acceptance, default switch and removal of superseded paths | Complete locally: all 51 comparison gates, 76 CLI process checks, 56 native checks, clean bundle verification and real-model packaged acceptance. Stable tagging is gated on complete green CI. |
 
-The existing pipeline recognizes each source for preview, longer-context channel
-results and speaker-aligned reading text. It then reconciles the reading view.
-This accumulated recognition work was accepted through behavioral tests without
-a corresponding quality/cost comparison. The design rule for this refactor is:
+The replaced control recognized each source for preview, longer-context channel
+results and speaker-aligned reading text, then reconciled the reading view. Its
+accumulated work had behavioral tests without a corresponding quality/cost
+comparison. The design rule for this refactor is:
 **Own one canonical transcript and justify recognition work through measured
 quality and latency.** Raw audio remains durable independently of inference.
 
@@ -44,8 +44,8 @@ silently producing incomplete benchmark data; meeting audio capture retains its
 existing independent completion/recovery behavior.
 
 Validation compares every trace request with the frame count independently read
-by a test model from its actual input WAV, including preview, refinement and
-speaker-aligned requests. It also checks failed-call accounting, trace I/O failure
+by a test model from its actual input WAV, including overlapping revisable draft requests. The preserved baseline also
+counted its preview/refinement/speaker-recognition requests. It also checks failed-call accounting, trace I/O failure
 with retained audio, and identical saved-audio recognition with tracing on/off.
 Run the process tests from the repository root with
 `uv run --no-project --with pytest python -m pytest -q tests/test_inference_accounting.py`.
@@ -119,7 +119,7 @@ Reproduce with an optimized `fscript` and adjacent private speaker worker:
 
 ```bash
 uv run --no-project python scripts/benchmark_meeting_pipeline.py \
-  --binary /path/to/optimized/fscript \
+  --binary /path/to/preserved-control/fscript --pipeline legacy \
   --speaker-model-dir /path/to/cached/speaker-models \
   --output-dir target/canonical-meetings/baseline
 ```
@@ -137,12 +137,12 @@ fixed 4.8-second Stop previously raced packet delivery on a busy CI runner;
 elapsed process time alone does not establish that coverage resumed. The wait
 remains bounded to ten seconds and a missing recovery event fails the test.
 
-## Candidate schedule (experimental)
+## Default schedule
 
-`FSCRIPT_MEETING_PIPELINE=canonical` selects the candidate inside the same meeting
-worker used by the GUI and noninteractive CLI. An unset variable selects the
-existing pipeline. This is an internal comparison switch, not another command or
-an additional setup step for ordinary use. Invalid values fail visibly.
+The GUI and noninteractive CLI always use the same canonical schedule. No flag
+or environment entry is needed. The former internal comparison value `canonical`
+remains accepted; `legacy` fails with an instruction to use a preserved baseline
+binary. The preview, long final refiner and speaker-driven ASR paths are removed.
 
 The candidate reads the same durable per-source PCM and uses the same loaded
 speech engine, control protocol, cancellation, publication and recovery boundary.
@@ -169,11 +169,12 @@ It schedules one source at a time through `meetings::schedule::Schedule`:
 - Channel evidence and identified reading text are projections of these same
   decoded regions. Speaker metadata decoration performs no further recognition.
 
-This is not yet the accepted replacement. Native speaker stability, late labels,
-non-JSON terminal progress and held-out multi-voice quality remain switch gates.
-Stable IDs, metadata revision rules and incremental consumer updates belong to
-the next steps. Do not delete the control pipeline or install the candidate before
-the comparison and those gates pass.
+## Recorded experiments
+
+The following entries retain their checkpoint context. The current release
+comparison and default status are recorded in step 4d and the
+[final table](benchmarks/canonical-meetings-candidate-v4.md). Earlier failed
+experiments remain visible rather than being overwritten by the accepted result.
 
 The first alternating-case diagnostic used 50 calls / 189.034 seconds of ASR
 input, versus the control's 96 calls / 517.303 seconds. It made seven word and
@@ -391,3 +392,72 @@ to live mode. Saved progress now requires a restored manifest and model readines
 then uses the same reading-edit state. The actual Rust live and saved streams
 pass native differential/fragmentation checks; all 56 native client/app process
 checks pass. This completes saved replay acceptance before the final comparison.
+
+
+## Final release comparison and default switch
+
+[The final comparison](benchmarks/canonical-meetings-candidate-v4.md) passes all
+51 quality/coverage/latency/work checks, including first-two-speaker arrival within
+0.5 seconds of control. Errors and coverage match across all five cases; calls
+fall 39–51%, input work 57–62%, and live traffic 52–93%. The held-out shared-source
+three-voice check also matches. Some changed-text gaps remain longer and are
+reported separately from latest-cue freshness.
+
+The default now owns exactly one source schedule. Its previous preview chunker,
+long-context final refiner, speaker ASR decoration/cache and append-only preview
+transport are removed. The same loaded engine, supervised cancellation boundary,
+raw capture/recovery and final publication decision remain. Every successful
+ASR request is represented in the final work list; the old optional preview time
+field remains zero for older document readers.
+
+Default-path tests update the obsolete 30/2-window expectation to independent
+file recognition of each exact canonical input interval, preserving byte-level
+capture/recovery checks. The public `fscript skill` instructions and meeting
+protocol docs describe edits/checkpoints/final-tail behavior in the same change.
+Native workflow and packaging acceptance are recorded below; stable tagging still
+requires complete green CI.
+
+
+## Default build acceptance
+
+The clean default build passes 267 Rust unit checks (one manual microphone check
+ignored), 17 command contracts and 9 CLI I/O checks. The meeting/cancellation/
+recovery/speaker/watcher/accounting/benchmark suite has 76 passing checks: 74 in
+the broad run and the two obsolete 30-second/final-pass contract assertions in a
+corrected focused run. All 27 native client and 29 app/controller process checks
+pass. The real controller test reads the projected conversation, requires live
+words before Stop, verifies the saved result and replays it identically. It no
+longer requires a distinct final recognition pass to change words.
+
+A complete developer app was built from clean committed sources plus only this
+default-path patch; unrelated local SDK work was excluded. Bundle permissions,
+versions and nested/app signatures pass verification. The packaged CLI discovers
+its adjacent speaker worker without an override. A paced public A/B/A/B check
+preserves both returning identities, emits 18 live updates, matches independent
+file inference for all 10 nonzero canonical input intervals, and retains labeled
+exports. Its [report](benchmarks/canonical-meetings-packaged-default.json) records
+binary hashes and source-patch provenance. The packaged `fscript skill` describes
+the current edit protocol.
+
+A fresh Computer Use visual/button check could not start because macOS was locked
+and automatic unlock failed. No unlock/security setting was changed. App button,
+window and workspace source files are unchanged from the accepted baseline
+`c7e9713`; the prior physical button acceptance remains applicable, and the current
+real-CLI native controller checks exercise Start, incremental text, Stop and saved
+replay. A fresh visual recheck is deferred until the session is unlocked; it is
+not represented as a new observed hardware/UI acceptance.
+
+```mermaid
+flowchart LR
+  Capture[Microphone and system capture] --> PCM[Durable PCM tracks]
+  PCM --> Schedule[One recognition schedule per source]
+  PCM --> Speaker[Local speaker model]
+  Speaker -->|turns and confirmation| Schedule
+  Schedule --> Records[Stable records and revisions]
+  Speaker -->|identity metadata only| Records
+  Records --> Views[Shared Rust projection]
+  Views --> Live[GUI and CLI reading edits]
+  Records --> Saved[Checkpoint and final JSON]
+  Saved --> Views
+  Views --> Exports[Exports and headless notes]
+```

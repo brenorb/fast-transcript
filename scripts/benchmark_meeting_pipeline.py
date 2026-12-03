@@ -355,7 +355,7 @@ def main():
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--model", default="parakeet-ultra")
-    parser.add_argument("--pipeline", choices=("legacy", "canonical"), default="legacy")
+    parser.add_argument("--pipeline", choices=("legacy", "canonical"), default="canonical")
     parser.add_argument("--speaker-model-dir", type=Path)
     parser.add_argument("--case", choices=(*CASES, *EXTRA_CASES), action="append")
     parser.add_argument("--long-repeats", type=int, default=6)

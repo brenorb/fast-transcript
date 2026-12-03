@@ -416,8 +416,6 @@ pub(crate) fn run(options: Options) -> Result<()> {
                             changes,
                             event["type"] == "completed",
                         )?;
-                    } else if let Some(addition) = event["data"]["addition"].as_str() {
-                        eprint!("{addition}");
                     }
                 }
                 if event["type"] == "ready" {

@@ -82,10 +82,10 @@ using its configured prediction-frame duration to the transport's 16 kHz input
 timeline, clamped to received audio. Finish confirms the exact retained cutoff.
 Rust rejects confirmation beyond received audio, regression or disappearance
 after a cursor has been supplied. Existing helpers without the optional field
-remain valid for the control pipeline; the experimental canonical schedule treats
-missing confirmation as zero coverage and can continue with unknown labels.
+are treated as unconfirmed by the single schedule and can continue with unknown
+labels. The bundled worker always reports the confirmation cursor.
 
-The candidate holds back two further seconds for short-gap reconciliation. Its
+The schedule holds back two further seconds for short-gap reconciliation. Its
 real-model differential gate checks that successive speaker updates preserve
 labels in the confirmed prefix outside this holdback for both one-second and
 half-second arrivals. A stalled optional detector cannot freeze speech: after
@@ -107,40 +107,34 @@ For local Swift tests, select full Xcode, which includes XCTest:
 
 ## Shared meeting attribution
 
-The Rust meeting worker starts the speaker process independently of ASR model
-loading. Capture continues to save both original tracks. Speaker model setup
-never delays the fast original ASR preview. Once speaker text is available,
-the reading view uses it with two seconds of model context; provisional text and
-speaker boundaries can revise. The speaker input is the synchronized, averaged
-microphone/system signal, not a person identity inferred from a capture source.
-There is one bounded in-flight JSONL request and a separate pipe writer, so a
-helper that stops reading cannot block capture or prevent cancellation.
+The Rust service starts the speaker process independently of ASR loading.
+Capture keeps saving both original tracks. The synchronized averaged signal
+supplies speaker turns; a capture source is never treated as a person. One bounded
+in-flight request and a separate pipe writer keep a blocked helper from blocking
+capture or cancellation.
 
-Recognition for the reading view covers received audio, including speech omitted
-from coarse original ASR cue timestamps. Rust partitions it at voice changes and
-pauses, with uncertain/overlapping regions left unlabeled. Each region is
-recognized through the same loaded speech engine in windows of at most eight
-seconds plus half a second of context. Stable windows are cached; the service
-does not rerun the entire meeting prefix. Overlap merging respects speaker changes.
-No words are divided according to guessed proportional timestamps.
+Each source's sole recognition schedule partitions actual PCM at known voice
+regions, with an eight-second window, half-second audio context and a bounded
+revisable tail. It covers received audio rather than guessing word ownership from
+coarse ASR timestamps. The resulting records distinguish source from speaker,
+retain stable IDs/revisions, and seal committed words. Late speaker responses
+revise only identity metadata. A coarse cue spanning different or unknown voices
+stays unattributed; no words are split by guessed proportional timing.
 
-Original channel `text` and `segments` remain diagnostic evidence. The shared
-`conversation` carries person-labeled segments and prose paragraphs to the GUI,
-exports and notes. Additional reading-view ASR compute is included in the reported
-transcription total. Speaker-process inference and setup are not ASR timing.
-The optional `speaker_diarization` identifies the backend and observed slot count.
+Channel evidence and the person-labeled reading view derive from those same
+records. The GUI, export and notes share Rust's projection, with incremental live
+edits and periodic full checkpoints. The speaker service has no ASR engine or
+reading-text cache. Every ASR call is represented in the final work list; separate
+speaker-model setup/inference is not added to ASR timing. See the
+[timeline contract](transcript-timeline.md) and [accepted comparison](benchmarks/canonical-meetings-candidate-v4.md).
 
-A worker setup/inference/protocol failure emits a nonfatal `speaker_status` event
-with `state: "unavailable"` and a message. Transcription and capture continue with
-the original reading view; the desktop displays a warning. Setup has a 120-second
-bound, requests have a 30-second bound, and cancellation kills the owned job tree.
-Saved meeting transcription runs the same path without opening devices.
-
-The Rust properties cover complete audio-region coverage and ambiguous overlap.
-Process E2E checks independent PCM hashes for the recognized speaker regions,
-unchanged full-channel evidence, one persistent worker, bounded contiguous PCM,
-failure fallback and cancellation while the worker's stdin is blocked. Native
-decoding checks that speaker failure is nonfatal and person labels are retained.
+A setup/inference/protocol failure emits nonfatal `speaker_status` and the same
+schedule continues with unknown identities. Setup has a 120-second bound,
+requests have a 30-second bound, and cancellation kills the owned job tree.
+Saved replay uses the same path without opening devices. Properties/process checks
+cover complete audio regions, ambiguity, actual per-input PCM hashes, stable
+committed words, bounded draft/cache, late identities without recognition, worker
+ownership, failure fallback and blocked-pipe cancellation.
 
 The complete real-ASR/local-diarization acceptance is available separately:
 
@@ -153,7 +147,7 @@ python3 scripts/test_live_meeting_speakers.py \
 ```
 
 It requires A/B/A/B labels before Stop and in the completed prose, speaker exports,
-and raw-channel equivalence to independent batch inference on the exact saved PCM.
+and canonical input equivalence to independent file inference on the exact saved PCM.
 The public WAVs are explicitly paced capture transports, not native-device proof.
 
 ## Distribution

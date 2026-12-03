@@ -16,6 +16,7 @@ import unittest
 import wave
 
 from tests import test_media_range_cli as fixture
+from scripts.meeting_observer import MeetingObserver
 
 
 class MeetingCLI(unittest.TestCase):
@@ -24,6 +25,7 @@ class MeetingCLI(unittest.TestCase):
         fixture.MediaRangeCLI.setUpClass()
 
     def setUp(self):
+        self.observers = {}
         self.fixture = fixture.MediaRangeCLI()
         self.fixture.setUp()
         self.addCleanup(self.fixture.doCleanups)
@@ -66,9 +68,15 @@ class MeetingCLI(unittest.TestCase):
                 if not selector.select(max(0, deadline - time.monotonic())): break
                 byte = process.stdout.read(1)
                 if not byte: self.fail('meeting ended before event: ' + process.stderr.read().decode())
-                if byte == b'\n': return json.loads(line)
+                if byte == b'\n': return self.observe(process, json.loads(line))
                 line.extend(byte)
         self.fail(f'no meeting event within {timeout}s: {line[:100]!r}')
+
+    def observe(self, process, event):
+        if event['type'] == 'update' and event['data'].get('reading_changes'):
+            self.assertFalse({'text', 'segments', 'conversation', 'timeline'} & event['data'].keys(),
+                             'canonical updates must not retransmit full transcripts')
+        return self.observers.setdefault(process.pid, MeetingObserver(include_timeline=True)).consume(event)
 
     def through(self, process, kind):
         events = []
@@ -80,7 +88,7 @@ class MeetingCLI(unittest.TestCase):
     def finish(self, process, prefix=(), status=0):
         stdout, stderr = process.communicate(timeout=20)
         self.assertEqual(process.returncode, status, stderr.decode())
-        events = [*prefix, *(json.loads(line) for line in stdout.splitlines())]
+        events = [*prefix, *(self.observe(process, json.loads(line)) for line in stdout.splitlines())]
         self.assertEqual([event['sequence'] for event in events], list(range(len(events))))
         self.assertTrue(all(event['version'] == 1 for event in events))
         return events
@@ -102,11 +110,11 @@ class MeetingCLI(unittest.TestCase):
         events = self.finish(process, prefix)
         result = events[-1]['data']['result']
         self.assertEqual(events[-1]['type'], 'completed')
-        self.assertEqual(result['chunk_seconds'], 30)
-        self.assertEqual(result['chunk_overlap_seconds'], 2)
-        self.assertGreater(result['preview_transcribe_seconds'], 0)
-        self.assertAlmostEqual(result['transcribe_seconds'], sum(chunk['transcribe_seconds'] for chunk in result['chunks']) + result['preview_transcribe_seconds'])
-        self.assertNotEqual(result['text'], prefix[-1]['data']['text'], 'final recognition replaces provisional text')
+        self.assertEqual(result['chunk_seconds'], 8)
+        self.assertEqual(result['chunk_overlap_seconds'], .5)
+        self.assertEqual(result['preview_transcribe_seconds'], 0)
+        self.assertAlmostEqual(result['transcribe_seconds'], sum(chunk['transcribe_seconds'] for chunk in result['chunks']))
+        self.assertNotEqual(result['conversation']['text'], prefix[-1]['data']['conversation']['text'], 'final tail edits replace provisional words')
         self.assertEqual(json.loads((directory / 'transcript.json').read_text()), result)
         manifest = self.inspect(directory)
         self.assertEqual(manifest['state'], 'stopped')
@@ -302,11 +310,11 @@ class MeetingCLI(unittest.TestCase):
             self.assertEqual(path.name, 'transcript.json')
             self.assertTrue(path.is_file())
             final = json.loads(path.read_text())
-            self.assertEqual(final['chunk_seconds'], 30)
-            self.assertEqual(final['chunk_overlap_seconds'], 2)
+            self.assertEqual(final['chunk_seconds'], 8)
+            self.assertEqual(final['chunk_overlap_seconds'], .5)
             self.assertEqual(result.stdout.count(b'\n'), 1)
             if quiet: self.assertEqual(result.stderr, b'')
-            else: self.assertIn(b'Microphone:', result.stderr)
+            else: self.assertIn(b'[live]', result.stderr)
 
     def test_missing_source_is_interrupted_and_never_fabricated_as_silence(self):
         self.env['FSCRIPT_SYSTEM_CAPTURE_TEST_WAV'] = str(self.root / 'missing.wav')
@@ -480,7 +488,7 @@ class MeetingCLI(unittest.TestCase):
         self.addCleanup(self.stop, process)
         return process
 
-    def test_saved_transcription_repairs_audio_and_matches_independent_batch_windows(self):
+    def test_saved_transcription_repairs_audio_and_matches_independent_record_inputs(self):
         directory = self.saved_fixture()
         original = {name: (directory / name).read_bytes() for name in ('microphone.pcm', 'system.pcm')}
         # An incomplete crash write is repaired without losing a complete sample.
@@ -492,17 +500,22 @@ class MeetingCLI(unittest.TestCase):
         self.assertEqual(result['meeting']['state'], 'interrupted')
         self.assertEqual(result['meeting'], self.inspect(directory))
         self.assertEqual(result['preview_transcribe_seconds'], 0)
-        self.assertFalse(any(e['type'] in ('recording', 'saved', 'update') for e in events))
+        self.assertFalse(any(e['type'] in ('recording', 'saved') for e in events))
         self.assertEqual(len((self.root / 'workers').read_text().splitlines()), 1)
         for label, name in [('Microphone', 'microphone.pcm'), ('System', 'system.pcm')]:
             self.assertEqual((directory / name).read_bytes(), original[name])
-            wav = self.root / (name + '.wav')
-            with wave.open(str(wav), 'wb') as output:
-                output.setparams((1, 2, 16000, 0, 'NONE', 'not compressed'))
-                output.writeframes(original[name])
-            batch = self.fixture.run_cli(wav, '--chunk', '30', '--overlap', '2')
-            segments = [{k: v for k, v in segment.items() if k != 'speaker'} for segment in result['segments'] if segment['speaker'] == label]
-            self.assertEqual(segments, batch['segments'])
+            source_id = 'microphone' if label == 'Microphone' else 'system'
+            records = [r for r in result['timeline']['records'] if r['source_id'] == source_id]
+            self.assertTrue(records)
+            for record in records:
+                first, last = record['input_start_frame'], record['core_end_frame']
+                wav = self.root / f'{source_id}-{first}-{last}.wav'
+                with wave.open(str(wav), 'wb') as output:
+                    output.setparams((1, 2, 16000, 0, 'NONE', 'not compressed'))
+                    output.writeframes(original[name][first * 2:last * 2])
+                batch = self.fixture.run_cli(wav, '--chunk', '30', '--overlap', '0', '--no-diarization')
+                self.assertEqual([c['text'] for c in record['cues']], [c['text'] for c in batch['segments']])
+                self.assertTrue(all(first / 16000 <= c['start_s'] < c['end_s'] <= last / 16000 for c in record['cues']))
         self.assertEqual(json.loads((directory / 'transcript.json').read_text()), result)
 
     def test_saved_transcription_has_exclusive_ownership_and_cancel_keeps_previous_result(self):

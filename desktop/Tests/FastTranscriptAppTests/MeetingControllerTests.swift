@@ -60,23 +60,23 @@ final class MeetingControllerTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         let controller = MeetingController()
         var updates = 0
-        var text = ""
+        var readingText = ""
         var final: TranscriptSnapshot?
         var path: String?
         controller.onEvent = { message in
-            if message.type == "update" { updates += 1; text = message.data.text ?? text }
+            if message.type == "update" { updates += 1; readingText = message.data.conversation?.text ?? message.data.text ?? readingText }
         }
         controller.onCompleted = { message in final = message.data.result; path = message.data.output_path }
         controller.start(executable: binary, outputDirectory: root, environment: environment, beforeStart: {})
         try await wait { updates > 0 || controller.error != nil }
         XCTAssertNil(controller.error)
         XCTAssertTrue(controller.isActive)
-        XCTAssertFalse(text.isEmpty)
+        XCTAssertFalse(readingText.isEmpty)
         controller.stop()
         try await wait { !controller.isActive }
         XCTAssertEqual(controller.state, .completed)
         XCTAssertNotNil(final)
-        XCTAssertNotEqual(final?.text, text, "Final recognition replaces the preview")
+        XCTAssertFalse(final?.readingText.isEmpty ?? true)
         let live = try XCTUnwrap(final)
         let document = try JSONDecoder().decode(TranscriptSnapshot.self, from: Data(contentsOf: URL(fileURLWithPath: try XCTUnwrap(path))))
         XCTAssertEqual(live, document)

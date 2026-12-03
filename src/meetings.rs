@@ -13,12 +13,8 @@ use crate::engine::LoadedEngine;
 use crate::inference::InferenceOutcome;
 use crate::meeting_capture::{Capture, Stop};
 use crate::meeting_store::{SavedSession, Track};
-use crate::pcm_stream::PcmChunker;
 use crate::session_events::Events;
 use crate::types::{BenchmarkResult, CliArgs, PreparedAudio};
-
-const FINAL_CHUNK_SECONDS: f64 = 30.0;
-const FINAL_OVERLAP_SECONDS: f64 = 2.0;
 
 mod attribution;
 mod schedule;
@@ -320,10 +316,6 @@ fn run_session(options: &Options, events: &mut Events) -> Result<()> {
                 if !events.json && matches!(kind.as_str(), "update" | "completed") {
                     if let Some(changes) = data.get("reading_changes").filter(|v| !v.is_null()) {
                         print_reading_changes(changes, completed)?;
-                    } else if let Some(text) =
-                        data.get("addition").and_then(serde_json::Value::as_str)
-                    {
-                        eprint!("{text}");
                     }
                 }
                 if completed {
@@ -606,17 +598,7 @@ fn transcribe_meeting(
             if tracks[index].position < available {
                 progress = true;
             }
-            if tracks[index].feed(directory, available, &mut loaded, final_frames.is_none())? {
-                publish(
-                    options,
-                    events,
-                    directory,
-                    &mut tracks,
-                    &mut loaded,
-                    &mut speakers,
-                    &mut publication,
-                )?;
-            }
+            tracks[index].feed(directory, available)?;
         }
         let at_end = final_frames.is_some_and(|frames| {
             tracks
@@ -627,21 +609,6 @@ fn transcribe_meeting(
         let mut speaker_changed = None;
         if let Some(worker) = speakers.as_mut() {
             match worker.advance(directory, [tracks[0].position, tracks[1].position], at_end) {
-                Ok(changed)
-                    if changed.is_some()
-                        && final_frames.is_none()
-                        && tracks[0].canonical.is_none() =>
-                {
-                    publish(
-                        options,
-                        events,
-                        directory,
-                        &mut tracks,
-                        &mut loaded,
-                        &mut speakers,
-                        &mut publication,
-                    )?;
-                }
                 Ok(changed) => {
                     speaker_changed = changed;
                 }
@@ -654,7 +621,7 @@ fn transcribe_meeting(
         let finalized = at_end && speakers.as_ref().is_none_or(|worker| worker.complete());
         let mut changed = false;
         for track in &mut tracks {
-            changed |= track.advance_canonical(
+            changed |= track.advance(
                 directory,
                 &mut loaded,
                 speakers.as_ref().map_or(&[], |worker| worker.turns()),
@@ -662,9 +629,11 @@ fn transcribe_meeting(
                 finalized,
             )?;
             if let Some(affected) = &speaker_changed {
-                if let (Some(schedule), Some(worker)) = (&mut track.canonical, speakers.as_ref()) {
+                if let Some(worker) = speakers.as_ref() {
                     changed |=
-                        schedule.relabel(track.position, worker.turns(), affected.clone())?;
+                        track
+                            .schedule
+                            .relabel(track.position, worker.turns(), affected.clone())?;
                 }
             }
         }
@@ -674,8 +643,8 @@ fn transcribe_meeting(
                 events,
                 directory,
                 &mut tracks,
-                &mut loaded,
-                &mut speakers,
+                &loaded,
+                &speakers,
                 &mut publication,
             )?;
         }
@@ -689,47 +658,12 @@ fn transcribe_meeting(
                     std::thread::sleep(Duration::from_millis(10));
                     continue;
                 }
-                for track in &mut tracks {
-                    if track.canonical.is_some() {
-                        continue;
-                    }
-                    track.refiner.finish(|start, samples| {
-                        track
-                            .refined
-                            .decode_chunk(loaded.engine.as_mut(), samples, start, true)
-                    })?;
-                }
-                let (projection, final_changes) = if tracks[0].canonical.is_some() {
-                    let (_, edits) =
-                        update_canonical(&mut tracks, &mut publication, options.args.clean_output)?;
-                    (
-                        Some(publication.reading.as_ref().unwrap().projection()),
-                        Some(edits),
-                    )
-                } else {
-                    (None, None)
-                };
-                let mut result = snapshot(
-                    options,
-                    directory,
-                    &tracks,
-                    &loaded,
-                    true,
-                    projection.as_ref(),
-                )?;
-                if tracks[0].canonical.is_some() {
-                    if let Some(worker) = speakers.as_ref() {
-                        worker.metadata(&mut result);
-                    }
-                } else {
-                    identify(
-                        options,
-                        events,
-                        &mut speakers,
-                        &mut result,
-                        directory,
-                        &mut loaded,
-                    )?;
+                let (_, final_changes) =
+                    update_canonical(&mut tracks, &mut publication, options.args.clean_output)?;
+                let projection = publication.reading.as_ref().unwrap().projection();
+                let mut result = snapshot(options, directory, &tracks, &loaded, true, &projection)?;
+                if let Some(worker) = speakers.as_ref() {
+                    worker.metadata(&mut result);
                 }
                 save(directory, &result, false)?;
                 events.send("transcribed", None, serde_json::json!({"directory":directory,"output_path":directory.join("transcript.json"),"result":result,"reading_changes":final_changes}))?;
@@ -745,57 +679,31 @@ fn transcribe_meeting(
 struct LiveTrack {
     track: Track,
     position: u64,
-    chunker: PcmChunker,
-    outcome: InferenceOutcome,
-    // Feed the same bounded reads to both profiles. Preview text is provisional;
-    // only the longer-context outcome may occupy the final transcript filename.
-    refiner: PcmChunker,
-    refined: InferenceOutcome,
-    printed: String,
-    canonical: Option<schedule::Schedule>,
+    schedule: schedule::Schedule,
 }
 
 impl LiveTrack {
     fn new(track: Track) -> Result<Self> {
-        let canonical = match std::env::var("FSCRIPT_MEETING_PIPELINE").as_deref() {
-            Err(std::env::VarError::NotPresent) | Ok("legacy") => None,
-            Ok("canonical") => Some(schedule::Schedule::new(track)),
-            _ => bail!("FSCRIPT_MEETING_PIPELINE must be legacy or canonical"),
-        };
-        let mut chunker = PcmChunker::new(
-            8 * crate::SAMPLE_RATE,
-            crate::SAMPLE_RATE / 2,
-            2 * crate::SAMPLE_RATE,
-        )?;
-        chunker.hold_opening();
+        match std::env::var("FSCRIPT_MEETING_PIPELINE").as_deref() {
+            Err(std::env::VarError::NotPresent) | Ok("canonical") => {},
+            Ok("legacy") => bail!("the legacy meeting pipeline was removed; use a preserved baseline binary for comparisons"),
+            _ => bail!("FSCRIPT_MEETING_PIPELINE must be canonical when set"),
+        }
         Ok(Self {
             track,
             position: 0,
-            chunker,
-            outcome: InferenceOutcome::default(),
-            refiner: PcmChunker::new(
-                (FINAL_CHUNK_SECONDS * crate::SAMPLE_RATE as f64) as usize,
-                (FINAL_OVERLAP_SECONDS * crate::SAMPLE_RATE as f64) as usize,
-                (FINAL_CHUNK_SECONDS * crate::SAMPLE_RATE as f64) as usize,
-            )?,
-            refined: InferenceOutcome::default(),
-            printed: String::new(),
-            canonical,
+            schedule: schedule::Schedule::new(track),
         })
     }
 
-    fn feed(
-        &mut self,
-        directory: &Path,
-        available: u64,
-        engine: &mut LoadedEngine,
-        preview: bool,
-    ) -> Result<bool> {
+    // Keep bounded, verified reads and the established replay arrival cadence.
+    // Recognition reads its own actual input interval from durable PCM.
+    fn feed(&mut self, directory: &Path, available: u64) -> Result<()> {
         let count = available
             .saturating_sub(self.position)
             .min(crate::SAMPLE_RATE as u64 / 10) as usize;
         if count == 0 {
-            return Ok(false);
+            return Ok(());
         }
         let samples =
             crate::meeting_store::read_frames(directory, self.track, self.position, count)?;
@@ -805,31 +713,10 @@ impl LiveTrack {
             );
         }
         self.position += samples.len() as u64;
-        if self.canonical.is_some() {
-            return Ok(false);
-        }
-        let samples: Vec<_> = samples
-            .into_iter()
-            .map(|value| value as f32 / i16::MAX as f32)
-            .collect();
-        let previous = self.outcome.chunks.len();
-        if preview {
-            self.chunker.push(&samples, |start, samples| {
-                self.outcome
-                    .decode_chunk(engine.engine.as_mut(), samples, start, true)
-            })?;
-        }
-        self.refiner.push(&samples, |start, samples| {
-            self.refined
-                .decode_chunk(engine.engine.as_mut(), samples, start, true)
-        })?;
-        if !self.outcome.text.is_empty() {
-            self.chunker.use_steady_chunks();
-        }
-        Ok(self.outcome.chunks.len() != previous)
+        Ok(())
     }
 
-    fn advance_canonical(
+    fn advance(
         &mut self,
         directory: &Path,
         engine: &mut LoadedEngine,
@@ -837,9 +724,7 @@ impl LiveTrack {
         speaker_progress: Option<(u64, bool)>,
         finished: bool,
     ) -> Result<bool> {
-        let Some(schedule) = &mut self.canonical else {
-            return Ok(false);
-        };
+        let schedule = &mut self.schedule;
         // Optional identity detection cannot hold back speech indefinitely. Its
         // stale partial turns would create false boundaries, so use unknown
         // identity while the same source schedule catches up from durable PCM.
@@ -889,50 +774,18 @@ fn snapshot(
     tracks: &[LiveTrack; 2],
     loaded: &LoadedEngine,
     finalized: bool,
-    projection: Option<&crate::transcript::timeline::Projection>,
+    projection: &crate::transcript::timeline::Projection,
 ) -> Result<BenchmarkResult> {
     let mut outcome = InferenceOutcome::default();
-    let preview_seconds: f64 = tracks
-        .iter()
-        .map(|track| track.outcome.transcribe_seconds)
-        .sum();
-    for (track, label) in tracks.iter().zip(["Microphone", "System"]) {
-        if let Some(schedule) = &track.canonical {
-            outcome.transcribe_seconds += schedule.seconds;
-            outcome.chunks.extend(schedule.chunks.iter().cloned());
-            continue;
-        }
-        let current = if finalized {
-            &track.refined
-        } else {
-            &track.outcome
-        };
-        outcome.transcribe_seconds += current.transcribe_seconds;
-        outcome.chunks.extend(current.chunks.iter().cloned());
-        outcome
-            .segments
-            .extend(current.segments.iter().cloned().map(|mut segment| {
-                segment.speaker = Some(label.into());
-                segment
-            }));
+    for track in tracks {
+        outcome.transcribe_seconds += track.schedule.seconds;
+        outcome.chunks.extend(track.schedule.chunks.iter().cloned());
     }
-    outcome
-        .segments
-        .sort_by(|a, b| a.start_s.total_cmp(&b.start_s));
     outcome
         .chunks
         .sort_by(|a, b| a.start_s.total_cmp(&b.start_s));
     for (index, chunk) in outcome.chunks.iter_mut().enumerate() {
         chunk.index = index;
-    }
-    outcome.text = outcome
-        .segments
-        .iter()
-        .map(|segment| format!("{}: {}", segment.speaker.as_deref().unwrap(), segment.text))
-        .collect::<Vec<_>>()
-        .join("\n");
-    if finalized {
-        outcome.transcribe_seconds += preview_seconds;
     }
     let mut result = crate::transcribe::finalize_transcription(
         &options.args,
@@ -957,54 +810,34 @@ fn snapshot(
         },
     )?;
     if finalized {
-        result.chunk_seconds = Some(FINAL_CHUNK_SECONDS);
-        result.chunk_overlap_seconds = FINAL_OVERLAP_SECONDS;
-        result.preview_transcribe_seconds = Some(preview_seconds);
         result.meeting = Some(crate::meeting_store::inspect(directory)?);
     }
-    if tracks[0].canonical.is_some() {
-        let schedules: Vec<_> = tracks
+    let revision = tracks.iter().try_fold(0u64, |total, track| {
+        total
+            .checked_add(track.schedule.revision)
+            .context("transcript timeline revision overflow")
+    })?;
+    result.timeline = Some(crate::transcript::timeline::Snapshot::new(
+        revision,
+        [tracks[0].position, tracks[1].position],
+        tracks
             .iter()
-            .filter_map(|track| track.canonical.as_ref())
-            .collect();
-        let revision = schedules.iter().try_fold(0u64, |total, source| {
-            total
-                .checked_add(source.revision)
-                .context("transcript timeline revision overflow")
-        })?;
-        result.timeline = Some(crate::transcript::timeline::Snapshot::new(
-            revision,
-            [tracks[0].position, tracks[1].position],
-            schedules
-                .iter()
-                .flat_map(|source| source.records().cloned())
-                .collect(),
-            options.args.clean_output,
-        )?);
-        if let Some(projection) = projection {
-            result.text.clone_from(&projection.text);
-            result.segments =
-                (!projection.channels.is_empty()).then(|| projection.channels.clone());
-            result.conversation = Some(projection.conversation.clone());
-            if options.args.clean_output {
-                for chunk in &mut result.chunks {
-                    chunk.text = crate::output::clean_pathological_repeated_words(&chunk.text);
-                }
-            }
-        } else {
-            crate::transcript::timeline::refresh_result(&mut result)?;
+            .flat_map(|t| t.schedule.records().cloned())
+            .collect(),
+        options.args.clean_output,
+    )?);
+    result.text.clone_from(&projection.text);
+    result.segments = (!projection.channels.is_empty()).then(|| projection.channels.clone());
+    result.conversation = Some(projection.conversation.clone());
+    if options.args.clean_output {
+        for chunk in &mut result.chunks {
+            chunk.text = crate::output::clean_pathological_repeated_words(&chunk.text);
         }
-        result.chunk_seconds = Some(schedule::WINDOW as f64 / crate::SAMPLE_RATE as f64);
-        result.chunk_overlap_seconds = schedule::CONTEXT as f64 / crate::SAMPLE_RATE as f64;
-        result.preview_transcribe_seconds = Some(0.);
-    } else {
-        crate::output::conversation::prepare(&mut result);
     }
-    Ok(if options.args.clean_output && result.timeline.is_none() {
-        crate::output::cleaned_benchmark_result(&result)
-    } else {
-        result
-    })
+    result.chunk_seconds = Some(schedule::WINDOW as f64 / crate::SAMPLE_RATE as f64);
+    result.chunk_overlap_seconds = schedule::CONTEXT as f64 / crate::SAMPLE_RATE as f64;
+    result.preview_transcribe_seconds = Some(0.);
+    Ok(result)
 }
 
 fn save(directory: &Path, result: &BenchmarkResult, partial: bool) -> Result<()> {
@@ -1038,10 +871,7 @@ fn update_canonical(
     let mut remove = Vec::new();
     let mut revision = 0u64;
     for track in tracks.iter_mut() {
-        let schedule = track
-            .canonical
-            .as_mut()
-            .context("canonical meeting schedule missing")?;
+        let schedule = &mut track.schedule;
         revision = revision
             .checked_add(schedule.revision)
             .context("transcript timeline revision overflow")?;
@@ -1074,43 +904,35 @@ fn publish(
     events: &mut Events,
     directory: &Path,
     tracks: &mut [LiveTrack; 2],
-    loaded: &mut LoadedEngine,
-    speakers: &mut Option<speakers::Speakers>,
+    loaded: &LoadedEngine,
+    speakers: &Option<speakers::Speakers>,
     publication: &mut Publication,
 ) -> Result<()> {
-    if tracks[0].canonical.is_some() {
-        let (changes, reading_changes) =
-            update_canonical(tracks, publication, options.args.clean_output)?;
-        if publication
-            .checkpoint
-            .is_none_or(|(saved, _)| saved.elapsed() >= Duration::from_secs(5))
-        {
-            let projection = publication.reading.as_ref().unwrap().projection();
-            let mut result =
-                snapshot(options, directory, tracks, loaded, false, Some(&projection))?;
-            if let Some(worker) = speakers.as_ref() {
-                worker.metadata(&mut result);
-            }
-            save(directory, &result, true)?;
-            publication.checkpoint = Some((Instant::now(), changes.revision));
+    let (changes, reading_changes) =
+        update_canonical(tracks, publication, options.args.clean_output)?;
+    if publication
+        .checkpoint
+        .is_none_or(|(saved, _)| saved.elapsed() >= Duration::from_secs(5))
+    {
+        let projection = publication.reading.as_ref().unwrap().projection();
+        let mut result = snapshot(options, directory, tracks, loaded, false, &projection)?;
+        if let Some(worker) = speakers.as_ref() {
+            worker.metadata(&mut result);
         }
-        return events.send(
-            "update",
-            None,
-            serde_json::json!({
-                "provisional": true,
-                "timeline_changes": changes,
-                "reading_changes": reading_changes,
-                "checkpoint_revision": publication.checkpoint.map(|(_, revision)| revision),
-                "output_path": directory.join("transcript.partial.json")
-            }),
-        );
+        save(directory, &result, true)?;
+        publication.checkpoint = Some((Instant::now(), changes.revision));
     }
-    let mut result = snapshot(options, directory, tracks, loaded, false, None)?;
-    identify(options, events, speakers, &mut result, directory, loaded)?;
-    save(directory, &result, true)?;
-    events.send("update", None, serde_json::json!({"provisional":true,"text":result.text,"segments":result.segments,"conversation":result.conversation,"addition":additions(tracks)?,"output_path":directory.join("transcript.partial.json")}))?;
-    Ok(())
+    events.send(
+        "update",
+        None,
+        serde_json::json!({
+            "provisional": true,
+            "timeline_changes": changes,
+            "reading_changes": reading_changes,
+            "checkpoint_revision": publication.checkpoint.map(|(_, revision)| revision),
+            "output_path": directory.join("transcript.partial.json")
+        }),
+    )
 }
 
 pub(crate) fn print_reading_changes(value: &serde_json::Value, finalized: bool) -> Result<()> {
@@ -1140,41 +962,6 @@ fn speaker_failure(events: &mut Events, error: &anyhow::Error) -> Result<()> {
     events.send("speaker_status", None, serde_json::json!({"state":"unavailable","message":format!("Speaker labels unavailable; transcription continues: {error:#}")}))
 }
 
-fn identify(
-    options: &Options,
-    events: &mut Events,
-    speakers: &mut Option<speakers::Speakers>,
-    result: &mut BenchmarkResult,
-    directory: &Path,
-    loaded: &mut LoadedEngine,
-) -> Result<()> {
-    if let Some(worker) = speakers.as_mut() {
-        if let Err(error) = worker.decorate(result, directory, loaded) {
-            speakers.take();
-            speaker_failure(events, &error)?;
-        } else if options.args.clean_output {
-            crate::output::clean_conversation(result);
-        }
-    }
-    Ok(())
-}
-
-fn additions(tracks: &mut [LiveTrack; 2]) -> Result<String> {
-    let mut output = String::new();
-    for (track, label) in tracks.iter_mut().zip(["Microphone", "System"]) {
-        let addition = track
-            .outcome
-            .text
-            .strip_prefix(&track.printed)
-            .context("meeting transcript prefix changed unexpectedly")?;
-        if !addition.trim().is_empty() {
-            output.push_str(&format!("{label}: {}\n", addition.trim()));
-        }
-        track.printed.clone_from(&track.outcome.text);
-    }
-    Ok(output)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1185,7 +972,7 @@ mod tests {
     struct DigestEngine;
     impl SpeechEngine for DigestEngine {
         fn transcribe(&mut self, samples: &[f32]) -> Result<TranscriptionResult> {
-            assert!(samples.len() <= 30 * crate::SAMPLE_RATE);
+            assert!(samples.len() as u64 <= schedule::WINDOW + schedule::CONTEXT);
             let hash = samples
                 .iter()
                 .fold(14695981039346656037u64, |hash, sample| {
@@ -1220,14 +1007,14 @@ mod tests {
     }
 
     #[test]
-    fn property_refined_windows_match_batch_across_arrival_and_stop_boundaries() {
+    fn property_source_records_match_independent_pcm_inference_across_arrival_and_stop() {
         for (seed, length) in [
             0,
             1600,
-            30 * crate::SAMPLE_RATE,
-            30 * crate::SAMPLE_RATE + 1,
-            58 * crate::SAMPLE_RATE,
-            74 * crate::SAMPLE_RATE + 123,
+            8 * crate::SAMPLE_RATE,
+            8 * crate::SAMPLE_RATE + 1,
+            15 * crate::SAMPLE_RATE,
+            26 * crate::SAMPLE_RATE + 123,
         ]
         .into_iter()
         .enumerate()
@@ -1244,59 +1031,39 @@ mod tests {
                 .collect();
             writer.append(Track::Microphone, 0, &samples).unwrap();
             writer.finish().unwrap();
-            let normalized: Vec<_> = samples
-                .iter()
-                .map(|value| *value as f32 / i16::MAX as f32)
-                .collect();
-            let expected = crate::inference::transcribe_samples(
-                &mut DigestEngine,
-                &normalized,
-                Some(30.0),
-                2.0,
-            )
-            .unwrap();
             let mut track = LiveTrack::new(Track::Microphone).unwrap();
             let mut loaded = engine();
             while track.position < length as u64 {
                 random = random.wrapping_mul(6364136223846793005).wrapping_add(1);
                 let available = (track.position + random % 17000 + 1).min(length as u64);
-                let preview = track.position < length as u64 * 3 / 4;
+                track.feed(&directory, available).unwrap();
                 track
-                    .feed(&directory, available, &mut loaded, preview)
+                    .advance(&directory, &mut loaded, &[], None, false)
                     .unwrap();
             }
             track
-                .refiner
-                .finish(|start, samples| {
-                    track
-                        .refined
-                        .decode_chunk(loaded.engine.as_mut(), samples, start, true)
-                })
+                .advance(&directory, &mut loaded, &[], None, true)
                 .unwrap();
-            assert_eq!(track.refiner.received(), length);
-            assert_eq!(track.refined.text, expected.text);
-            assert_eq!(track.refined.segments, expected.segments);
-            let chunks = |outcome: &InferenceOutcome| {
-                outcome
-                    .chunks
+            assert_eq!(track.position, length as u64);
+            for record in track.schedule.records() {
+                assert_eq!(
+                    record.state,
+                    crate::transcript::timeline::RecordState::Committed
+                );
+                let input: Vec<_> = samples
+                    [record.input_start_frame as usize..record.core_end_frame as usize]
                     .iter()
-                    .map(|chunk| (chunk.index, chunk.start_s, chunk.end_s, chunk.text.clone()))
-                    .collect::<Vec<_>>()
-            };
-            assert_eq!(chunks(&track.refined), chunks(&expected));
-            assert!(track
-                .outcome
-                .chunks
-                .iter()
-                .all(|chunk| chunk.audio_seconds <= 8.0));
-            if length >= 3 * crate::SAMPLE_RATE {
-                assert!(!track.outcome.chunks.is_empty());
+                    .map(|v| *v as f32 / i16::MAX as f32)
+                    .collect();
+                let expected = DigestEngine.transcribe(&input).unwrap();
+                assert_eq!(record.cues.len(), 1);
+                assert_eq!(record.cues[0].text, expected.text);
             }
         }
     }
 
     #[test]
-    fn final_metadata_counts_preview_compute_and_preserves_legacy_json() {
+    fn final_metadata_counts_the_single_schedule_and_keeps_older_documents_readable() {
         let root = tempfile::tempdir().unwrap();
         let directory = root.path().join("meeting");
         let mut writer = crate::meeting_store::Writer::create(&directory).unwrap();
@@ -1311,17 +1078,15 @@ mod tests {
         let mut loaded = engine();
         while tracks[0].position < 3 * crate::SAMPLE_RATE as u64 {
             tracks[0]
-                .feed(&directory, 3 * crate::SAMPLE_RATE as u64, &mut loaded, true)
+                .feed(&directory, 3 * crate::SAMPLE_RATE as u64)
+                .unwrap();
+            tracks[0]
+                .advance(&directory, &mut loaded, &[], None, false)
                 .unwrap();
         }
         for track in &mut tracks {
             track
-                .refiner
-                .finish(|start, samples| {
-                    track
-                        .refined
-                        .decode_chunk(loaded.engine.as_mut(), samples, start, true)
-                })
+                .advance(&directory, &mut loaded, &[], None, true)
                 .unwrap();
         }
         let options = Options {
@@ -1340,29 +1105,22 @@ mod tests {
             output_directory: root.path().into(),
             saved_directory: None,
         };
-        let result = snapshot(&options, &directory, &tracks, &loaded, true, None).unwrap();
-        let preview = result.preview_transcribe_seconds.unwrap();
-        assert!(preview > 0.0);
-        assert_eq!(result.chunk_seconds, Some(30.0));
-        assert_eq!(result.chunk_overlap_seconds, 2.0);
-        let final_seconds: f64 = result
-            .chunks
-            .iter()
-            .map(|chunk| chunk.transcribe_seconds)
-            .sum();
-        assert!((result.transcribe_seconds - final_seconds - preview).abs() < 1e-9);
-        assert!(
-            (result.total_inside_seconds - result.load_seconds - result.transcribe_seconds).abs()
-                < 1e-9
-        );
-        let mut legacy = serde_json::to_value(&result).unwrap();
-        legacy
-            .as_object_mut()
-            .unwrap()
-            .remove("preview_transcribe_seconds");
-        legacy.as_object_mut().unwrap().remove("meeting");
-        let parsed: BenchmarkResult = serde_json::from_value(legacy).unwrap();
-        assert!(parsed.preview_transcribe_seconds.is_none());
-        assert!(parsed.meeting.is_none());
+        let mut publication = Publication::default();
+        update_canonical(&mut tracks, &mut publication, options.args.clean_output).unwrap();
+        let projection = publication.reading.as_ref().unwrap().projection();
+        let result = snapshot(&options, &directory, &tracks, &loaded, true, &projection).unwrap();
+        assert_eq!(result.preview_transcribe_seconds, Some(0.));
+        assert_eq!(result.chunk_seconds, Some(8.));
+        assert_eq!(result.chunk_overlap_seconds, 0.5);
+        let measured: f64 = result.chunks.iter().map(|c| c.transcribe_seconds).sum();
+        assert!((result.transcribe_seconds - measured).abs() < 1e-9);
+        assert!((result.total_inside_seconds - result.load_seconds - measured).abs() < 1e-9);
+        let mut older = serde_json::to_value(&result).unwrap();
+        for field in ["timeline", "conversation", "preview_transcribe_seconds"] {
+            older.as_object_mut().unwrap().remove(field);
+        }
+        let decoded: BenchmarkResult = serde_json::from_value(older).unwrap();
+        assert!(decoded.timeline.is_none());
+        assert!(decoded.preview_transcribe_seconds.is_none());
     }
 }

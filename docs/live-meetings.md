@@ -1,19 +1,15 @@
 # Live meetings
 
-The [meeting usability follow-up](meeting-improvements.md) defines the shared
-`conversation` reading view in saved documents and live updates. Original channel
-segments remain diagnostic evidence; default exports and notes use the reading view.
-On packaged macOS builds, [local live speaker separation](live-speakers.md) fills
-that reading view with anonymous person labels using the same loaded ASR engine.
+The GUI and noninteractive `fscript` share one recognition schedule per source,
+one authoritative [transcript timeline](transcript-timeline.md), and one reading
+projection for display, exports and notes. [The checked comparison](benchmarks/canonical-meetings-candidate-v4.md)
+records quality, latency and work before the superseded recognition paths were
+removed. [Local speaker separation](live-speakers.md) supplies person identities
+as metadata, without running another speech recognizer.
 
-Roadmap milestone 6 is complete. The meeting CLI connects shared capture,
-continuous normalization, durable storage, incremental inference, final export,
-and recovery, with adaptive clock alignment. Simultaneous native microphone and
-system-audio capture passed on the built-in devices. Route/format recovery and
-the [desktop meeting interface and acceptance](desktop-meetings.md) use the shared
-service. Native Record/Stop and both menu-bar actions passed acceptance, with
-hardware coverage limits documented alongside the results. Dictation is complete at
-stable/dictation. Calendar/call detection remains milestone 7.
+Capture, continuous normalization, durable storage, cancellation and recovery
+remain independent of inference. Native microphone/system-audio and route/format
+coverage are documented below and in the [desktop acceptance](desktop-meetings.md).
 
 ## Everyday use and unattended control
 
@@ -28,9 +24,9 @@ fscript export ./meetings/SESSION/transcript.json --format speakers
 fscript notes ./meetings/SESSION/transcript.json
 ```
 
-The default output parent is ./meetings. Live preview text goes to stderr; after
+The default output parent is ./meetings. Live and revised reading paragraphs go to stderr; after
 success, stdout prints only the absolute final transcript path, matching file/URL
-transcription. --quiet suppresses preview/status without removing that path.
+transcription. --quiet suppresses reading/status without removing that path.
 --json keeps the structured event stream on stdout. Each start creates a new
 private child;
 --output-dir overrides that parent. The saved speech model is shared with file
@@ -51,7 +47,7 @@ working endpoint remains valid captured audio.
 
 Closing stdin before stop cancels and preserves recoverable audio. Closing it
 after stop permits completion. Cancel/shutdown interrupts blocked model loading,
-recognition, and the final backlog pass. If audio has already been saved, its
+recognition, and draining the remaining schedule. If audio has already been saved, its
 manifest remains stopped; cancellation does not relabel successful capture as an
 interrupted recording. One controller process handles exactly one meeting.
 
@@ -73,10 +69,11 @@ Missing, nonregular, linked, malformed, or empty-both-track input fails before m
 loading. A single surviving track can be transcribed; no missing channel is
 fabricated. Recovery never changes interrupted capture into stopped capture.
 
-One loaded engine uses the same 30-second/2-second-overlap final recognition path
-as a live meeting, in bounded disk reads, with no short-context preview pass.
-restored replaces recording/saved events; no devices are opened and no live update
-is implied. The completed result includes optional meeting metadata containing
+One loaded engine uses the same bounded eight-second schedule and half-second
+left context as live capture. There is no separate preview or final pass.
+`restored` replaces recording/saved events; no devices are opened. JSON updates
+carry incremental record/reading edits during replay, and the native client accepts
+them after restoration and model readiness. The completed result includes optional meeting metadata containing
 the original capture manifest, including capture state and per-channel retained
 frames. A completed transcript means all retained audio was processed; it does
 not establish that an interrupted meeting was recorded in full. Consumers can
@@ -107,10 +104,10 @@ Diagnostics go to stderr; quiet suppresses status without removing result events
 | recording | Both capture adapters are ready, independently of model loading |
 | model_ready | One shared model is loaded for both tracks; includes model metadata and load time |
 | speaker_status | Nonfatal speaker-worker failure: state is unavailable, message explains the failure; capture and ordinary ASR continue |
-| update | Provisional full text/segments, newly printable addition, and transcript.partial.json output_path |
+| update | Versioned timeline_changes and reading_changes, checkpoint_revision and transcript.partial.json output_path; full transcripts are omitted |
 | recognition_error | Recognition failed; recording_continues reflects whether capture is still active |
 | saved | Both tracks were closed, synced, and marked stopped; includes final manifest |
-| completed | All saved frames were processed and transcript.json was committed; includes the existing result schema |
+| completed | All saved frames were processed and transcript.json committed; complete result/timeline plus the final reading_changes tail |
 | cancelled | Recognition was interrupted; directory, audio_stopped, and recoverable distinguish saved capture from interruption |
 | error | Fatal capture/control/output failure; no completed event is implied |
 
@@ -135,21 +132,27 @@ at one-second intervals, and an independent timer stamps duration/signal stops
 while inference is blocked. This does not bound arbitrary OS permission dialogs
 or stalled storage.
 
-One inference helper belongs to the existing supervised process group. It loads
-one model, reads bounded immutable audio prefixes from disk, and uses the same
-PcmChunker, InferenceOutcome merging, finalizer, and export schema as file jobs.
-Preview opening windows are 2 seconds; after recognized text they become 8 seconds,
-with 0.5-second overlap. A second chunker receives the same samples in 30-second
-windows with 2-second overlap, using the same loaded engine and inference/merge
-functions. Those longer-context results alone form the final transcript. Microphone
-and System are processed in alternating bounded reads. Final windows are processed
-as they become available during capture; after stop, the helper skips new preview
-work and finishes only the remaining final windows. It does not reprocess the
-entire meeting at the end. Buffers remain bounded by the window sizes. Slow
-recognition accumulates an on-disk backlog, rather than an unbounded audio queue
-in RAM. Recognition failures, including startup failures,
-leave healthy capture running until the requested stop; the command subsequently
-fails with the saved audio directory instead of claiming a complete transcript.
+One inference helper belongs to the existing supervised process group so cancel
+can terminate a blocked native model without blocking capture. One loaded engine
+serves both sources. Each source has one schedule: a two-second opening attempt,
+one-second retries while it remains empty, then two-second refreshes of a draft
+bounded to eight seconds with at most half a second of left context. Closed voice
+regions or full windows commit after speaker confirmation and the two-second
+attribution holdback. Verified all-zero PCM can advance without that confirmation;
+an empty ASR response cannot. Stop commits the remaining tail through the same
+schedule. There is no preview recognizer, longer final refiner or speaker-driven
+second recognition path.
+
+Microphone and System progress through alternating bounded reads of durable PCM.
+Slow inference accumulates an on-disk backlog. The speaker worker supplies timed
+turns and confirmation; identity-only changes never read audio or invoke ASR.
+Affected reading components reuse the shared Rust renderer and emit record/array
+edits consumed by the GUI and CLI. The first update checkpoints full reading JSON;
+later changed updates refresh it at five-second intervals. Full final output is
+unconditional. Raw audio keeps its independent one-second durability checkpoints.
+See the [timeline contract](transcript-timeline.md) for IDs, revisions, commit rules
+and transport fields. Recognition/setup failures leave healthy capture running
+until the requested stop, then fail visibly with the retained directory.
 
 The resampler tracks cumulative native frames against the first-sample host
 clock. Filtered phase feedback plus integrated frequency error compensate gradual
@@ -403,7 +406,7 @@ ASR measurements. The existing randomized store/chunker tests remain applicable.
 No check here proves device rerouting, native microphone/system delivery, or
 meeting GUI behavior.
 
-## Real speech cross-check and final recognition
+## Historical control: real speech cross-check
 
 The public [whisper.cpp JFK fixture](https://github.com/ggml-org/whisper.cpp/blob/master/samples/jfk.wav)
 was verified against Git blob 3184d372cd2f8b804d3a540c70ec50d927b335d2 and SHA-256
@@ -418,13 +421,13 @@ word sequence exactly (case and punctuation ignored). The initial short-window
 meeting result matched independent streaming recognition of the same saved PCM,
 yet both produced poorer words than whole-clip recognition. This separates
 resampling fidelity from recognition context: the 2/8-second preview profile can
-make recognition errors despite retaining all audio. Final recognition now uses the 30/2-second profile instead. On the same
+make recognition errors despite retaining all audio. The control introduced a 30/2-second final profile instead. On the same
 fixture, both final channel transcripts preserve the complete original word
 sequence, and their segments exactly match independent batch recognition of the
 saved PCM with those window settings. Preview updates still arrive before stop.
 This single English clip is not a general speech-quality benchmark.
 
-Two additional Rust checks compare final windows against batch across empty,
+At that control checkpoint, two Rust checks compared final windows against batch across empty,
 short, exact 30/58-second boundaries, and longer inputs, including randomized
 arrival boundaries and stopping preview partway through a backlog. They verify
 bounded input windows, unchanged audio coverage, metadata, and old JSON parsing.
@@ -435,24 +438,22 @@ on stdout.
 
 ## Recognition timing metadata
 
-Completed meeting documents use chunk_seconds 30 and chunk_overlap_seconds 2.
-Their chunk list describes final recognition windows only. transcribe_seconds
-counts both preview and final inference on both tracks. The optional
-preview_transcribe_seconds field identifies the preview portion, so the final
-chunk times plus that field equal transcribe_seconds. total_inside_seconds adds
-the backend-reported model load once; derived speed fields use this total.
-Transcription times measure elapsed engine calls, including a runtime's temporary
-audio-file/IPC work and any lazy first-call setup. Capture waiting, capture-side
-normalization/storage, rendering, and external notes are excluded. Backend-reported
-model loading is not a measurement of the entire environment/setup pipeline.
-Provisional snapshot metrics describe only their preview pass and are not final
-processing totals. Other job types omit the new field; older JSON without it
-remains readable.
+Completed meeting documents report `chunk_seconds: 8`, `chunk_overlap_seconds: 0.5`
+and `preview_transcribe_seconds: 0`. The chunk list records every successful ASR
+request, including revisable draft work. Its times sum to `transcribe_seconds`;
+there is no hidden preview or speaker-reading work. `total_inside_seconds` adds
+backend model loading once. Engine timers include the adapter's audio/IPC and
+lazy first-call work, while capture waiting, storage, projection and external notes
+are outside that timer. Cold process startup and warm request latency are reported
+separately in the checked benchmark. Speaker-model compute is measured separately.
+Older JSON without the optional timing/timeline fields remains readable.
 
-The completed event replaces the full provisional document; clients must not
-append it to preview text or assume a stable prefix. The internal helper stages
-only a successful final result, and the existing controller still owns its atomic
-publication/cancellation decision. Partial files never masquerade as final files.
+Apply live array edits at their declared base revision; do not append a revised
+paragraph to old words as if it were new speech. The complete terminal result is
+the final authority. Private pending files and partial checkpoints never imply
+successful completion; the controller retains the atomic cancellation/publication
+decision. Non-JSON progress labels new/revised/final paragraphs on stderr, leaving
+one completed document path on stdout.
 
 ## Saved-session validation
 
@@ -461,7 +462,7 @@ repair, and during saved-session processing. Empty sessions and changed track
 lengths fail preflight. CLI E2E checks repair an incomplete final write, preserve
 all complete samples, retain interrupted state, process unequal channel lengths
 and a single surviving track, and compare a 59-second/31-second recording against
-independent batch recognition with the same final window settings. They also
+independent file recognition of each exact canonical input interval. They also
 check that concurrent attempts cannot start another model, cancellation kills the
 owned model process, failed retries preserve an existing transcript byte for byte,
 and a subsequent successful quiet retry atomically replaces it. These tests use

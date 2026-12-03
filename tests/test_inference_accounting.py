@@ -1,4 +1,4 @@
-"""Accounting observes actual model requests across every meeting recognition path."""
+"""Accounting independently observes every request in the one meeting schedule."""
 import json
 import subprocess
 
@@ -39,16 +39,16 @@ def complete(case):
     return events[-1]["data"]
 
 
-def test_trace_matches_independently_observed_model_audio_and_all_passes(session):
+def test_trace_matches_independently_observed_model_audio_and_schedule_work(session):
     trace = session.root / "accounting.jsonl"
     session.env["FSCRIPT_INFERENCE_TRACE"] = str(trace)
     result = complete(session)["result"]
     records = [json.loads(line) for line in trace.read_text().splitlines()]
     actual_frames = [int(line) for line in (session.root / "model-inputs").read_text().splitlines()]
     assert [record["input_frames"] for record in records] == actual_frames
-    # The final chunk list omits preview and speaker-aligned recognition work.
-    assert len(records) > len(result["chunks"])
-    assert sum(record["input_frames"] for record in records) > sum(round(c["audio_seconds"] * 16000) for c in result["chunks"])
+    # Every successful schedule call is now represented in the final work list.
+    assert len(records) == len(result["chunks"])
+    assert sum(record["input_frames"] for record in records) == sum(round(c["audio_seconds"] * 16000) for c in result["chunks"])
     assert sum(record["elapsed_seconds"] for record in records) == pytest.approx(result["transcribe_seconds"])
     assert len({record["process_id"] for record in records}) == 1
     for record in records:

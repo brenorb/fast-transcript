@@ -77,15 +77,21 @@ calls, calendar, or permissions, pass an explicit path such as `./notes` or use
 `fscript -- notes`. Help/discovery never loads a speech model or starts a note agent.
 
 For live meetings, `fscript meeting --duration 60 --json` saves microphone and
-system audio separately and emits provisional channel-attributed text. macOS
+system audio separately and emits versioned record and reading edits. macOS
 14.2+ capture requires OS microphone/system-audio access. `fscript meeting
 --control` waits for one JSONL `{"action":"start"}` request; send `stop` to finish
 capture and drain recognition. `cancel`/`shutdown` interrupts recognition even
 after capture stops. Do not close stdin before stop. Use `meeting status DIR` to
 inspect a durable checkpoint and `meeting recover DIR` only after an interrupted
-owner exits. The optional conversation object is the shared reading view used by the desktop,
-exports and notes; its paragraphs provide the prose layout while its segments
-retain cue timing. Original text/segments retain separate channel evidence.
+owner exits. Complete results/checkpoints include an authoritative timeline and
+its conversation projection for the desktop, exports and notes. Source IDs identify
+microphone/system; speaker IDs identify anonymous people. Live update data contains
+timeline_changes (upsert/remove by stable record ID) and reading_changes (array
+splices for segments/paragraphs), not full text/segments/conversation/timeline.
+Apply edits to empty arrays at revision 0 and require matching base_revision.
+Paragraph text joined with two newlines is the reading text. Record revisions and
+committed word bounds are stable; identity metadata can change without ASR.
+The complete protocol is documented in docs/transcript-timeline.md.
 Packaged macOS builds infer anonymous, session-local Speaker 1, Speaker 2, etc.
 while the meeting runs, using a bundled local streaming model. Read those person
 labels from conversation segments/paragraphs, not from Microphone/System source
@@ -93,10 +99,13 @@ labels. Uncertain or overlapping speech can remain unlabeled. A speaker_status
 event with state unavailable is nonfatal: capture and ordinary ASR continue.
 No extra command or enabling flag is needed. The same path labels saved-session
 transcription; raw channel evidence remains available for review.
-Live snapshots are `transcript.partial.json`; only
-`transcript.json` is complete and ready for final export/notes. Final text uses
-longer context and can revise the preview. Plain output prints its final path on
-stdout and preview/status on stderr; --json exposes the live protocol. The desktop
+The first live checkpoint is immediate, then transcript.partial.json refreshes at
+five-second intervals; checkpoint_revision identifies its saved state. Only
+transcript.json is complete for final export/notes. One schedule per source owns
+the bounded draft and final tail; there is no separate final recognizer.
+completed.result is the full authority and completed.reading_changes supplies the
+final tail edits. Plain output prints its final path on stdout and live/revised/final
+paragraphs on stderr; --quiet suppresses progress and --json exposes the protocol. The desktop
 Record meeting/Stop controls and saved-audio transcription use these same commands.
 
 `fscript calls` inspects current call-app audio metadata without recording or

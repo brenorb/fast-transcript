@@ -118,10 +118,11 @@ def test_percentiles_are_interpolated_and_missing_data_stays_missing():
     assert benchmark.percentile([1, 2, 3, 4, 5], .95) == pytest.approx(4.8)
 
 
-@pytest.mark.parametrize("pipeline", ["legacy", "canonical"])
+@pytest.mark.parametrize("pipeline", [None, "canonical"])
 def test_process_observer_records_real_cli_events_and_independent_model_calls(accounting_session, pipeline):
     session = accounting_session
-    session.env['FSCRIPT_MEETING_PIPELINE'] = pipeline
+    if pipeline is not None:
+        session.env['FSCRIPT_MEETING_PIPELINE'] = pipeline
     directory = session.root / "benchmark"
     directory.mkdir()
     shutil.copy2(session.fixture.source, directory / "microphone.wav")
@@ -134,10 +135,7 @@ def test_process_observer_records_real_cli_events_and_independent_model_calls(ac
     assert events[-1]["type"] == "completed"
     updates = [e['data'] for e in events if e['type'] == 'update']
     assert updates
-    if pipeline == 'canonical':
-        assert all('reading_changes' in data and 'conversation' not in data and 'timeline' not in data for data in updates)
-    else:
-        assert all('conversation' in data for data in updates)
+    assert all('reading_changes' in data and 'conversation' not in data and 'timeline' not in data for data in updates)
     assert result["asr_calls"] == len((session.root / "model-inputs").read_text().splitlines())
     assert result["asr_input_seconds"] > 3
     assert result["asr_wall_s"] > 0

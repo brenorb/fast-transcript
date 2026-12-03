@@ -1,4 +1,4 @@
-"""Candidate schedule process gates; devices and model inference are fixtures."""
+"""Default canonical meeting process gates; devices and model inference are fixtures."""
 import hashlib
 import json
 import os
@@ -23,26 +23,7 @@ def session():
     worker = case.root / 'speaker worker'
     worker.write_text(worker.read_text().replace('processed_frames=position,',
                                                  'processed_frames=position,confirmed_frames=position,'))
-    case.env['FSCRIPT_MEETING_PIPELINE'] = 'canonical'
     case.env['FSCRIPT_INFERENCE_TRACE'] = str(case.root / 'trace.jsonl')
-    original_event, original_finish = case.meeting.event, case.meeting.finish
-    observers = {}
-
-    def observe(process, event):
-        if event['type'] == 'update':
-            assert not {'text', 'segments', 'conversation', 'timeline'} & event['data'].keys(), 'full transcript leaked into an incremental live update'
-        return observers.setdefault(process.pid, MeetingObserver(include_timeline=True)).consume(event)
-
-    def event(process, timeout=8):
-        return observe(process, original_event(process, timeout))
-
-    def finish(process, prefix=(), status=0):
-        result = original_finish(process, prefix, status)
-        observer = observers.setdefault(process.pid, MeetingObserver(include_timeline=True))
-        return [item if item['sequence'] <= observer.sequence else observe(process, item) for item in result]
-
-    case.meeting.event, case.meeting.finish = event, finish
-
     try:
         yield case
     finally:

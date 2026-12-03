@@ -10,7 +10,11 @@ import sys
 import tempfile
 import wave
 
-from test_live_speakers import fixture_audio, dominant
+ROOT = Path(__file__).resolve().parents[1]
+if not __package__:
+    sys.path.insert(0, str(ROOT))
+from scripts.test_live_speakers import fixture_audio, dominant
+from scripts.meeting_observer import MeetingObserver
 
 
 def main():
@@ -42,7 +46,8 @@ def main():
         run = subprocess.run([binary, 'meeting', '--json', '--duration', '28', '--model', args.speech_model,
                               '--output-dir', str(root / 'meetings')], env=env, stdout=out, stderr=err, timeout=150)
     assert run.returncode == 0, (root / 'stderr.log').read_text()
-    events = [json.loads(line) for line in (root / 'events.jsonl').read_text().splitlines()]
+    observer = MeetingObserver()
+    events = [observer.consume(json.loads(line)) for line in (root / 'events.jsonl').read_text().splitlines()]
     assert events[-1]['type'] == 'completed'
     saved = next(i for i, event in enumerate(events) if event['type'] == 'saved')
     live = [e for e in events[:saved] if e['type'] == 'update']
@@ -52,20 +57,31 @@ def main():
     identities = [dominant(reading, start, end) for start, end in [(0, 6), (7, 13), (14, 20), (21, 27)]]
     assert identities[0] == identities[2] and identities[1] == identities[3] and identities[0] != identities[1], identities
     assert result['speaker_diarization']['detected_speaker_count'] == 2
-    # The raw longer-context result remains an independent, unchanged channel record.
+    # Independently transcribe each actual nonzero canonical input interval.
     directory = Path(events[-1]['data']['directory'])
-    for channel, name in [('Microphone', 'microphone.pcm'), ('System', 'system.pcm')]:
-        saved = root / (name + '.wav')
-        with wave.open(str(saved), 'wb') as audio:
+    checked = zeros = 0
+    for record in result['timeline']['records']:
+        name = record['source_id'] + '.pcm'
+        first, last = record['input_start_frame'], record['core_end_frame']
+        pcm = (directory / name).read_bytes()[first * 2:last * 2]
+        if not any(pcm):
+            assert not record['cues'], record['id']
+            zeros += 1
+            continue
+        source_wav = root / (record['id'].replace(':', '-') + '.wav')
+        with wave.open(str(source_wav), 'wb') as audio:
             audio.setparams((1, 2, 16000, 0, 'NONE', 'not compressed'))
-            audio.writeframes((directory / name).read_bytes())
-        batch_run = subprocess.run([binary, str(saved), '--model', args.speech_model, '--json', '--stdout',
-                                    '--no-diarization', '--chunk', '30', '--overlap', '2'],
+            audio.writeframes(pcm)
+        batch_run = subprocess.run([binary, str(source_wav), '--model', args.speech_model, '--json', '--stdout',
+                                    '--raw', '--no-diarization', '--chunk', '30', '--overlap', '0'],
                                    env=env, capture_output=True, text=True, timeout=60)
         assert batch_run.returncode == 0, batch_run.stderr
         batch = json.loads(batch_run.stdout)
-        actual = [{k: v for k, v in s.items() if k != 'speaker'} for s in result['segments'] if s['speaker'] == channel]
-        assert actual == batch['segments'], (channel, actual, batch['segments'])
+        actual = [cue['text'] for cue in record['cues']]
+        expected = [cue['text'] for cue in batch.get('segments') or []]
+        assert actual == expected, (record['id'], actual, expected)
+        checked += 1
+    assert checked > 0
     # Reopening and exports use the same labeled conversation without ASR.
     document = events[-1]['data']['output_path']
     exported = subprocess.run([binary, 'export', document, '--format', 'speakers', '--stdout'],
@@ -76,9 +92,10 @@ def main():
                   worker_selection='explicit development override' if args.speakers_binary else 'packaged adjacent worker',
                   speech_model=result['model'], speaker_backend=result['speaker_diarization'],
                   voice_order=identities, live_updates=len(live),
-                  raw_channels_match_independent_batch=True, labeled_export=True)
+                  canonical_inputs_match_independent_file_inference=True,
+                  checked_nonzero_inputs=checked, verified_zero_inputs=zeros, labeled_export=True)
     args.report.write_text(json.dumps(report, indent=2) + '\n')
-    print(f'Passed: full CLI A/B/A/B, live labels before Stop, unchanged batch evidence, labeled export ({root})')
+    print(f'Passed: full CLI A/B/A/B, live labels before Stop, canonical input agreement, labeled export ({root})')
 
 
 if __name__ == '__main__':

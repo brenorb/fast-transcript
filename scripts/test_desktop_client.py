@@ -78,7 +78,6 @@ def main():
         speaker = meeting_fixture.root / 'speaker worker'
         speaker.write_text(speaker.read_text().replace('processed_frames=position,',
             'processed_frames=position,confirmed_frames=position,'))
-        meeting_fixture.env['FSCRIPT_MEETING_PIPELINE'] = 'canonical'
         process = meeting_fixture.meeting.spawn('--control')
         ready = meeting_fixture.meeting.event(process)
         assert ready['data']['requires_start'] is True

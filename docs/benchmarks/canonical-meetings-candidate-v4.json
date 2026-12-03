@@ -1,0 +1,664 @@
+{
+  "protocol": "meeting-pipeline-baseline-v1",
+  "pipeline": "canonical",
+  "binary_sha256": "df66859734a79b231004016661943331ccacc04fc75993190219c797608e87b8",
+  "machine": "Apple M5 Max",
+  "architecture": "arm64",
+  "macos": "27.0.1",
+  "cache_scope": "Fresh processes with existing download caches; filesystem cache uncontrolled; no build/download in timings",
+  "capture_scope": "Explicit paced public WAV transports; no capture devices",
+  "warm_scope": "Calls after the first in the same loaded speech engine; no process reload",
+  "update_age_scope": "Receipt time since started minus advancing latest cue end, after first visible text and before stop; coarse-cue proxy, not word emission latency",
+  "work_scope": "Every shared ASR call, including repeated and overlapping input; excludes speaker-model compute",
+  "overlap_scoring": "Global WER undefined for simultaneous speakers; cpWER and labeled coverage reported",
+  "complete": true,
+  "runs": [
+    {
+      "case": "alternating",
+      "reference_audio_seconds": 56.0,
+      "captured_audio_seconds": 56.002125,
+      "model": {
+        "device": "mps",
+        "name": "parakeet-ultra",
+        "revision": "510e6f5a1c4619f39c72b083c091476935734e65",
+        "runtime": "photon",
+        "source_url": "https://huggingface.co/moondream/parakeet-ultra"
+      },
+      "cold_process_to_first_text_s": 5.602771499892697,
+      "model_ready_observed_s": 1.975977666908875,
+      "reported_asr_load_s": 1.4570801660884172,
+      "first_text_after_capture_s": 5.581788874929771,
+      "first_two_speakers_s": 18.2775894170627,
+      "stop_to_completed_s": 0.3952219591010362,
+      "warm_asr_call_p50_s": 0.2569409795,
+      "warm_asr_call_p95_s": 0.4513230625,
+      "visible_update_gap_p95_s": 3.9306378670968116,
+      "warm_latest_text_age_p95_s": 2.4056711512734155,
+      "update_age_observations": 18,
+      "asr_calls": 49,
+      "asr_input_seconds": 212.098125,
+      "asr_wall_s": 13.544640797,
+      "update_events": 59,
+      "update_bytes": 79183,
+      "reference_words": 118,
+      "word_errors": 6,
+      "wer": 0.05084745762711865,
+      "speaker_word_errors": 6,
+      "cpwer": 0.05084745762711865,
+      "labeled_word_fraction": 1.0,
+      "hypothesis_speakers": 2,
+      "repetition": 1,
+      "isolated_speaker_work": {
+        "device": "local CoreML CPU (pinned SDK configuration)",
+        "scope": "Isolated worker on exact retained mixed PCM; request JSON encoding and input mixing excluded from request timers; no concurrent ASR",
+        "preparation_seconds": 0.05240849987603724,
+        "source_pcm_sha256": {
+          "microphone.pcm": "bce148caf5b694168e2effaf4ed0a48cb1b028f3d588c7897909979ad75b50ac",
+          "system.pcm": "be24f8b21a029b003746beb880eaae86e2fa1ddbd5e57d38bbf0faf155de2520"
+        },
+        "setup_seconds": 0.033363791881129146,
+        "max_request_seconds": 0.01517050014808774,
+        "mean_request_seconds": 0.010920057726795213,
+        "audio_requests": 57,
+        "audio_request_wall_seconds": 0.6224432904273272,
+        "finalize_request_wall_seconds": 0.004292625002563,
+        "processed_input_seconds": 56.002125,
+        "first_request_seconds": 0.01517050014808774,
+        "warm_mean_request_seconds": 0.010844156969272132
+      }
+    },
+    {
+      "case": "echo",
+      "reference_audio_seconds": 56.0,
+      "captured_audio_seconds": 56.0010625,
+      "model": {
+        "device": "mps",
+        "name": "parakeet-ultra",
+        "revision": "510e6f5a1c4619f39c72b083c091476935734e65",
+        "runtime": "photon",
+        "source_url": "https://huggingface.co/moondream/parakeet-ultra"
+      },
+      "cold_process_to_first_text_s": 5.448927833000198,
+      "model_ready_observed_s": 1.8566240000072867,
+      "reported_asr_load_s": 1.3128923748154193,
+      "first_text_after_capture_s": 5.426447750069201,
+      "first_two_speakers_s": 18.23554054205306,
+      "stop_to_completed_s": 0.5906651250552386,
+      "warm_asr_call_p50_s": 0.22597725,
+      "warm_asr_call_p95_s": 0.385782875,
+      "visible_update_gap_p95_s": 3.1345470398431634,
+      "warm_latest_text_age_p95_s": 2.656527372915298,
+      "update_age_observations": 20,
+      "asr_calls": 62,
+      "asr_input_seconds": 270.332125,
+      "asr_wall_s": 14.639283829,
+      "update_events": 58,
+      "update_bytes": 81028,
+      "reference_words": 118,
+      "word_errors": 4,
+      "wer": 0.03389830508474576,
+      "speaker_word_errors": 4,
+      "cpwer": 0.03389830508474576,
+      "labeled_word_fraction": 1.0,
+      "hypothesis_speakers": 2,
+      "repetition": 1,
+      "isolated_speaker_work": {
+        "device": "local CoreML CPU (pinned SDK configuration)",
+        "scope": "Isolated worker on exact retained mixed PCM; request JSON encoding and input mixing excluded from request timers; no concurrent ASR",
+        "preparation_seconds": 0.053512790938839316,
+        "source_pcm_sha256": {
+          "microphone.pcm": "5995fdaa5bac7e0f1ac8f0cb9a7e240ee45e1392b0c35ebed20d2992c335a4c5",
+          "system.pcm": "23e334e299292c104217686a9141c0ee212ec8b8cef20c87da05d1cd70a58ccb"
+        },
+        "setup_seconds": 0.02859054203145206,
+        "max_request_seconds": 0.01435466599650681,
+        "mean_request_seconds": 0.010908685681785931,
+        "audio_requests": 57,
+        "audio_request_wall_seconds": 0.621795083861798,
+        "finalize_request_wall_seconds": 0.004322416847571731,
+        "processed_input_seconds": 56.0010625,
+        "first_request_seconds": 0.01435466599650681,
+        "warm_mean_request_seconds": 0.010847150319023058
+      }
+    },
+    {
+      "case": "overlap",
+      "reference_audio_seconds": 47.0,
+      "captured_audio_seconds": 47.002125,
+      "model": {
+        "device": "mps",
+        "name": "parakeet-ultra",
+        "revision": "510e6f5a1c4619f39c72b083c091476935734e65",
+        "runtime": "photon",
+        "source_url": "https://huggingface.co/moondream/parakeet-ultra"
+      },
+      "cold_process_to_first_text_s": 5.460600832942873,
+      "model_ready_observed_s": 1.8703974580857903,
+      "reported_asr_load_s": 1.33072783309035,
+      "first_text_after_capture_s": 5.435804915847257,
+      "first_two_speakers_s": 19.199706292012706,
+      "stop_to_completed_s": 0.2740909168496728,
+      "warm_asr_call_p50_s": 0.2327653335,
+      "warm_asr_call_p95_s": 0.39596912314999994,
+      "visible_update_gap_p95_s": 2.3873841725755485,
+      "warm_latest_text_age_p95_s": 2.3614812248386445,
+      "update_age_observations": 20,
+      "asr_calls": 55,
+      "asr_input_seconds": 186.4148125,
+      "asr_wall_s": 12.892371961,
+      "update_events": 76,
+      "update_bytes": 89684,
+      "reference_words": 118,
+      "word_errors": null,
+      "wer": null,
+      "speaker_word_errors": 44,
+      "cpwer": 0.3728813559322034,
+      "labeled_word_fraction": 0.8360655737704918,
+      "hypothesis_speakers": 2,
+      "repetition": 1,
+      "isolated_speaker_work": {
+        "device": "local CoreML CPU (pinned SDK configuration)",
+        "scope": "Isolated worker on exact retained mixed PCM; request JSON encoding and input mixing excluded from request timers; no concurrent ASR",
+        "preparation_seconds": 0.043655083049088717,
+        "source_pcm_sha256": {
+          "microphone.pcm": "2d9dce96cebcc517466e9a61e905fe6622d35b846416da8064f84568d8330f0a",
+          "system.pcm": "6aa37ad137b144fcf9944579ad3629824c61fa51246d552ea4b24eeb65e3854e"
+        },
+        "setup_seconds": 0.028634625021368265,
+        "max_request_seconds": 0.014481875114142895,
+        "mean_request_seconds": 0.011106262153286176,
+        "audio_requests": 48,
+        "audio_request_wall_seconds": 0.5331005833577365,
+        "finalize_request_wall_seconds": 0.00432104105129838,
+        "processed_input_seconds": 47.002125,
+        "first_request_seconds": 0.014481875114142895,
+        "warm_mean_request_seconds": 0.011034440600927523
+      }
+    },
+    {
+      "case": "pauses",
+      "reference_audio_seconds": 65.0,
+      "captured_audio_seconds": 65.0020625,
+      "model": {
+        "device": "mps",
+        "name": "parakeet-ultra",
+        "revision": "510e6f5a1c4619f39c72b083c091476935734e65",
+        "runtime": "photon",
+        "source_url": "https://huggingface.co/moondream/parakeet-ultra"
+      },
+      "cold_process_to_first_text_s": 5.312188541982323,
+      "model_ready_observed_s": 2.0002274999860674,
+      "reported_asr_load_s": 1.4597967080771923,
+      "first_text_after_capture_s": 5.290013917023316,
+      "first_two_speakers_s": 22.429635291919112,
+      "stop_to_completed_s": 0.379955125041306,
+      "warm_asr_call_p50_s": 0.25333760400000005,
+      "warm_asr_call_p95_s": 0.39425844595,
+      "visible_update_gap_p95_s": 4.322067583561875,
+      "warm_latest_text_age_p95_s": 2.0716014778008676,
+      "update_age_observations": 19,
+      "asr_calls": 55,
+      "asr_input_seconds": 235.2780625,
+      "asr_wall_s": 14.544579211,
+      "update_events": 91,
+      "update_bytes": 103421,
+      "reference_words": 118,
+      "word_errors": 7,
+      "wer": 0.059322033898305086,
+      "speaker_word_errors": 7,
+      "cpwer": 0.059322033898305086,
+      "labeled_word_fraction": 1.0,
+      "hypothesis_speakers": 2,
+      "repetition": 1,
+      "isolated_speaker_work": {
+        "device": "local CoreML CPU (pinned SDK configuration)",
+        "scope": "Isolated worker on exact retained mixed PCM; request JSON encoding and input mixing excluded from request timers; no concurrent ASR",
+        "preparation_seconds": 0.061128499917685986,
+        "source_pcm_sha256": {
+          "microphone.pcm": "611b20bf278200f42c82ad334ad59cc9b8364ae976054dda341503e2260dc440",
+          "system.pcm": "f357a1e8439680f1c76c5365a2d617cd69862d0ca04a7ecddb0bc2fb065493a1"
+        },
+        "setup_seconds": 0.029739292105659842,
+        "max_request_seconds": 0.015317499870434403,
+        "mean_request_seconds": 0.010548726620265481,
+        "audio_requests": 66,
+        "audio_request_wall_seconds": 0.6962159569375217,
+        "finalize_request_wall_seconds": 0.004366625100374222,
+        "processed_input_seconds": 65.0020625,
+        "first_request_seconds": 0.015317499870434403,
+        "warm_mean_request_seconds": 0.010475360877955189
+      }
+    },
+    {
+      "case": "long",
+      "reference_audio_seconds": 336.0,
+      "captured_audio_seconds": 336.002125,
+      "model": {
+        "device": "mps",
+        "name": "parakeet-ultra",
+        "revision": "510e6f5a1c4619f39c72b083c091476935734e65",
+        "runtime": "photon",
+        "source_url": "https://huggingface.co/moondream/parakeet-ultra"
+      },
+      "cold_process_to_first_text_s": 5.458156000124291,
+      "model_ready_observed_s": 1.6766016250476241,
+      "reported_asr_load_s": 1.131881000008434,
+      "first_text_after_capture_s": 5.432679333956912,
+      "first_two_speakers_s": 18.26645691599697,
+      "stop_to_completed_s": 0.39109866693615913,
+      "warm_asr_call_p50_s": 0.1881668745,
+      "warm_asr_call_p95_s": 0.36235811249999983,
+      "visible_update_gap_p95_s": 4.262110457988456,
+      "warm_latest_text_age_p95_s": 2.3152484700549394,
+      "update_age_observations": 121,
+      "asr_calls": 329,
+      "asr_input_seconds": 1175.940125,
+      "asr_wall_s": 63.626486738,
+      "update_events": 332,
+      "update_bytes": 518758,
+      "reference_words": 708,
+      "word_errors": 34,
+      "wer": 0.0480225988700565,
+      "speaker_word_errors": 34,
+      "cpwer": 0.0480225988700565,
+      "labeled_word_fraction": 0.9972602739726028,
+      "hypothesis_speakers": 2,
+      "repetition": 1,
+      "isolated_speaker_work": {
+        "device": "local CoreML CPU (pinned SDK configuration)",
+        "scope": "Isolated worker on exact retained mixed PCM; request JSON encoding and input mixing excluded from request timers; no concurrent ASR",
+        "preparation_seconds": 0.333844083128497,
+        "source_pcm_sha256": {
+          "microphone.pcm": "4b4f84b64ad627fa8e428e65e6714a9ff6a6b2e292dcf57c6bc92ecedc338303",
+          "system.pcm": "6b28e6022fb5db2b31b93cabfb1b8ee51b5728cd2b43a838c2d924421cb73940"
+        },
+        "setup_seconds": 0.028370791813358665,
+        "max_request_seconds": 0.01479095802642405,
+        "mean_request_seconds": 0.011038420359861072,
+        "audio_requests": 337,
+        "audio_request_wall_seconds": 3.7199476612731814,
+        "finalize_request_wall_seconds": 0.004300708184018731,
+        "processed_input_seconds": 336.002125,
+        "first_request_seconds": 0.01479095802642405,
+        "warm_mean_request_seconds": 0.011027252092996301
+      }
+    }
+  ],
+  "asr_complete": true,
+  "speaker_binary_sha256": "1a2bf3352899eb86d985fb1d93f0ce463c373c581057e82a460b6f7500f2c6d3",
+  "runtime_source_commit": "192be73f5ff944ddfecffd7b7799eee621a3fcb8",
+  "native_client_source_commit": "491a80bf1ea946a88b898ada0fd8f85085ebb57a",
+  "payload_provenance": {
+    "head": "0e8f2c86c1fedc0c0d445c58d44677728ded2bd3",
+    "sha256": "df66859734a79b231004016661943331ccacc04fc75993190219c797608e87b8"
+  },
+  "acceptance": {
+    "passed": true,
+    "checks": [
+      [
+        "alternating",
+        "cold_process_to_first_text_s",
+        true
+      ],
+      [
+        "alternating",
+        "warm_latest_text_age_p95_s",
+        true
+      ],
+      [
+        "alternating",
+        "stop_to_completed_s",
+        true
+      ],
+      [
+        "alternating",
+        "first_two_speakers_s",
+        true
+      ],
+      [
+        "alternating",
+        "asr_calls",
+        true
+      ],
+      [
+        "alternating",
+        "asr_input_seconds",
+        true
+      ],
+      [
+        "alternating",
+        "coverage",
+        true
+      ],
+      [
+        "alternating",
+        "voices",
+        true
+      ],
+      [
+        "alternating",
+        "word_errors",
+        true
+      ],
+      [
+        "alternating",
+        "speaker_word_errors",
+        true
+      ],
+      [
+        "echo",
+        "cold_process_to_first_text_s",
+        true
+      ],
+      [
+        "echo",
+        "warm_latest_text_age_p95_s",
+        true
+      ],
+      [
+        "echo",
+        "stop_to_completed_s",
+        true
+      ],
+      [
+        "echo",
+        "first_two_speakers_s",
+        true
+      ],
+      [
+        "echo",
+        "asr_calls",
+        true
+      ],
+      [
+        "echo",
+        "asr_input_seconds",
+        true
+      ],
+      [
+        "echo",
+        "coverage",
+        true
+      ],
+      [
+        "echo",
+        "voices",
+        true
+      ],
+      [
+        "echo",
+        "word_errors",
+        true
+      ],
+      [
+        "echo",
+        "speaker_word_errors",
+        true
+      ],
+      [
+        "overlap",
+        "cold_process_to_first_text_s",
+        true
+      ],
+      [
+        "overlap",
+        "warm_latest_text_age_p95_s",
+        true
+      ],
+      [
+        "overlap",
+        "stop_to_completed_s",
+        true
+      ],
+      [
+        "overlap",
+        "first_two_speakers_s",
+        true
+      ],
+      [
+        "overlap",
+        "asr_calls",
+        true
+      ],
+      [
+        "overlap",
+        "asr_input_seconds",
+        true
+      ],
+      [
+        "overlap",
+        "coverage",
+        true
+      ],
+      [
+        "overlap",
+        "voices",
+        true
+      ],
+      [
+        "overlap",
+        "speaker_word_errors",
+        true
+      ],
+      [
+        "pauses",
+        "cold_process_to_first_text_s",
+        true
+      ],
+      [
+        "pauses",
+        "warm_latest_text_age_p95_s",
+        true
+      ],
+      [
+        "pauses",
+        "stop_to_completed_s",
+        true
+      ],
+      [
+        "pauses",
+        "first_two_speakers_s",
+        true
+      ],
+      [
+        "pauses",
+        "asr_calls",
+        true
+      ],
+      [
+        "pauses",
+        "asr_input_seconds",
+        true
+      ],
+      [
+        "pauses",
+        "coverage",
+        true
+      ],
+      [
+        "pauses",
+        "voices",
+        true
+      ],
+      [
+        "pauses",
+        "word_errors",
+        true
+      ],
+      [
+        "pauses",
+        "speaker_word_errors",
+        true
+      ],
+      [
+        "long",
+        "cold_process_to_first_text_s",
+        true
+      ],
+      [
+        "long",
+        "warm_latest_text_age_p95_s",
+        true
+      ],
+      [
+        "long",
+        "stop_to_completed_s",
+        true
+      ],
+      [
+        "long",
+        "first_two_speakers_s",
+        true
+      ],
+      [
+        "long",
+        "asr_calls",
+        true
+      ],
+      [
+        "long",
+        "asr_input_seconds",
+        true
+      ],
+      [
+        "long",
+        "coverage",
+        true
+      ],
+      [
+        "long",
+        "voices",
+        true
+      ],
+      [
+        "long",
+        "word_errors",
+        true
+      ],
+      [
+        "long",
+        "speaker_word_errors",
+        true
+      ],
+      [
+        "aggregate",
+        "word_errors",
+        true
+      ],
+      [
+        "aggregate",
+        "speaker_word_errors",
+        true
+      ]
+    ],
+    "failed": []
+  },
+  "three_voice_quality_only": {
+    "control": {
+      "scope": "Quality-only public three-voice fixture; no capture devices or real-time latency measurement",
+      "pipeline": "legacy",
+      "binary_sha256": "73455321e89800f93578b8a38c8587ddc05ad46b3ce275d2a900d3b762aea40a",
+      "reference_words": 166,
+      "word_errors": 5,
+      "wer": 0.030120481927710843,
+      "speaker_word_errors": 5,
+      "cpwer": 0.030120481927710843,
+      "labeled_word_fraction": 1.0,
+      "hypothesis_speakers": 3
+    },
+    "candidate": {
+      "scope": "Quality-only public three-voice fixture; no capture devices or real-time latency measurement",
+      "pipeline": "canonical",
+      "binary_sha256": "df66859734a79b231004016661943331ccacc04fc75993190219c797608e87b8",
+      "reference_words": 166,
+      "word_errors": 5,
+      "wer": 0.030120481927710843,
+      "speaker_word_errors": 5,
+      "cpwer": 0.030120481927710843,
+      "labeled_word_fraction": 1.0,
+      "hypothesis_speakers": 3
+    }
+  },
+  "three_voice_reference": {
+    "case": "three-voices",
+    "sample_rate": 16000,
+    "frames": 1147760,
+    "overlapping": false,
+    "turns": [
+      {
+        "speaker": "pt",
+        "audio_key": "pt",
+        "source": "microphone",
+        "start_frame": 0,
+        "end_frame": 240000,
+        "text": "Olá, nessa aula eu vou te ensinar como fazer o próprio colágeno natural em casa e destacar os 5 maiores mitos das receitas que são divulgadas na internet ou nas redes sociais. Para isso eu vou utilizar"
+      },
+      {
+        "speaker": "jfk",
+        "audio_key": "jfk",
+        "source": "system",
+        "start_frame": 256000,
+        "end_frame": 432000,
+        "text": "And so, my fellow Americans, ask not what your country can do for you. Ask what you can do for your country."
+      },
+      {
+        "speaker": "librispeech-2277",
+        "audio_key": "ls-0",
+        "source": "system",
+        "start_frame": 448000,
+        "end_frame": 553440,
+        "text": "HE WAS IN A FEVERED STATE OF MIND OWING TO THE BLIGHT HIS WIFE'S ACTION THREATENED TO CAST UPON HIS ENTIRE FUTURE"
+      },
+      {
+        "speaker": "pt",
+        "audio_key": "pt",
+        "source": "microphone",
+        "start_frame": 569440,
+        "end_frame": 809440,
+        "text": "Olá, nessa aula eu vou te ensinar como fazer o próprio colágeno natural em casa e destacar os 5 maiores mitos das receitas que são divulgadas na internet ou nas redes sociais. Para isso eu vou utilizar"
+      },
+      {
+        "speaker": "librispeech-2277",
+        "audio_key": "ls-1",
+        "source": "system",
+        "start_frame": 825440,
+        "end_frame": 939760,
+        "text": "HE WOULD HAVE TO PAY HER THE MONEY WHICH SHE WOULD NOW REGULARLY DEMAND OR THERE WOULD BE TROUBLE IT DID NOT MATTER WHAT HE DID"
+      },
+      {
+        "speaker": "jfk",
+        "audio_key": "jfk",
+        "source": "system",
+        "start_frame": 955760,
+        "end_frame": 1131760,
+        "text": "And so, my fellow Americans, ask not what your country can do for you. Ask what you can do for your country."
+      }
+    ],
+    "sources": {
+      "pt": {
+        "text": "Olá, nessa aula eu vou te ensinar como fazer o próprio colágeno natural em casa e destacar os 5 maiores mitos das receitas que são divulgadas na internet ou nas redes sociais. Para isso eu vou utilizar",
+        "sha256": "1c60dacdd6d4e9d430e5f0e93e9e5d0f3eb20611ce2535588897e9db3bdfef95",
+        "reference_type": "original 37-word human benchmark reference",
+        "path": "experiments/transcription_benchmarks/audio/audio_15s_16k_mono.wav"
+      },
+      "jfk": {
+        "text": "And so, my fellow Americans, ask not what your country can do for you. Ask what you can do for your country.",
+        "sha256": "59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e",
+        "reference_type": "public-domain speech; transcribe-rs 0.3.8 tests/parakeet.rs expected transcript",
+        "path": "tests/fixtures/jfk.wav"
+      },
+      "ls-0": {
+        "text": "HE WAS IN A FEVERED STATE OF MIND OWING TO THE BLIGHT HIS WIFE'S ACTION THREATENED TO CAST UPON HIS ENTIRE FUTURE",
+        "sha256": "edf01562668e4ca4ee0db5fbe84771a97093e03e6c5602779f0d747fc35d228b",
+        "reference_type": "LibriSpeech validation-clean human reference, speaker 2277",
+        "path": "experiments/transcription_benchmarks/datasets/librispeech-validation-clean-50/audio/2277-149896-0000.wav"
+      },
+      "ls-1": {
+        "text": "HE WOULD HAVE TO PAY HER THE MONEY WHICH SHE WOULD NOW REGULARLY DEMAND OR THERE WOULD BE TROUBLE IT DID NOT MATTER WHAT HE DID",
+        "sha256": "eca11f1856d5f9b7c8f24f69185e276386ba10f2fb59683df9b54abfda8ce338",
+        "reference_type": "LibriSpeech validation-clean human reference, speaker 2277",
+        "path": "experiments/transcription_benchmarks/datasets/librispeech-validation-clean-50/audio/2277-149896-0001.wav"
+      }
+    }
+  }
+}
