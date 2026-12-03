@@ -6,6 +6,7 @@ use crate::transcript::timeline::{Cue, Record, RecordState, SourceId, SpeakerId}
 use crate::types::{BenchmarkChunk, TranscriptSegment};
 use anyhow::{bail, Context, Result};
 use std::collections::{BTreeSet, HashMap};
+use std::ops::Range;
 
 const RATE: u64 = crate::SAMPLE_RATE as u64;
 pub(super) const WINDOW: u64 = 8 * RATE;
@@ -196,9 +197,32 @@ impl Schedule {
 
     /// Identity is metadata. Never read audio or call the speech engine here.
     /// A coarse cue crossing different/unknown voices remains unattributed.
-    pub fn relabel(&mut self, available: u64, turns: &[Turn]) -> Result<bool> {
-        let identities: Result<Vec<_>> = self
-            .records()
+    fn affected_committed(&self, changed: &Range<u64>) -> Range<usize> {
+        // Attribution consults two seconds around each cue; recognition cues
+        // can begin half a second before their record's core. Include both.
+        let first = changed.start.saturating_sub(LABEL_CONTEXT);
+        let last = changed.end.saturating_add(LABEL_CONTEXT + CONTEXT);
+        let start = self
+            .committed
+            .partition_point(|r| r.core_end_frame <= first);
+        let end = self
+            .committed
+            .partition_point(|r| r.core_start_frame < last);
+        start..end.max(start)
+    }
+
+    pub fn relabel(
+        &mut self,
+        available: u64,
+        turns: &[Turn],
+        changed_frames: Range<u64>,
+    ) -> Result<bool> {
+        let affected = self.affected_committed(&changed_frames);
+        // The draft is bounded to eight seconds; committed history is selected
+        // with two binary searches rather than traversed on every SDK reply.
+        let identities: Result<Vec<_>> = self.committed[affected.clone()]
+            .iter()
+            .chain(&self.draft)
             .map(|record| {
                 let ranges: Vec<_> = if record.cues.is_empty() {
                     vec![(record.core_start_frame, record.core_end_frame)]
@@ -230,8 +254,7 @@ impl Schedule {
             })
             .collect();
         let mut changed = false;
-        for (record, identity) in self
-            .committed
+        for (record, identity) in self.committed[affected]
             .iter_mut()
             .chain(&mut self.draft)
             .zip(identities?)
@@ -311,6 +334,72 @@ mod tests {
     }
 
     #[test]
+    fn bounded_relabel_matches_full_history_for_random_local_identity_changes() {
+        let mut seed = 731u64;
+        let duration = 240 * RATE;
+        for _ in 0..1000 {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            let first = seed % (duration - RATE);
+            let last = (first + RATE + seed.rotate_left(17) % (9 * RATE)).min(duration);
+            let original = [Turn {
+                start_s: 0.,
+                end_s: duration as f64 / RATE as f64,
+                speaker: "Speaker 1".into(),
+            }];
+            let revised = [
+                Turn {
+                    start_s: 0.,
+                    end_s: first as f64 / RATE as f64,
+                    speaker: "Speaker 1".into(),
+                },
+                Turn {
+                    start_s: first as f64 / RATE as f64,
+                    end_s: last as f64 / RATE as f64,
+                    speaker: "Speaker 2".into(),
+                },
+                Turn {
+                    start_s: last as f64 / RATE as f64,
+                    end_s: duration as f64 / RATE as f64,
+                    speaker: "Speaker 1".into(),
+                },
+            ];
+            let mut bounded = Schedule::new(SourceId::System);
+            let mut reference = Schedule::new(SourceId::System);
+            for schedule in [&mut bounded, &mut reference] {
+                schedule
+                    .advance(duration, duration - 2 * RATE, &original, false, decoded)
+                    .unwrap();
+            }
+            let changed = bounded.relabel(duration, &revised, first..last).unwrap();
+            let expected = reference.relabel(duration, &revised, 0..duration).unwrap();
+            assert_eq!(changed, expected);
+            assert_eq!(bounded.revision, reference.revision);
+            assert_eq!(
+                bounded.records().collect::<Vec<_>>(),
+                reference.records().collect::<Vec<_>>()
+            );
+        }
+    }
+
+    #[test]
+    fn late_local_labels_do_not_visit_hours_of_committed_records() {
+        let duration = 8 * 3600 * RATE;
+        let mut schedule = Schedule::new(SourceId::Microphone);
+        schedule
+            .advance(duration, duration, &[], true, decoded)
+            .unwrap();
+        let end = 4 * 3600 * RATE;
+        let affected = schedule.affected_committed(&(end..end + RATE));
+        assert!(affected.start > 1700);
+        assert!(
+            affected.len() <= 3,
+            "visited {} old records",
+            affected.len()
+        );
+        assert_eq!(schedule.records().count(), 3600);
+    }
+
+    #[test]
     fn delayed_identity_revises_existing_words_without_another_recognition_request() {
         let mut schedule = Schedule::new(SourceId::Microphone);
         let mut calls = 0;
@@ -326,7 +415,7 @@ mod tests {
             end_s: 2.,
             speaker: "Speaker 1".into(),
         }];
-        assert!(schedule.relabel(2 * RATE, &turns).unwrap());
+        assert!(schedule.relabel(2 * RATE, &turns, 0..2 * RATE).unwrap());
         let revised = schedule.records().next().unwrap();
         assert_eq!(revised.id, original.id);
         assert_eq!(revised.cues, original.cues);
@@ -336,7 +425,7 @@ mod tests {
             revised.speaker_id,
             Some(SpeakerId::from_label("Speaker 1").unwrap())
         );
-        assert!(!schedule.relabel(2 * RATE, &turns).unwrap());
+        assert!(!schedule.relabel(2 * RATE, &turns, 0..2 * RATE).unwrap());
         assert_eq!(calls, 1);
         assert_eq!(schedule.seconds, 0.);
     }
@@ -387,7 +476,7 @@ mod tests {
                 speaker: "Speaker 2".into(),
             },
         ];
-        assert!(!schedule.relabel(4 * RATE, &turns).unwrap());
+        assert!(!schedule.relabel(4 * RATE, &turns, 0..4 * RATE).unwrap());
         let after = schedule.records().next().unwrap();
         assert_eq!(after, &before);
         assert_eq!(after.state, RecordState::Committed);

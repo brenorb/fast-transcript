@@ -8,6 +8,7 @@ use anyhow::{bail, Context, Result};
 use serde::Deserialize;
 use std::collections::{BTreeSet, HashMap};
 use std::io::{BufRead, BufReader, Read, Write};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, SyncSender};
@@ -162,8 +163,8 @@ impl Speakers {
         directory: &Path,
         positions: [u64; 2],
         final_audio: bool,
-    ) -> Result<bool> {
-        let mut changed = false;
+    ) -> Result<Option<Range<u64>>> {
+        let mut changed: Option<Range<u64>> = None;
         while let Ok(reply) = self.output.try_recv() {
             let reply = reply?;
             if reply.version != 1 {
@@ -230,7 +231,11 @@ impl Speakers {
             }
             self.confirmed = reply.confirmed_frames;
             self.complete = self.finish_sent;
-            changed = true;
+            let start = (first * crate::SAMPLE_RATE as f64).floor() as u64;
+            changed = Some(match changed {
+                Some(previous) => previous.start.min(start)..previous.end.max(expected),
+                None => start..expected,
+            });
         }
         if self.complete {
             return Ok(changed);

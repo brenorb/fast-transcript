@@ -618,11 +618,13 @@ fn transcribe_meeting(
                 .zip(frames)
                 .all(|(track, end)| track.position >= end)
         });
-        let mut speaker_changed = false;
+        let mut speaker_changed = None;
         if let Some(worker) = speakers.as_mut() {
             match worker.advance(directory, [tracks[0].position, tracks[1].position], at_end) {
                 Ok(changed)
-                    if changed && final_frames.is_none() && tracks[0].canonical.is_none() =>
+                    if changed.is_some()
+                        && final_frames.is_none()
+                        && tracks[0].canonical.is_none() =>
                 {
                     publish(
                         options,
@@ -652,9 +654,10 @@ fn transcribe_meeting(
                 speakers.as_ref().map(|worker| worker.confirmation()),
                 finalized,
             )?;
-            if speaker_changed {
+            if let Some(affected) = &speaker_changed {
                 if let (Some(schedule), Some(worker)) = (&mut track.canonical, speakers.as_ref()) {
-                    changed |= schedule.relabel(track.position, worker.turns())?;
+                    changed |=
+                        schedule.relabel(track.position, worker.turns(), affected.clone())?;
                 }
             }
         }

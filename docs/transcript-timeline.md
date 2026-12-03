@@ -98,5 +98,15 @@ The process regression holds back speaker responses until both sources have
 published words, then releases identities with no further audio window available.
 It requires higher revisions and unchanged cue vectors and inference trace lines.
 Unit checks also cover idempotence, sealed words, ambiguous multi-voice cues and
-cached input reuse after an identity rename. Relabeling currently scans retained
-records; affected-region reconciliation is the next milestone.
+cached input reuse after an identity rename. Each SDK reply declares a replaced audio interval. Relabeling expands that
+interval by the two-second attribution context and half-second recognition
+context, then uses binary searches to select committed records. Only that slice
+and the bounded draft are relabeled. Multiple replies drained together union
+their intervals. The native worker declares its latest 60 seconds; adapters
+explicitly replacing their entire timeline still receive complete reconciliation.
+
+One thousand randomized local identity changes compare this bounded selection
+with full-history relabeling, including draft and committed records. An eight-hour
+fixture verifies that a one-second change in its middle visits at most three
+committed records. The worker's retained turn storage and reading projection are
+separate concerns; incremental projection/publication follows this change.
