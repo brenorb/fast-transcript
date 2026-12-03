@@ -137,7 +137,10 @@ impl Schedule {
         }
         span.segments = self.cache[&key].clone();
         for segment in &mut span.segments {
-            segment.start_s = segment.start_s.max(span.start as f64 / RATE as f64);
+            // The model heard left context. Preserve those timed overlaps so
+            // the shared merger can remove repeated boundary words. Clipping
+            // to the new window erases the evidence required by that merger.
+            segment.start_s = segment.start_s.max(start as f64 / RATE as f64);
             segment.end_s = segment.end_s.min(span.end as f64 / RATE as f64);
             segment.speaker.clone_from(&span.speaker);
         }
@@ -255,6 +258,27 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![(0, 7 * RATE), (7 * RATE, 14 * RATE), (14 * RATE, 20 * RATE)]
         );
+    }
+
+    #[test]
+    fn recognition_context_preserves_overlap_for_boundary_word_merging() {
+        let mut schedule = Schedule::default();
+        schedule
+            .advance(16 * RATE, 16 * RATE, &[], true, |start, end| {
+                let mut result = decoded(start, end)?;
+                result.segments[0].text = if start == 0 {
+                    "we finished the proposal"
+                } else {
+                    "the proposal before Friday"
+                }
+                .into();
+                Ok(result)
+            })
+            .unwrap();
+        let segments = schedule.segments();
+        assert_eq!(segments.len(), 1);
+        assert_eq!(segments[0].text, "we finished the proposal before Friday");
+        assert_eq!((segments[0].start_s, segments[0].end_s), (0., 16.));
     }
 
     #[test]

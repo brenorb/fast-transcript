@@ -205,6 +205,15 @@ Single observations establish regression checks, not statistically significant
 speedup claims. A failed gate drives a focused change and another comparison;
 it must not be hidden by a favorable average or a missing metric.
 
+The [first complete comparison](benchmarks/canonical-meetings-candidate-v2.md)
+failed these gates despite processing 62.8–70.1% less ASR input. It is retained
+with all timing, attribution and work measurements. A targeted failing test
+demonstrated that clipping ASR cues to the new window start erased real left
+context and prevented the shared conservative overlap merger from removing
+repeated boundary words. Cues now retain their actual input-context bounds; no
+word-matching rule was relaxed. The regression and existing schedule properties
+pass. Real-model quality still requires a fresh comparison after correction.
+
 The explicit `--case three-voices` validation adds a third public voice from two
 complete LibriSpeech validation-clean utterances (`2277-149896-0000/0001`). Both
 belong to speaker 2277: they are returning speech from one person, not two new
