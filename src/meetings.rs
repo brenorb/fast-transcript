@@ -815,13 +815,13 @@ impl LiveTrack {
         let stable = if finished {
             self.position
         } else if stale {
-            self.position.saturating_sub(2 * crate::SAMPLE_RATE as u64)
+            self.position.saturating_sub(schedule::LABEL_CONTEXT)
         } else {
             speaker_progress
                 .map(|(cursor, _)| cursor)
                 .unwrap_or(self.position)
                 .min(self.position)
-                .saturating_sub(2 * crate::SAMPLE_RATE as u64)
+                .saturating_sub(schedule::LABEL_CONTEXT)
         };
         schedule.advance(self.position, stable, turns, finished, |start, end| {
             let audio = crate::meeting_store::read_frames(
@@ -938,7 +938,7 @@ fn snapshot(
             &identified,
         ));
         result.chunk_seconds = Some(schedule::WINDOW as f64 / crate::SAMPLE_RATE as f64);
-        result.chunk_overlap_seconds = 0.5;
+        result.chunk_overlap_seconds = schedule::CONTEXT as f64 / crate::SAMPLE_RATE as f64;
         result.preview_transcribe_seconds = Some(0.);
     }
     Ok(if options.args.clean_output {

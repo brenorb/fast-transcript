@@ -5,8 +5,8 @@ one step, with its tests and documentation, before starting the next.
 
 | Step | Deliverable | Status |
 | --- | --- | --- |
-| 1a | Shared opt-in accounting of actual model calls and repeated audio input | Locally accepted: four process/differential checks and shared inference regressions passed; CI gate added. |
-| 1b | Checked public-audio baseline: quality, speaker attribution, cold startup, warm updates, inference work and finishing time | Locally measured: all five public cases and separate speaker work complete; see the [baseline table](benchmarks/canonical-meetings-baseline.md). |
+| 1a | Shared opt-in accounting of actual model calls and repeated audio input | Complete: process/differential and shared inference checks passed; [all CI gates green](https://github.com/brenorb/fast-transcript/actions/runs/47166786022). |
+| 1b | Checked public-audio baseline: quality, speaker attribution, cold startup, warm updates, inference work and finishing time | Complete: all five public cases and separate speaker work measured; see the [baseline table](benchmarks/canonical-meetings-baseline.md). |
 | 2 | Candidate single recognition schedule per source, one bounded revisable tail and explicit commit rules | Experimental implementation under comparison; the installed app and default pipeline are unchanged. |
 | 3 | Authoritative timeline with separate source/speaker IDs, stable segment IDs and revisions; shared GUI/CLI/export/notes views | Planned. |
 | 4 | Affected-region reconciliation, incremental events and periodic checkpoints; default switch and removal of superseded paths | Planned; requires comparative acceptance and complete green CI. |
@@ -231,6 +231,29 @@ nineteen-second replay regression previously lost the first speaker and emitted
 unknown labels. It now requires both identities throughout, alongside the
 existing genuinely stalled-worker test. Original benchmark sessions are copied
 before diagnostic replay so their retained transcripts and provenance stay intact.
+
+After these corrections, saved-audio quality screening reached word/speaker-word
+errors of 5/5 (alternating), 5/5 (echo), n/a/44 (overlap), 9/9 (pauses) and 33/33
+(long). The paused case still failed its original gate: extra words repeated
+"na internet" across neighboring recognition inputs whose backend cues differ
+by a small gap. A one-second context experiment worsened this case to fifteen
+errors and was discarded; the half-second bound remains. The control on the exact
+same saved PCM still made seven errors, confirming the remaining regression.
+No tolerance is increased and no word-merging rule is relaxed.
+
+A focused partition regression exposed a cause: calculating short-gap identity
+inside an already-clipped recognition window discarded its neighboring speaker.
+For voices ending at 7.5 seconds and starting at 9 seconds, the full timeline
+places their midpoint at 8.25; a window starting at 8 incorrectly assigned its
+whole prefix to the next voice. Partitioning now includes two seconds of label
+context on both sides, within received audio, before clipping to the requested
+audio range. This is the same holdback used by the commit gate and does not add
+audio to recognition.
+One thousand randomized cases compare this bounded calculation against the
+existing full-timeline attribution policy. They pass, and the corrected real-model
+replay now matches the same-audio control at seven word and speaker-word errors,
+with two voices and complete labeled coverage. Other cases and paced latency
+still require comparison; the candidate remains disabled by default.
 
 The explicit `--case three-voices` validation adds a third public voice from two
 complete LibriSpeech validation-clean utterances (`2277-149896-0000/0001`). Both

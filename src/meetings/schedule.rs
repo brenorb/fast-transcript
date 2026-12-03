@@ -9,7 +9,8 @@ use std::collections::{BTreeSet, HashMap};
 const RATE: u64 = crate::SAMPLE_RATE as u64;
 pub(super) const WINDOW: u64 = 8 * RATE;
 const CADENCE: u64 = 2 * RATE;
-const CONTEXT: u64 = RATE / 2;
+pub(super) const CONTEXT: u64 = RATE / 2;
+pub(super) const LABEL_CONTEXT: u64 = 2 * RATE;
 
 #[derive(Clone)]
 struct Span {
@@ -60,7 +61,7 @@ impl Schedule {
         self.draft.clear();
         while self.through < available {
             let end = available.min(self.through.saturating_add(WINDOW));
-            let parts = self.partition(self.through, end, turns);
+            let parts = self.partition(self.through, end, available, turns);
             let first = &parts[0];
             let closes = first.end < end || end - self.through == WINDOW || finished;
             if !closes || first.end > stable {
@@ -72,7 +73,7 @@ impl Schedule {
             self.committed.push(span);
         }
         let end = available.min(self.through.saturating_add(WINDOW));
-        for mut span in self.partition(self.through, end, turns) {
+        for mut span in self.partition(self.through, end, available, turns) {
             self.recognize(&mut span, &mut decode)?;
             self.draft.push(span);
         }
@@ -88,21 +89,25 @@ impl Schedule {
         Ok(previous != self.through || !self.draft.is_empty() || finished)
     }
 
-    fn partition(&self, start: u64, end: u64, turns: &[Turn]) -> Vec<Span> {
+    fn partition(&self, start: u64, end: u64, timeline_end: u64, turns: &[Turn]) -> Vec<Span> {
         if end <= start {
             return Vec::new();
         }
         let cue = TranscriptSegment {
-            start_s: start as f64 / RATE as f64,
-            end_s: end as f64 / RATE as f64,
+            // Short-gap attribution needs both neighboring voices. Partition
+            // with the same two-second label context used by the commit gate,
+            // then clip; clipping first would move a silence midpoint whenever
+            // a neighboring turn falls just outside this recognition window.
+            start_s: start.saturating_sub(LABEL_CONTEXT) as f64 / RATE as f64,
+            end_s: end.saturating_add(LABEL_CONTEXT).min(timeline_end) as f64 / RATE as f64,
             text: String::new(),
             speaker: None,
         };
         attribution::regions(&cue, turns)
             .into_iter()
             .filter_map(|part| {
-                let start = (part.start_s * RATE as f64).round() as u64;
-                let end = (part.end_s * RATE as f64).round() as u64;
+                let start = ((part.start_s * RATE as f64).round() as u64).max(start);
+                let end = ((part.end_s * RATE as f64).round() as u64).min(end);
                 (end > start).then_some(Span {
                     start,
                     end,
@@ -311,6 +316,83 @@ mod tests {
                 .unwrap();
         }
         assert_eq!(ends, vec![2, 3, 4, 5, 7]);
+    }
+
+    #[test]
+    fn speaker_gap_partition_keeps_neighbors_outside_the_recognition_window() {
+        let schedule = Schedule::default();
+        let turns = [
+            Turn {
+                start_s: 0.,
+                end_s: 7.5,
+                speaker: "Speaker 1".into(),
+            },
+            Turn {
+                start_s: 9.,
+                end_s: 20.,
+                speaker: "Speaker 2".into(),
+            },
+        ];
+        let parts = schedule.partition(8 * RATE, 16 * RATE, 20 * RATE, &turns);
+        assert_eq!(
+            parts
+                .iter()
+                .map(|p| (p.start, p.end, p.speaker.as_deref()))
+                .collect::<Vec<_>>(),
+            vec![
+                (8 * RATE, 8 * RATE + RATE / 4, Some("Speaker 1")),
+                (8 * RATE + RATE / 4, 16 * RATE, Some("Speaker 2"))
+            ]
+        );
+    }
+
+    #[test]
+    fn property_bounded_speaker_partition_matches_full_timeline() {
+        let schedule = Schedule::default();
+        let mut seed = 8193u64;
+        for _ in 0..1000 {
+            let mut next = || {
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+                seed
+            };
+            let turns: Vec<_> = (0..10)
+                .map(|i| {
+                    let start_s = (next() % 260) as f64 / 10.;
+                    Turn {
+                        start_s,
+                        end_s: start_s + (next() % 30 + 1) as f64 / 10.,
+                        speaker: format!("Speaker {}", i % 3 + 1),
+                    }
+                })
+                .collect();
+            let first = (next() % (22 * RATE)) / 800 * 800;
+            let last = first + WINDOW;
+            let bounded = schedule.partition(first, last, 30 * RATE, &turns);
+            let whole = attribution::regions(
+                &TranscriptSegment {
+                    start_s: 0.,
+                    end_s: 30.,
+                    text: String::new(),
+                    speaker: None,
+                },
+                &turns,
+            );
+            for frame in (first + 1..last).step_by(RATE as usize / 10) {
+                let instant = frame as f64 / RATE as f64;
+                let expected = whole
+                    .iter()
+                    .find(|r| r.start_s <= instant && r.end_s > instant)
+                    .unwrap();
+                let actual = bounded
+                    .iter()
+                    .find(|r| r.start <= frame && r.end > frame)
+                    .unwrap();
+                assert_eq!(
+                    actual.speaker, expected.speaker,
+                    "partition changed at {instant}"
+                );
+            }
+        }
     }
 
     #[test]
