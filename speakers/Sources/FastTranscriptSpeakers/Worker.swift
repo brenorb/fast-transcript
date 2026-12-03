@@ -69,7 +69,11 @@ import SpeakerProtocol
                         SpeakerTurn(start: Double($0.startTime), end: Double($0.endTime), index: $0.speakerIndex)
                     }
                 }
-                try emit(SpeakerUpdate(frames: timeline.frames, finished: timeline.finished, turns: turns))
+                let confirmedFrames = Int((Double(diarizer.timeline.numFinalizedFrames)
+                    * Double(diarizer.timeline.config.frameDurationSeconds)
+                    * Double(AudioTimeline.sampleRate)).rounded(.down))
+                try emit(SpeakerUpdate(frames: timeline.frames, finished: timeline.finished,
+                                       turns: turns, confirmedFrames: confirmedFrames))
                 if timeline.finished { return }
             }
         }

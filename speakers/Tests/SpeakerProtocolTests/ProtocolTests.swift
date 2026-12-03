@@ -70,4 +70,13 @@ final class ProtocolTests: XCTestCase {
             }
         }
     }
+
+    func testConfirmationCursorDescribesPredictionsRatherThanReceivedAudio() {
+        let update = SpeakerUpdate(frames: 160_000, finished: false, turns: [], confirmedFrames: 96_000)
+        XCTAssertEqual(update.processed_frames, 160_000)
+        XCTAssertEqual(update.confirmed_frames, 96_000)
+        XCTAssertEqual(SpeakerUpdate(frames: 12, finished: false, turns: [], confirmedFrames: 99).confirmed_frames, 12)
+        XCTAssertEqual(SpeakerUpdate(frames: 12, finished: false, turns: [], confirmedFrames: -1).confirmed_frames, 0)
+        XCTAssertEqual(SpeakerUpdate(frames: 12, finished: true, turns: [], confirmedFrames: 0).confirmed_frames, 12)
+    }
 }

@@ -3,6 +3,8 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+import time
+import wave
 
 import pytest
 
@@ -14,6 +16,9 @@ def session():
     fixtures.MeetingSpeakersCLI.setUpClass()
     case = fixtures.MeetingSpeakersCLI()
     case.setUp()
+    worker = case.root / 'speaker worker'
+    worker.write_text(worker.read_text().replace('processed_frames=position,',
+                                                 'processed_frames=position,confirmed_frames=position,'))
     case.env['FSCRIPT_MEETING_PIPELINE'] = 'canonical'
     case.env['FSCRIPT_INFERENCE_TRACE'] = str(case.root / 'trace.jsonl')
     try:
@@ -56,3 +61,43 @@ def test_failed_speaker_worker_preserves_capture_and_uses_the_same_unlabeled_sch
 
 def test_cancellation_still_interrupts_owned_inference_after_audio_is_saved(session):
     session.meeting.test_cancel_after_audio_saved_interrupts_a_blocked_final_inference()
+
+
+def test_slow_speaker_detection_cannot_freeze_the_reading_tail(session):
+    session.env['SPEAKER_HANG'] = '1'
+    ongoing = session.root / 'ongoing.wav'
+    with wave.open(str(session.meeting.remote), 'rb') as audio:
+        parameters, pcm = audio.getparams(), audio.readframes(audio.getnframes())
+    with wave.open(str(ongoing), 'wb') as audio:
+        audio.setparams(parameters)
+        audio.writeframes(pcm * 2)
+    session.env.update(FSCRIPT_CAPTURE_TEST_WAV=str(ongoing), FSCRIPT_SYSTEM_CAPTURE_TEST_WAV=str(ongoing))
+    process = session.meeting.spawn('--control')
+    prefix = [session.meeting.event(process)]
+    process.stdin.write(b'{"action":"start"}\n'); process.stdin.flush()
+    # Detection supplies no confirmations. The same speech schedule must still
+    # advance beyond its initial eight-second draft before Stop or timeout.
+    deadline = time.monotonic() + 16
+    while True:
+        remaining = deadline - time.monotonic()
+        assert remaining > 0, 'speech froze while optional speaker detection stalled'
+        event = session.meeting.event(process, timeout=remaining)
+        prefix.append(event)
+        if event['type'] == 'update':
+            segments = event['data']['conversation']['segments']
+            if any(s['start_s'] >= 8 for s in segments):
+                assert all(s.get('speaker') is None for s in segments)
+                break
+    process.stdin.write(b'{"action":"cancel"}\n'); process.stdin.flush()
+    events = session.meeting.finish(process, prefix)
+    assert events[-1]['type'] == 'cancelled'
+
+
+@pytest.mark.parametrize('cursor', ['position+1', '0 if position>16000 else position'])
+def test_invalid_speaker_confirmation_degrades_labels_without_losing_audio(session, cursor):
+    worker = session.root / 'speaker worker'
+    worker.write_text(worker.read_text().replace('confirmed_frames=position,', f'confirmed_frames=({cursor}),'))
+    events = session.meeting.finish(session.meeting.spawn('--duration', '3'))
+    assert events[-1]['type'] == 'completed'
+    assert any(e['type'] == 'speaker_status' and e['data']['state'] == 'unavailable' for e in events)
+    assert all(n > 2 * 16000 for n in events[-1]['data']['result']['meeting']['track_frames'])

@@ -75,6 +75,33 @@ SDK download diagnostics may precede the worker's own failure diagnostic on
 stderr. CI checks for that diagnostic without requiring it to be the first line;
 stdout remains exclusively the versioned JSONL protocol.
 
+The private update's `confirmed_frames` cursor is distinct from
+`processed_frames`: receipt of audio does not establish completed model
+predictions. The native worker converts the pinned SDK's `numFinalizedFrames`
+using its configured prediction-frame duration to the transport's 16 kHz input
+timeline, clamped to received audio. Finish confirms the exact retained cutoff.
+Rust rejects confirmation beyond received audio, regression or disappearance
+after a cursor has been supplied. Existing helpers without the optional field
+remain valid for the control pipeline; the experimental canonical schedule treats
+missing confirmation as zero coverage and can continue with unknown labels.
+
+The candidate holds back two further seconds for short-gap reconciliation. Its
+real-model differential gate checks that successive speaker updates preserve
+labels in the confirmed prefix outside this holdback for both one-second and
+half-second arrivals. A stalled optional detector cannot freeze speech: after
+eight seconds of lag, the same source schedule advances with unknown identity.
+The process test supplies twenty seconds of actual fixture audio so it exercises
+ongoing arrival beyond the eight-second window and two-second holdback.
+
+The local pinned-model gate passed with confirmed-prefix comparisons enabled:
+both voices remained persistent before Finish, and one-second versus half-second
+arrivals agreed on 279/280 sampled timeline points. This validates the tested
+speaker prefix policy; it does not establish complete meeting transcription
+quality or held-out multi-speaker accuracy.
+
+For local Swift tests, select full Xcode, which includes XCTest:
+`DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --package-path speakers --scratch-path target/speakers-build`.
+
 ## Shared meeting attribution
 
 The Rust meeting worker starts the speaker process independently of ASR model

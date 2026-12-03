@@ -66,12 +66,15 @@ public struct SpeakerUpdate: Encodable {
     public let version = 1
     public let type: String
     public let processed_frames: Int
+    /// Input-rate cursor backed by finalized model predictions, not receipt.
+    public let confirmed_frames: Int
     public let replace_from_s: Double
     public let turns: [SpeakerTurn]
 
-    public init(frames: Int, finished: Bool, turns: [SpeakerTurn]) {
+    public init(frames: Int, finished: Bool, turns: [SpeakerTurn], confirmedFrames: Int = 0) {
         type = finished ? "completed" : "update"
         processed_frames = frames
+        confirmed_frames = finished ? frames : min(frames, max(0, confirmedFrames))
         let duration = Double(frames) / Double(AudioTimeline.sampleRate)
         let first = max(0, duration - 60)
         replace_from_s = first

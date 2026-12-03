@@ -64,6 +64,20 @@ def run(binary, model_dir, samples, width, *, require_two_by_20s=True):
             latencies.append(time.monotonic() - before)
             assert update['version'] == 1 and update['type'] == 'update', update
             assert update['processed_frames'] == min(start + width, len(samples))
+            if 'confirmed_frames' in update:
+                assert 0 <= update['confirmed_frames'] <= update['processed_frames']
+                if updates and 'confirmed_frames' in updates[-1]:
+                    previous = updates[-1]
+                    assert update['confirmed_frames'] >= previous['confirmed_frames']
+                    if require_two_by_20s:
+                        # Same finalized prefix, allowing Rust's two-second
+                        # holdback for short-gap smoothing and model context.
+                        for tick in range(int(max(previous['replace_from_s'], update['replace_from_s']) * 10) + 1,
+                                          int((previous['confirmed_frames'] / 16000 - 2) * 10)):
+                            instant = tick / 10
+                            labels = [{t['speaker'] for t in u['turns'] if t['start_s'] <= instant < t['end_s']}
+                                      for u in (previous, update)]
+                            assert labels[0] == labels[1], ('confirmed speaker prefix changed', instant, labels)
             assert all(0 <= t['start_s'] < t['end_s'] <= update['processed_frames'] / 16000
                        for t in update['turns'])
             updates.append(update)
@@ -143,6 +157,8 @@ def main():
     transport_failures(args.binary.resolve(), args.model_dir.resolve())
     intervals = [(0, 6), (7, 13), (14, 20), (21, 27)]
     for result in results:
+        assert 0 < result['before_finish']['confirmed_frames'] <= len(samples)
+        assert result['final']['confirmed_frames'] == len(samples)
         turns = result['final']['turns']
         identities = [dominant(turns, *interval) for interval in intervals]
         assert identities[0] == identities[2] and identities[1] == identities[3], identities

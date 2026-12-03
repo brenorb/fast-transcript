@@ -646,7 +646,9 @@ fn transcribe_meeting(
                 directory,
                 &mut loaded,
                 speakers.as_ref().map_or(&[], |worker| worker.turns()),
-                speakers.as_ref().map(|worker| worker.position()),
+                speakers
+                    .as_ref()
+                    .map(|worker| worker.confirmed_position().unwrap_or(0)),
                 finalized,
             )?;
         }
@@ -804,8 +806,17 @@ impl LiveTrack {
         let Some(schedule) = &mut self.canonical else {
             return Ok(false);
         };
+        // Optional identity detection cannot hold back speech indefinitely. Its
+        // stale partial turns would create false boundaries, so use unknown
+        // identity while the same source schedule catches up from durable PCM.
+        let stale = !finished
+            && speaker_position
+                .is_some_and(|cursor| self.position.saturating_sub(cursor) > schedule::WINDOW);
+        let turns = if stale { &[][..] } else { turns };
         let stable = if finished {
             self.position
+        } else if stale {
+            self.position.saturating_sub(2 * crate::SAMPLE_RATE as u64)
         } else {
             speaker_position
                 .unwrap_or(self.position)

@@ -19,6 +19,7 @@ struct Reply {
     #[serde(rename = "type")]
     kind: String,
     processed_frames: Option<u64>,
+    confirmed_frames: Option<u64>,
     replace_from_s: Option<f64>,
     #[serde(default)]
     turns: Vec<Turn>,
@@ -35,6 +36,7 @@ pub(super) struct Speakers {
     finish_sent: bool,
     complete: bool,
     position: u64,
+    confirmed: Option<u64>,
     turns: Vec<Turn>,
     cache: HashMap<String, Vec<TranscriptSegment>>,
     extra_seconds: f64,
@@ -128,6 +130,7 @@ impl Speakers {
             finish_sent: false,
             complete: false,
             position: 0,
+            confirmed: None,
             turns: Vec::new(),
             cache: HashMap::new(),
             extra_seconds: 0.,
@@ -143,8 +146,8 @@ impl Speakers {
         &self.turns
     }
 
-    pub fn position(&self) -> u64 {
-        self.position
+    pub fn confirmed_position(&self) -> Option<u64> {
+        self.confirmed
     }
 
     /// One bounded in-flight request. Capture and first ASR text never wait for
@@ -179,6 +182,13 @@ impl Speakers {
             {
                 bail!("speaker response does not match its audio request");
             }
+            if reply
+                .confirmed_frames
+                .is_some_and(|cursor| cursor > expected || cursor < self.confirmed.unwrap_or(0))
+                || (self.confirmed.is_some() && reply.confirmed_frames.is_none())
+            {
+                bail!("speaker response contains an invalid confirmation cursor");
+            }
             let duration = expected as f64 / crate::SAMPLE_RATE as f64;
             let first = reply
                 .replace_from_s
@@ -207,6 +217,7 @@ impl Speakers {
             });
             self.turns.extend(reply.turns);
             self.position = expected;
+            self.confirmed = reply.confirmed_frames;
             self.complete = self.finish_sent;
             changed = true;
         }

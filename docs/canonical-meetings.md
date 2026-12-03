@@ -149,20 +149,22 @@ It schedules one source at a time through `meetings::schedule::Schedule`:
   left context. Refreshes require two seconds of newly observed source audio;
   polling alone cannot create recognition work.
 - A closed speaker region or full eight-second window can be committed after
-  the two-second holdback. While speaker detection is active, its processed-audio
-  cursor also gates commitment. Reading saved audio faster than its speaker
+  the two-second holdback. While speaker detection is active, its confirmed
+  prediction cursor also gates commitment. Reading saved audio faster than its speaker
   worker must not turn an incomplete speaker response into a permanent boundary.
 - Stop drains speaker detection and commits the remaining short tail through the
   same schedule. It does not run a separate thirty-second final recognizer.
 - Cache keys contain the actual audio interval, independently of speaker names.
   Draft cache entries are discarded as the cursor advances. Committed results
   own their words; the draft replaces its previous version.
+- Detection more than eight seconds behind source audio is treated as optional:
+  the same schedule continues with unknown identities and ignores stale partial
+  turns. A slow helper cannot indefinitely hold the reading view at its first
+  draft. Cancellation still terminates the owned helper and preserves raw audio.
 - Channel evidence and identified reading text are projections of these same
   decoded regions. Speaker metadata decoration performs no further recognition.
 
-This is not yet the accepted replacement. In particular, processed audio plus a
-holdback is a policy, not a native guarantee that all speaker boundaries are
-final. Native speaker stability, late labels, slow/unavailable detection,
+This is not yet the accepted replacement. Native speaker stability, late labels,
 non-JSON terminal progress and held-out multi-voice quality remain switch gates.
 Stable IDs, metadata revision rules and incremental consumer updates belong to
 the next steps. Do not delete the control pipeline or install the candidate before
@@ -174,14 +176,34 @@ speaker-word errors versus six in the control (118 reference words). This is
 promising work reduction, not acceptance: the five-case comparison is incomplete,
 and first visible text was later. Its cold startup also overlapped a test build;
 that timing is excluded from acceptance. The raw diagnostic remains under
-`target/canonical-meetings/candidate-v1/`. A clean run must distinguish startup
-contention from the schedule's two-second opening cadence before changing policy.
+`target/canonical-meetings/candidate-v1/`. An unchanged clean repeat used 47 calls,
+173.138 seconds of ASR input and the same seven errors, with first text at 4.675
+seconds (control: 5.195). No opening-cadence change was justified. The repeat is
+under `target/canonical-meetings/candidate-v1-clean/`; these are single-case
+observations, not the complete comparative gate.
 
 The candidate process tests check actual per-region audio hashes, one inference
 process, complete request accounting, saved replay, plain export, cancellation
 after durable capture and speaker-worker failure. Schedule properties check
 bounded audio requests/cache, unchanged committed prefixes, label-only input
 reuse, polling invariance and identical committed regions for paced/complete audio.
+
+Before the complete candidate suite is measured, its initial comparison gates are:
+
+| Dimension | Gate against the checked control |
+| --- | --- |
+| Words and attribution | No increase in aggregate reference-word or speaker-word errors; at most one additional error in each short non-overlap case; no increase in long-case or overlap speaker-word errors |
+| Identity coverage | Same number of reference voices; no more than one percentage point less labeled-word coverage in any case; overlap remains explicitly uncertain |
+| First text and warm freshness | First-text time and the latest-cue-age p95 proxy each within 0.5 seconds of the control in every case; repeat any failed timing without competing builds before diagnosing |
+| Completion | Stop-to-completed time within 0.5 seconds of control in every case |
+| Recognition work | At least 30% fewer calls and input frames in both alternating and long cases; no increase in any other case; report request wall time separately |
+| Lifecycle and consumers | All capture/cancellation/recovery/process/property/differential checks pass, then stable timeline consumers and actual GUI buttons pass before installation |
+
+These fixture gates are necessary, not sufficient for general meeting quality.
+The held-out multi-voice gate and complete green CI still precede a default switch.
+Single observations establish regression checks, not statistically significant
+speedup claims. A failed gate drives a focused change and another comparison;
+it must not be hidden by a favorable average or a missing metric.
 
 ```bash
 uv run --no-project --with pytest python -m pytest -q tests/test_canonical_meeting_cli.py
