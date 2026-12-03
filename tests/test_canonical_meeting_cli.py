@@ -85,7 +85,7 @@ def test_slow_speaker_detection_cannot_freeze_the_reading_tail(session):
         prefix.append(event)
         if event['type'] == 'update':
             segments = event['data']['conversation']['segments']
-            if any(s['start_s'] >= 8 for s in segments):
+            if any(s['end_s'] > 9 for s in segments):
                 assert all(s.get('speaker') is None for s in segments)
                 break
     process.stdin.write(b'{"action":"cancel"}\n'); process.stdin.flush()

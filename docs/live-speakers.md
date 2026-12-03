@@ -92,6 +92,8 @@ half-second arrivals. A stalled optional detector cannot freeze speech: after
 eight seconds of lag, the same source schedule advances with unknown identity.
 The process test supplies twenty seconds of actual fixture audio so it exercises
 ongoing arrival beyond the eight-second window and two-second holdback.
+It requires a cue ending after nine seconds; a new cue can legitimately start
+before eight seconds because the recognizer retains half a second of left context.
 
 The local pinned-model gate passed with confirmed-prefix comparisons enabled:
 both voices remained persistent before Finish, and one-second versus half-second
