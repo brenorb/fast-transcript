@@ -52,7 +52,7 @@ jobs:
       - name: Live speaker process ownership, PCM routing, failure and cancellation E2E
         run: uv run --no-project python -m unittest tests/test_meeting_speakers_cli.py
       - name: Inference accounting and unchanged recognition differential tests
-        run: uv run --no-project --with pytest python -m pytest -q tests/test_inference_accounting.py
+        run: uv run --no-project --with pytest python -m pytest -q tests/test_inference_accounting.py tests/test_meeting_pipeline_benchmark.py
       - name: Automatic meeting lifecycle, admission and ownership E2E
         run: uv run --no-project python -m unittest tests/test_meeting_watch_cli.py
       - name: Passive call inspection and detector E2E

@@ -40,7 +40,7 @@ def fixture_audio():
     return voices[0] + silence + voices[1] + silence + voices[0] + silence + voices[1] + silence
 
 
-def run(binary, model_dir, samples, width):
+def run(binary, model_dir, samples, width, *, require_two_by_20s=True):
     environment = dict(os.environ, FSCRIPT_MEETING_SPEAKERS_MODEL_DIR=str(model_dir))
     process = subprocess.Popen([str(binary)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE, env=environment, text=True)
@@ -67,11 +67,14 @@ def run(binary, model_dir, samples, width):
             assert all(0 <= t['start_s'] < t['end_s'] <= update['processed_frames'] / 16000
                        for t in update['turns'])
             updates.append(update)
-        assert len({t['speaker'] for u in updates if u['processed_frames'] <= 20 * 16000
-                    for t in u['turns']}) == 2, 'Two identities must appear before finish'
+        if require_two_by_20s:
+            assert len({t['speaker'] for u in updates if u['processed_frames'] <= 20 * 16000
+                        for t in u['turns']}) == 2, 'Two identities must appear before finish'
+        finishing = time.monotonic()
         process.stdin.write('{"action":"finish"}\n')
         process.stdin.flush()
         completed = json.loads(process.stdout.readline())
+        finish_seconds = time.monotonic() - finishing
         process.stdin.close()
         code = process.wait(timeout=10)
         assert code == 0, process.stderr.read()
@@ -79,7 +82,14 @@ def run(binary, model_dir, samples, width):
         assert completed['processed_frames'] == len(samples)
         assert not process.stdout.read().strip(), 'Unexpected output after completion'
         return dict(setup_seconds=setup, max_request_seconds=max(latencies),
-                    mean_request_seconds=sum(latencies) / len(latencies), final=completed,
+                    mean_request_seconds=sum(latencies) / len(latencies),
+                    audio_requests=len(latencies), audio_request_wall_seconds=sum(latencies),
+                    audio_request_seconds=latencies,
+                    finalize_request_wall_seconds=finish_seconds,
+                    processed_input_seconds=len(samples) / 16000,
+                    first_request_seconds=latencies[0],
+                    warm_mean_request_seconds=sum(latencies[1:]) / len(latencies[1:]) if len(latencies) > 1 else None,
+                    final=completed,
                     before_finish=updates[-1])
     finally:
         watchdog.cancel()

@@ -6,7 +6,7 @@ one step, with its tests and documentation, before starting the next.
 | Step | Deliverable | Status |
 | --- | --- | --- |
 | 1a | Shared opt-in accounting of actual model calls and repeated audio input | Locally accepted: four process/differential checks and shared inference regressions passed; CI gate added. |
-| 1b | Checked public-audio baseline: quality, speaker attribution, cold startup, warm updates, inference work and finishing time | Next. |
+| 1b | Checked public-audio baseline: quality, speaker attribution, cold startup, warm updates, inference work and finishing time | Locally measured: all five public cases and separate speaker work complete; see the [baseline table](benchmarks/canonical-meetings-baseline.md). |
 | 2 | Candidate single recognition schedule per source, one bounded revisable tail and explicit commit rules | Planned; compare against the recorded baseline. |
 | 3 | Authoritative timeline with separate source/speaker IDs, stable segment IDs and revisions; shared GUI/CLI/export/notes views | Planned. |
 | 4 | Affected-region reconciliation, incremental events and periodic checkpoints; default switch and removal of superseded paths | Planned; requires comparative acceptance and complete green CI. |
@@ -47,3 +47,82 @@ with retained audio, and identical saved-audio recognition with tracing on/off.
 Run the process tests from the repository root with
 `uv run --no-project --with pytest python -m pytest -q tests/test_inference_accounting.py`.
 The module entrypoint keeps the repository's `tests` namespace importable.
+
+## Baseline protocol
+
+`scripts/benchmark_meeting_pipeline.py` drives the actual noninteractive meeting
+service with explicitly paced WAV transports. It never opens capture devices.
+The input is the complete 15-second Portuguese human-reference benchmark and
+the complete 11-second public JFK fixture, with the expected transcript from
+transcribe-rs 0.3.8's Parakeet tests. Input and reference hashes are checked.
+Utterances are never cut to manufacture speaker changes.
+
+| Case | Construction | Quality reference |
+| --- | --- | --- |
+| Alternating | A/B/A/B on separate microphone/system sources, one-second gaps | Complete words assigned to their source voice |
+| Echo | Same sequence plus system audio delayed 150 ms and scaled to 35% into microphone | Same words once, without counting acoustic duplication as extra speech |
+| Overlap | Adjacent complete utterances overlap by two seconds | Per-voice complete words; global inter-speaker word order is undefined |
+| Pauses | Four-second gaps between voices | Complete words, with silent intervals preserved |
+| Long | Six alternating sequences, 336 seconds total | Same references and identities across returning voices |
+
+The scorer reuses the established benchmark's normalization: lowercase, remove
+Unicode punctuation, preserve accents/numerals, collapse whitespace. Global WER
+is word edits divided by reference words. It is explicitly null for overlap.
+Speaker-concatenated WER (cpWER) concatenates each voice's words and finds the
+minimum edit count over speaker-label permutations, padding missing/extra voices
+with empty transcripts. A separate unlabeled cluster participates in matching;
+labeled-word coverage and the number of actual labels remain visible so a good
+single-voice word score cannot masquerade as speaker identification.
+
+| Metric | Measurement boundary |
+| --- | --- |
+| Cold process to first text | CLI launch to first nonempty reading update; includes imports/model initialization, with existing download caches and uncontrolled OS filesystem cache |
+| ASR readiness/load | Observer time of `model_ready` plus the engine's separately reported load timer |
+| Warm ASR request latency | Calls after the first, in the same retained loaded engine; no restart between requests |
+| Visible update gap | Time between changed, nonempty reading texts; includes deliberate audio buffering |
+| Latest text age | Receipt time since `started`, minus an advancing latest cue end; measured after first text and before Stop; a coarse-cue proxy rather than word-emission latency |
+| Finish time | Explicit Stop request write to completed-result receipt |
+| ASR work | Count, input frames and elapsed timer for every engine request, including repeated/overlapping regions and adapter IPC; no inference phase is inferred from the final chunk list |
+| Protocol traffic | Exact live update count and bytes received on stdout |
+
+The observer streams raw events to disk and retains only timing/type/size records
+and the final result. CI guards against retaining every historical full snapshot.
+It reads raw pipe chunks with explicit JSONL framing, so buffered-reader read-ahead
+cannot delay measurements waiting on an already-consumed file descriptor.
+An exploratory run retaining full snapshots is marked incomplete and excluded
+from the canonical baseline.
+
+All five cases run sequentially on the same local host/model/device. The default
+is one fresh-process observation per case, not a statistical speedup claim;
+`--repetitions` records further full observations. Raw audio, references, events,
+request traces and per-case metrics stay under the selected output directory.
+No process footprint is presented as model RAM usage. Public synthetic cases
+establish controlled regression evidence, not general meeting accuracy; additional
+held-out multi-voice coverage is required before the default pipeline switch.
+
+Speaker-model work is measured separately after all live ASR cases finish, using
+the exact retained PCM mixture and the existing private-worker transport runner.
+Each speaker worker initializes once, then processes contiguous one-second
+requests while its model stays loaded. Its readiness, first/warm request latency,
+request count, input duration, total request wall time and finalization time are
+reported as `isolated_speaker_work`. These are local CoreML CPU measurements;
+ASR uses the device recorded in each result. Request JSON encoding and input
+preparation are outside the speaker request timer. The two models' timers must
+not be added to infer live latency because the production models can overlap.
+The speaker model must already be cached; missing compiled assets fail preflight.
+
+
+Reproduce with an optimized `fscript` and adjacent private speaker worker:
+
+```bash
+uv run --no-project python scripts/benchmark_meeting_pipeline.py \
+  --binary /path/to/optimized/fscript \
+  --speaker-model-dir /path/to/cached/speaker-models \
+  --output-dir target/canonical-meetings/baseline
+```
+
+The baseline stage is complete locally: four accounting process/differential
+checks, twelve benchmark reference/property/process checks, 250 independent
+exhaustive speaker-assignment comparisons, and the real local-model cases.
+The current installed app is unchanged. Additional decoding schedules require
+quality/cost evidence; candidate work starts from this recorded baseline.
