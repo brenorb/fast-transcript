@@ -72,6 +72,7 @@ struct Document {
     segments: Option<Vec<crate::types::TranscriptSegment>>,
     conversation: Option<crate::types::Conversation>,
     transcript_source: Option<String>,
+    timeline: Option<crate::transcript::timeline::Snapshot>,
 }
 
 fn document(value: Value) -> Result<String> {
@@ -107,6 +108,9 @@ fn render_document(value: Value) -> Result<String> {
     let mut document: Document = serde_json::from_value(value).context(
         "expected a transcript JSON object with a text field and optional timed segments",
     )?;
+    if let Some(timeline) = &document.timeline {
+        document.conversation = Some(timeline.projection()?.conversation);
+    }
     if document.conversation.is_none()
         && document.transcript_source.as_deref() == Some("local-meeting-channels")
     {

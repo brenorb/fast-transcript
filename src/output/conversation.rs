@@ -123,6 +123,13 @@ fn reading_view(segments: Vec<TranscriptSegment>) -> Conversation {
     }
 }
 
+pub(crate) fn clean(view: &mut Conversation) {
+    for segment in &mut view.segments {
+        segment.text = super::clean_pathological_repeated_words(&segment.text);
+    }
+    *view = reading_view(std::mem::take(&mut view.segments));
+}
+
 /// Group recognition boundaries without inventing words or word-level timings.
 pub(crate) fn paragraphs(segments: &[TranscriptSegment]) -> Vec<TranscriptSegment> {
     let mut output: Vec<TranscriptSegment> = Vec::new();

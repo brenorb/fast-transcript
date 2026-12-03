@@ -60,9 +60,21 @@ Records retain raw recognition evidence. `clean_output` records the existing
 repetition-cleanup policy for deterministic reading projections. Raw PCM stays
 durable independently of recognition success, revision state and display cleanup.
 
+The shared Rust projection performs source-local context merging, conservative
+cross-source echo selection, repetition cleanup and paragraph grouping. Cleanup
+follows echo selection so it cannot change which source evidence wins. Export
+and headless notes re-project from `timeline` even if cached `text`, `segments`
+or `conversation` fields disagree. The stored cleanup policy also applies to
+export. Invalid canonical records fail before an external notes agent is started.
+
+The GUI receives this same reading projection in meeting events. Opening a saved
+meeting already uses `fscript export ... --format json --stdout`, so it shares
+the renderer without implementing recognition or reconciliation in Swift.
+Older documents without a timeline keep their existing rendering behavior.
+
 Validation rejects unsupported schema/sample rates, duplicate or mismatched IDs,
 zero/invalid revisions, overlapping core ranges, ranges outside observed source
 audio, invalid identities and cues outside their actual input bounds. Runtime
-updates also reject rewriting committed recognition. The GUI/CLI/export/notes
-migration and incremental change protocol are the next parts of this milestone;
-the default switch still requires their acceptance.
+updates also reject rewriting committed recognition. Identity-only live revisions
+and the incremental change protocol are the next parts of this milestone; the
+default switch still requires their acceptance.

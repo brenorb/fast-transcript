@@ -175,14 +175,12 @@ pub(crate) fn cleaned_benchmark_result(result: &BenchmarkResult) -> BenchmarkRes
 }
 
 pub(crate) fn clean_conversation(result: &mut BenchmarkResult) {
-    if let Some(view) = &mut result.conversation {
-        view.segments = view
-            .segments
-            .iter()
-            .map(cleaned_transcript_segment)
-            .collect();
+    if result.conversation.is_none() {
+        conversation::prepare(result);
     }
-    conversation::prepare(result);
+    if let Some(view) = &mut result.conversation {
+        conversation::clean(view);
+    }
 }
 
 fn segment_display_text(segment: &TranscriptSegment, include_speaker: bool) -> String {
@@ -353,9 +351,12 @@ pub(crate) fn render_output(
     clean_output: bool,
 ) -> Result<String> {
     let mut prepared = result.clone();
-    conversation::prepare(&mut prepared);
+    let canonical = crate::transcript::timeline::refresh_result(&mut prepared)?;
+    if !canonical {
+        conversation::prepare(&mut prepared);
+    }
     let cleaned_result;
-    let effective_result = if clean_output {
+    let effective_result = if clean_output && !canonical {
         cleaned_result = cleaned_benchmark_result(&prepared);
         &cleaned_result
     } else {

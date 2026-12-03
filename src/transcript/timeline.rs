@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 pub(crate) use crate::meeting_store::Track as SourceId;
-use crate::types::TranscriptSegment;
+use crate::types::{BenchmarkResult, Conversation, TranscriptSegment};
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(transparent)]
@@ -211,6 +211,71 @@ impl Snapshot {
         }
         Ok(())
     }
+
+    pub fn projection(&self) -> Result<Projection> {
+        self.validate()?;
+        let mut channels = Vec::new();
+        let mut identified = Vec::new();
+        for source in SourceId::ALL {
+            let mut segments = Vec::new();
+            for record in self.records.iter().filter(|r| r.source_id == source) {
+                crate::transcript::merge_transcript_segments(&mut segments, record.segments());
+            }
+            let label = match source {
+                SourceId::Microphone => "Microphone",
+                SourceId::System => "System",
+            };
+            for mut segment in segments {
+                let identity = segment.speaker.take();
+                segment.speaker = Some(label.into());
+                identified.push((segment.clone(), identity));
+                channels.push(segment);
+            }
+        }
+        channels.sort_by(|a, b| a.start_s.total_cmp(&b.start_s));
+        let mut text = channels
+            .iter()
+            .map(|s| format!("{}: {}", s.speaker.as_deref().unwrap(), s.text))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let mut conversation = crate::output::conversation::from_identified_channels(&identified);
+        if self.clean_output {
+            text = crate::output::clean_pathological_repeated_words(&text);
+            for segment in &mut channels {
+                segment.text = crate::output::clean_pathological_repeated_words(&segment.text);
+            }
+            crate::output::conversation::clean(&mut conversation);
+        }
+        Ok(Projection {
+            text,
+            channels,
+            conversation,
+        })
+    }
+}
+
+pub(crate) struct Projection {
+    pub text: String,
+    pub channels: Vec<TranscriptSegment>,
+    pub conversation: Conversation,
+}
+
+/// All result consumers refresh cached reading fields from one authority.
+pub(crate) fn refresh_result(result: &mut BenchmarkResult) -> Result<bool> {
+    let Some(timeline) = &result.timeline else {
+        return Ok(false);
+    };
+    let projection = timeline.projection()?;
+    let clean = timeline.clean_output;
+    result.text = projection.text;
+    result.segments = (!projection.channels.is_empty()).then_some(projection.channels);
+    result.conversation = Some(projection.conversation);
+    if clean {
+        for chunk in &mut result.chunks {
+            chunk.text = crate::output::clean_pathological_repeated_words(&chunk.text);
+        }
+    }
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -307,5 +372,30 @@ mod tests {
             serde_json::from_slice(&serde_json::to_vec(&snapshot).unwrap()).unwrap();
         recovered.validate().unwrap();
         assert_eq!(recovered, snapshot);
+    }
+
+    #[test]
+    fn projection_matches_legacy_echo_and_cleans_after_duplicate_selection() {
+        let mut microphone = record(SourceId::Microphone, 0, 32000);
+        let mut system = record(SourceId::System, 0, 32000);
+        for item in [&mut microphone, &mut system] {
+            item.cues[0].text = "yes yes yes yes yes yes yes yes done.".into();
+        }
+        let timeline = Snapshot::new(1, [32000, 32000], vec![microphone, system], true).unwrap();
+        let projected = timeline.projection().unwrap();
+        assert_eq!(projected.channels.len(), 2, "source evidence is retained");
+        assert_eq!(
+            projected.conversation.segments.len(),
+            1,
+            "echo selection precedes cleanup"
+        );
+        assert_eq!(projected.conversation.text, "yes... yes done.");
+        assert!(timeline.records[0].cues[0].text.starts_with("yes yes yes"));
+        let mut raw = timeline.clone();
+        raw.clean_output = false;
+        assert_eq!(
+            raw.projection().unwrap().conversation.text,
+            raw.records[0].cues[0].text
+        );
     }
 }

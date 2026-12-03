@@ -9,6 +9,7 @@ import wave
 import pytest
 
 from tests import test_meeting_speakers_cli as fixtures
+from tests import test_agent_notes_cli as agent_fixtures
 
 
 @pytest.fixture
@@ -21,6 +22,18 @@ def session():
                                                  'processed_frames=position,confirmed_frames=position,'))
     case.env['FSCRIPT_MEETING_PIPELINE'] = 'canonical'
     case.env['FSCRIPT_INFERENCE_TRACE'] = str(case.root / 'trace.jsonl')
+    try:
+        yield case
+    finally:
+        case.doCleanups()
+
+
+@pytest.fixture
+def notes_agent(session):
+    case = agent_fixtures.AgentNotesCLI()
+    case.setUp()
+    for key in ('FSCRIPT_AGENT_PATH', 'FSCRIPT_NOTES_CONFIG_FILE', 'NOTES_FIXTURE_LOG', 'NOTES_FIXTURE_RESPONSE'):
+        session.env[key] = case.env[key]
     try:
         yield case
     finally:
@@ -80,6 +93,8 @@ def test_one_schedule_produces_channel_evidence_reading_export_and_saved_replay(
     replay = meeting.finish(meeting.replay(directory))[-1]['data']['result']
     assert replay['segments'] == result['segments']
     assert replay['conversation'] == result['conversation']
+    semantic = lambda records: [{k: v for k, v in r.items() if k != 'revision'} for r in records]
+    assert semantic(replay['timeline']['records']) == semantic(timeline['records'])
     exported = subprocess.run([meeting.command()[0], 'export', str(directory / 'transcript.json'),
                                '--format', 'plain', '--stdout'], env=session.env,
                               capture_output=True, check=True, timeout=5)
@@ -154,3 +169,51 @@ def test_timeline_retains_recognition_evidence_and_the_reading_cleanup_policy(se
     assert result['timeline']['clean_output'] is True
     assert any('yes ' * 8 in cue['text'] for r in result['timeline']['records'] for cue in r['cues'])
     assert 'yes yes yes' not in result['conversation']['text']
+
+
+def test_export_and_notes_use_timeline_when_cached_reading_fields_are_stale(session, notes_agent):
+    saved = session.meeting.saved_fixture(frames=(16000, 16000), state='stopped')
+    result = session.meeting.finish(session.meeting.replay(saved))[-1]['data']['result']
+    for record in result['timeline']['records']:
+        for cue in record['cues']:
+            cue['text'] = 'Authoritative evidence changed after the cached reading.'
+    result['text'] = 'stale top-level text'
+    result['segments'] = []
+    result['conversation'] = dict(text='stale conversation', segments=[], paragraphs=[])
+    document = session.root / 'authoritative.json'
+    document.write_text(json.dumps(result))
+    binary = session.meeting.command()[0]
+    exported = subprocess.run([binary, 'export', str(document), '--format', 'json', '--stdout'],
+                              env=session.env, capture_output=True, check=True, timeout=5)
+    rendered = json.loads(exported.stdout)
+    assert 'Authoritative evidence changed' in rendered['conversation']['text']
+    assert 'stale' not in rendered['conversation']['text']
+    notes = subprocess.run([binary, 'notes', str(document), '--agent', 'codex', '--stdout'],
+                           env=session.env, capture_output=True, timeout=5)
+    assert notes.returncode == 0, notes.stderr
+    prompt = json.loads(notes_agent.log.read_text())['prompt']
+    assert 'Authoritative evidence changed' in prompt
+    assert 'stale' not in prompt
+
+
+def test_export_respects_raw_policy_and_rejects_invalid_canonical_records(session, notes_agent):
+    saved = session.meeting.saved_fixture(frames=(16000, 16000), state='stopped')
+    result = session.meeting.finish(session.meeting.replay(saved))[-1]['data']['result']
+    result['timeline']['clean_output'] = False
+    for record in result['timeline']['records']:
+        for cue in record['cues']:
+            cue['text'] = 'yes ' * 8 + 'done.'
+    document = session.root / 'raw-policy.json'
+    document.write_text(json.dumps(result))
+    binary = session.meeting.command()[0]
+    exported = subprocess.run([binary, 'export', str(document), '--format', 'plain', '--stdout'],
+                              env=session.env, capture_output=True, check=True, timeout=5)
+    assert b'yes yes yes' in exported.stdout
+    result['timeline']['records'][0]['id'] = 'invalid-source:0'
+    document.write_text(json.dumps(result))
+    for command in [('export', '--format', 'plain', '--stdout'), ('notes', '--agent', 'codex', '--stdout')]:
+        invalid = subprocess.run([binary, command[0], str(document), *command[1:]],
+                                 env=session.env, capture_output=True, timeout=5)
+        assert invalid.returncode != 0
+        assert not invalid.stdout
+    assert not notes_agent.log.exists(), 'invalid canonical input must not reach an agent'

@@ -854,7 +854,6 @@ fn snapshot(
     finalized: bool,
 ) -> Result<BenchmarkResult> {
     let mut outcome = InferenceOutcome::default();
-    let mut identified = Vec::new();
     let preview_seconds: f64 = tracks
         .iter()
         .map(|track| track.outcome.transcribe_seconds)
@@ -863,13 +862,6 @@ fn snapshot(
         if let Some(schedule) = &track.canonical {
             outcome.transcribe_seconds += schedule.seconds;
             outcome.chunks.extend(schedule.chunks.iter().cloned());
-            for segment in schedule.segments() {
-                let identity = segment.speaker.clone();
-                let mut source = segment;
-                source.speaker = Some(label.into());
-                identified.push((source.clone(), identity));
-                outcome.segments.push(source);
-            }
             continue;
         }
         let current = if finalized {
@@ -932,7 +924,6 @@ fn snapshot(
         result.preview_transcribe_seconds = Some(preview_seconds);
         result.meeting = Some(crate::meeting_store::inspect(directory)?);
     }
-    crate::output::conversation::prepare(&mut result);
     if tracks[0].canonical.is_some() {
         let schedules: Vec<_> = tracks
             .iter()
@@ -952,14 +943,14 @@ fn snapshot(
                 .collect(),
             options.args.clean_output,
         )?);
-        result.conversation = Some(crate::output::conversation::from_identified_channels(
-            &identified,
-        ));
+        crate::transcript::timeline::refresh_result(&mut result)?;
         result.chunk_seconds = Some(schedule::WINDOW as f64 / crate::SAMPLE_RATE as f64);
         result.chunk_overlap_seconds = schedule::CONTEXT as f64 / crate::SAMPLE_RATE as f64;
         result.preview_transcribe_seconds = Some(0.);
+    } else {
+        crate::output::conversation::prepare(&mut result);
     }
-    Ok(if options.args.clean_output {
+    Ok(if options.args.clean_output && result.timeline.is_none() {
         crate::output::cleaned_benchmark_result(&result)
     } else {
         result

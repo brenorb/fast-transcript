@@ -189,6 +189,7 @@ impl Schedule {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn segments(&self) -> Vec<TranscriptSegment> {
         let mut output = Vec::new();
         for span in self.committed.iter().chain(&self.draft) {
