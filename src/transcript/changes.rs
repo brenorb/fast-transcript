@@ -1,6 +1,6 @@
 //! Presentation transport only. Rust's canonical projection owns reading policy.
 
-use crate::types::{Conversation, TranscriptSegment};
+use crate::types::TranscriptSegment;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -12,7 +12,7 @@ pub(crate) struct Splice {
 }
 
 impl Splice {
-    fn between(previous: &[TranscriptSegment], current: &[TranscriptSegment]) -> Self {
+    pub fn between(previous: &[TranscriptSegment], current: &[TranscriptSegment]) -> Self {
         let start = previous
             .iter()
             .zip(current)
@@ -45,26 +45,6 @@ pub(crate) struct ReadingChanges {
     pub revision: u64,
     pub segments: Splice,
     pub paragraphs: Splice,
-}
-
-impl ReadingChanges {
-    pub fn between(
-        base_revision: u64,
-        revision: u64,
-        previous: Option<&Conversation>,
-        current: &Conversation,
-    ) -> Self {
-        Self {
-            version: 1,
-            base_revision,
-            revision,
-            segments: Splice::between(previous.map_or(&[], |v| &v.segments), &current.segments),
-            paragraphs: Splice::between(
-                previous.map_or(&[], |v| &v.paragraphs),
-                &current.paragraphs,
-            ),
-        }
-    }
 }
 
 #[cfg(test)]

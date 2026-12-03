@@ -11,7 +11,7 @@ one step, with its tests and documentation, before starting the next.
 | 3 | Authoritative timeline with separate source/speaker IDs, stable segment IDs and revisions; shared GUI/CLI/export/notes views | Complete locally: typed authority, shared reading projection across live events/saved GUI opens/export/notes, and metadata-only identity revisions; [schema](transcript-timeline.md). Incremental publication remains step 4. |
 | 4a | Restrict identity reconciliation to the SDK's affected interval | Complete locally: binary-search selection, 1,000 full-history differential cases and an eight-hour bounded-visit check. |
 | 4b | Periodic reading checkpoints, independent of durable raw audio | Complete locally: 12 canonical process checks pass, including skipped intermediate writes, periodic refresh and complete final output. |
-| 4c | Affected reading projections and incremental events | In progress: coalesced record changes, reading patches and native direct/automatic consumers pass differential checks; affected projection and removal of full shadow traffic remain. |
+| 4c | Affected reading projections and incremental events | In progress: record/reading patches and native consumers pass differential checks; affected-component rendering matches full projection in 3,000 randomized cases and live process checks. Removing full shadow traffic remains. |
 | 4d | Default switch and removal of superseded paths | Planned; requires comparative acceptance, actual GUI buttons and complete green CI. |
 
 The existing pipeline recognizes each source for preview, longer-context channel
@@ -321,3 +321,17 @@ not measure live latency. Metadata revision is demonstrated without recognition;
 this run does **not** show earlier first-two-speaker arrival. Later words remain
 subject to the single recognition schedule. The installed app and default pipeline
 remain unchanged pending step 4's incremental/checkpoint/default-switch acceptance.
+
+
+The affected-component renderer passes 265 Rust unit checks, the command/I/O
+contracts, all 12 canonical process checks and the Rust-to-Swift direct/watcher
+check. Every live update in those checks requires exact agreement with full
+canonical rendering. Quality-only real-model replay preserves seven word and
+speaker-word errors on the same paused PCM and four on the same echo PCM, with
+two voices and complete labeled coverage in each case. These match the checked
+control. No latency improvement is inferred from replay or the temporary shadow
+comparison. The optimized binary SHA-256 is
+`74a74d81421c54afcbc373e277941d8863643a950e7a4e8b9e7030a7db78fa47`;
+its source patch and raw evidence are retained under
+`target/canonical-meetings/candidate-live-cache-payload/` and
+`target/canonical-meetings/live-cache-replay-quality/`.

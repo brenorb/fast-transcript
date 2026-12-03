@@ -407,6 +407,7 @@ mod tests {
         for publish_every in 1..=11 {
             let mut schedule = Schedule::new(SourceId::Microphone);
             let mut client = Snapshot::new(0, [0, 0], Vec::new(), true).unwrap();
+            let mut reading = crate::transcript::live::LiveView::new(true);
             for second in 1..=64 {
                 let end = second * RATE;
                 let turns = if second < 6 {
@@ -443,6 +444,8 @@ mod tests {
                     remove,
                 };
                 changes.apply(&mut client).unwrap();
+                reading.update(&changes).unwrap();
+                assert_eq!(reading.view, client.projection().unwrap().conversation);
                 let expected = Snapshot::new(
                     schedule.revision,
                     [end, 0],

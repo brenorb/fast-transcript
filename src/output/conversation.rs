@@ -132,7 +132,15 @@ pub(crate) fn clean(view: &mut Conversation) {
 
 /// Group recognition boundaries without inventing words or word-level timings.
 pub(crate) fn paragraphs(segments: &[TranscriptSegment]) -> Vec<TranscriptSegment> {
-    let mut output: Vec<TranscriptSegment> = Vec::new();
+    let mut output = Vec::new();
+    append_paragraphs(&mut output, segments);
+    output
+}
+
+pub(crate) fn append_paragraphs(
+    output: &mut Vec<TranscriptSegment>,
+    segments: &[TranscriptSegment],
+) {
     for segment in segments {
         let words: Vec<_> = segment.text.split_whitespace().collect();
         let mut offset = 0;
@@ -169,7 +177,6 @@ pub(crate) fn paragraphs(segments: &[TranscriptSegment]) -> Vec<TranscriptSegmen
             offset += take;
         }
     }
-    output
 }
 
 pub(crate) fn prepare(result: &mut BenchmarkResult) {

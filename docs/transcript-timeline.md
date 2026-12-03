@@ -190,6 +190,26 @@ runs the GUI's Start/Stop control handshake with WAV transports, then feeds actu
 Rust events through direct and watcher-wrapped native decoders, both with and
 without full snapshots. Byte fragmentation includes Unicode boundaries. Rust and
 Swift each check 2,000 array edits, and malformed native edits must leave the view
-and revision unchanged. The publisher still calculates the shared full projection
-and finds unchanged prefixes/suffixes; affected-region projection is the next
-optimization, followed by removing the shadow traffic after acceptance.
+and revision unchanged. The live renderer now caches time-connected evidence components. A changed record
+invalidates its previous components; new or expanded cues join only components
+they overlap. Source-context merging and conservative echo selection reuse the
+same Rust policy as full rendering. Disconnected components keep their previous
+reading segments. Out-of-order backend cues and context-only cues retain their
+source-order dependencies instead of being silently reordered.
+
+Paragraph grouping carries the last open paragraph between segments. It resumes
+at the changed splice and stops when its cached carry/emitted output matches the
+old state. Materializing the complete view and locating unchanged array prefixes
+and suffixes still require linear copying/comparison; reconciliation and word
+processing are restricted to invalidated components and paragraph propagation.
+A component can span many records if overlapping cues connect them: there is no
+arbitrary time cutoff that changes duplicate-selection behavior.
+
+Three thousand randomized changes compare this renderer with full projection,
+including echo candidates, cleanup, removals, label changes, long paragraphs and
+out-of-order cues. An eight-hour fixture revisits one cue's evidence for a local
+identity change, while paragraph grouping propagates to its next stable boundary.
+The schedule's 11 publication-cadence comparisons also require identical reading
+views. During acceptance, every actual live update checks the incremental view
+against its full canonical projection. Removing that reference calculation and
+shadow traffic is the next step after these process checks pass.

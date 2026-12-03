@@ -1,6 +1,7 @@
 //! Pure transcript assembly: overlap removal and conversion to timed segments.
 
 pub(crate) mod changes;
+pub(crate) mod live;
 pub(crate) mod timeline;
 
 use crate::types::TranscriptSegment;
