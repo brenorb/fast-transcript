@@ -178,6 +178,19 @@ class MeetingWatchCLI(unittest.TestCase):
         result = self.meeting.finish(manual, prefix)[-1]['data']['result']
         self.assertGreater(result['audio_seconds'], 1.9)
 
+    def test_plain_canonical_watch_prints_shared_live_and_final_reading_edits(self):
+        self.env['FSCRIPT_MEETING_PIPELINE'] = 'canonical'
+        self.write_trace([self.frame(t) for t in range(0, 30000, 2000)], hold=True)
+        command = [arg for arg in self.command('--duration', '4') if arg != '--json']
+        result = subprocess.run(command, env=self.env, cwd=self.root, capture_output=True, timeout=12)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(b'[live]', result.stderr)
+        self.assertIn(b'[final]', result.stderr)
+        self.assertNotIn(b'\x1b', result.stderr)
+        document = Path(result.stdout.decode().strip())
+        self.assertEqual(document.name, 'transcript.json')
+        self.assertIn('timeline', json.loads(document.read_text()))
+
     def test_plain_output_is_a_path_and_quiet_reaches_the_meeting_child(self):
         self.write_trace([self.frame(t, ('us.zoom.xos',) if t < 12000 else ()) for t in range(0, 34000, 2000)])
         command = [arg for arg in self.command('--quiet') if arg != '--json']

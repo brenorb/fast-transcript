@@ -227,3 +227,22 @@ The benchmark observer retains one current reading view for latency/identity
 observations, plus timing metadata and the terminal result. It records raw JSONL
 bytes before applying edits, so traffic measurements exclude test enrichment and
 continue to count the actual wire. No historical full-view collection is retained.
+
+
+## Plain CLI progress
+
+The canonical manual and automatic meeting commands render the same reading edits
+on stderr without requiring a streaming flag. New paragraphs use `[live]`,
+replacements use `[revised]`, and the final tail at Stop uses `[final]`, with the
+existing timestamped speaker-line renderer. These are plain lines, including
+when redirected or `TERM=dumb`; no cursor escapes are emitted. Revisions can
+repeat the corrected paragraph so earlier provisional words are not mistaken for
+the final transcript. Stdout remains only the completed document path.
+
+`--quiet` suppresses these status lines while preserving the stdout path. JSON
+mode carries structured edits instead of duplicating human transcript lines.
+`completed.reading_changes` carries the final tail relative to the last live
+revision; `completed.result` remains the complete authoritative result. The same
+helper formats manual recording and `meeting watch`; it performs no merging or
+recognition. Process tests require text before capture ends, final-tail delivery,
+quiet behavior, a clean stdout path and edit reconstruction matching final JSON.

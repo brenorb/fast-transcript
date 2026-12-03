@@ -407,8 +407,16 @@ pub(crate) fn run(options: Options) -> Result<()> {
                     bail!("out-of-order automatic meeting event");
                 }
                 current.sequence += 1;
-                if !events.json && event["type"] == "update" {
-                    if let Some(addition) = event["data"]["addition"].as_str() {
+                if !events.json && (event["type"] == "update" || event["type"] == "completed") {
+                    if let Some(changes) = event["data"]
+                        .get("reading_changes")
+                        .filter(|v| !v.is_null())
+                    {
+                        crate::meetings::print_reading_changes(
+                            changes,
+                            event["type"] == "completed",
+                        )?;
+                    } else if let Some(addition) = event["data"]["addition"].as_str() {
                         eprint!("{addition}");
                     }
                 }

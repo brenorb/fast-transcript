@@ -317,8 +317,12 @@ fn run_session(options: &Options, events: &mut Events) -> Result<()> {
                     completed = true;
                 }
                 events.send(&kind, Some(&id), data.clone())?;
-                if !events.json && kind == "update" {
-                    if let Some(text) = data.get("addition").and_then(serde_json::Value::as_str) {
+                if !events.json && matches!(kind.as_str(), "update" | "completed") {
+                    if let Some(changes) = data.get("reading_changes").filter(|v| !v.is_null()) {
+                        print_reading_changes(changes, completed)?;
+                    } else if let Some(text) =
+                        data.get("addition").and_then(serde_json::Value::as_str)
+                    {
                         eprint!("{text}");
                     }
                 }
@@ -695,11 +699,15 @@ fn transcribe_meeting(
                             .decode_chunk(loaded.engine.as_mut(), samples, start, true)
                     })?;
                 }
-                let projection = if tracks[0].canonical.is_some() {
-                    update_canonical(&mut tracks, &mut publication, options.args.clean_output)?;
-                    Some(publication.reading.as_ref().unwrap().projection())
+                let (projection, final_changes) = if tracks[0].canonical.is_some() {
+                    let (_, edits) =
+                        update_canonical(&mut tracks, &mut publication, options.args.clean_output)?;
+                    (
+                        Some(publication.reading.as_ref().unwrap().projection()),
+                        Some(edits),
+                    )
                 } else {
-                    None
+                    (None, None)
                 };
                 let mut result = snapshot(
                     options,
@@ -724,7 +732,7 @@ fn transcribe_meeting(
                     )?;
                 }
                 save(directory, &result, false)?;
-                events.send("transcribed", None, serde_json::json!({"directory":directory,"output_path":directory.join("transcript.json"),"result":result}))?;
+                events.send("transcribed", None, serde_json::json!({"directory":directory,"output_path":directory.join("transcript.json"),"result":result,"reading_changes":final_changes}))?;
                 return Ok(());
             }
         }
@@ -1101,6 +1109,28 @@ fn publish(
     identify(options, events, speakers, &mut result, directory, loaded)?;
     save(directory, &result, true)?;
     events.send("update", None, serde_json::json!({"provisional":true,"text":result.text,"segments":result.segments,"conversation":result.conversation,"addition":additions(tracks)?,"output_path":directory.join("transcript.partial.json")}))?;
+    Ok(())
+}
+
+pub(crate) fn print_reading_changes(value: &serde_json::Value, finalized: bool) -> Result<()> {
+    let edits: crate::transcript::changes::ReadingChanges = serde_json::from_value(value.clone())?;
+    let label = if finalized {
+        "final"
+    } else if edits.paragraphs.delete > 0 {
+        "revised"
+    } else {
+        "live"
+    };
+    for line in crate::output::render_speaker_lines(
+        &edits.paragraphs.insert,
+        crate::types::SpeakersFormat::Timestamped,
+        false,
+    ) {
+        eprintln!("[{label}] {line}");
+    }
+    if edits.paragraphs.delete > 0 && edits.paragraphs.insert.is_empty() {
+        eprintln!("[{label}] Earlier provisional text removed.");
+    }
     Ok(())
 }
 

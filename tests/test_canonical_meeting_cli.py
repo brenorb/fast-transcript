@@ -1,6 +1,8 @@
 """Candidate schedule process gates; devices and model inference are fixtures."""
 import hashlib
 import json
+import os
+import selectors
 from pathlib import Path
 import subprocess
 import time
@@ -95,6 +97,13 @@ def test_one_schedule_produces_channel_evidence_reading_export_and_saved_replay(
                     assert record['cues'] == old['cues']
                     assert record['state'] == 'committed'
             known[record['id']] = record
+    final_edits = events[-1]['data']['reading_changes']
+    assert final_edits['base_revision'] == revision
+    previous = next(e['data']['conversation'] for e in reversed(events) if e['type'] == 'update')
+    final_segments = MeetingObserver.splice(previous['segments'], final_edits['segments'])
+    final_paragraphs = MeetingObserver.splice(previous['paragraphs'], final_edits['paragraphs'])
+    assert result['conversation'] == dict(text='\n\n'.join(p['text'] for p in final_paragraphs),
+                                          segments=final_segments, paragraphs=final_paragraphs)
     assert {s.get('speaker') for s in result['conversation']['segments']} == {'Speaker 1', 'Speaker 2'}
     directory = Path(events[-1]['data']['directory'])
     for record in timeline['records']:
@@ -311,3 +320,39 @@ def test_periodic_reading_checkpoints_keep_live_updates_and_final_output_current
     assert final['timeline']['revision'] >= checkpoints[-1]
     assert all(r['state'] == 'committed' for r in final['timeline']['records'])
     assert final['meeting']['track_frames'] == list(final['timeline']['source_frames'].values())
+
+
+
+def test_plain_meeting_shows_live_words_before_stop_and_final_tail_on_stderr(session):
+    command = [part for part in session.meeting.command('--duration', '5') if part != '--json']
+    process = subprocess.Popen(command, env=session.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
+    session.meeting.addCleanup(session.meeting.stop, process)
+    observed = bytearray()
+    deadline = time.monotonic() + 8
+    with selectors.DefaultSelector() as selector:
+        selector.register(process.stderr, selectors.EVENT_READ)
+        while b'[live]' not in observed:
+            remaining = deadline - time.monotonic()
+            assert remaining > 0, 'plain CLI did not show live text'
+            assert selector.select(remaining), 'plain CLI did not show live text'
+            chunk = os.read(process.stderr.fileno(), 65536)
+            assert chunk, observed.decode()
+            observed.extend(chunk)
+    assert process.poll() is None, 'live words arrived only after the meeting ended'
+    stdout, stderr = process.communicate(timeout=15)
+    assert process.returncode == 0, stderr.decode()
+    observed.extend(stderr)
+    document = Path(stdout.decode().strip())
+    result = json.loads(document.read_text())
+    assert b'[final]' in observed
+    assert b'\x1b' not in observed
+    assert result['conversation']['segments'][-1]['text'].encode() in observed
+    assert document.name == 'transcript.json', 'stdout must contain only the final document path'
+
+
+def test_quiet_plain_meeting_preserves_stdout_path_without_live_diagnostics(session):
+    command = [part for part in session.meeting.command('--duration', '3', '--quiet') if part != '--json']
+    completed = subprocess.run(command, env=session.env, capture_output=True, timeout=15)
+    assert completed.returncode == 0, completed.stderr.decode()
+    assert completed.stderr == b''
+    assert Path(completed.stdout.decode().strip()).is_file()
