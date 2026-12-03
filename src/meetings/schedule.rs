@@ -97,7 +97,7 @@ impl Schedule {
         let retained: BTreeSet<_> = self
             .draft
             .iter()
-            .map(|span| (self.read_start(span), span.core_end_frame))
+            .map(|span| (span.input_start_frame, span.core_end_frame))
             .collect();
         self.cache.retain(|key, _| retained.contains(key));
         self.observed = available;
@@ -133,7 +133,8 @@ impl Schedule {
         };
         let mut records = Vec::new();
         for part in attribution::regions(&cue, turns) {
-            let first = ((part.start_s * RATE as f64).round() as u64).max(start);
+            let region_start = (part.start_s * RATE as f64).round() as u64;
+            let first = region_start.max(start);
             let last = ((part.end_s * RATE as f64).round() as u64).min(end);
             if last > first {
                 let speaker = part
@@ -141,20 +142,12 @@ impl Schedule {
                     .as_deref()
                     .map(SpeakerId::from_label)
                     .transpose()?;
-                records.push(Record::new(self.source, first, last, speaker));
+                let mut record = Record::new(self.source, first, last, speaker);
+                record.input_start_frame = first.saturating_sub(CONTEXT).max(region_start);
+                records.push(record);
             }
         }
         Ok(records)
-    }
-
-    fn read_start(&self, span: &Record) -> u64 {
-        if self.committed.last().is_some_and(|last| {
-            last.core_end_frame == span.core_start_frame && last.speaker_id == span.speaker_id
-        }) {
-            span.core_start_frame.saturating_sub(CONTEXT)
-        } else {
-            span.core_start_frame
-        }
     }
 
     fn recognize(
@@ -162,7 +155,7 @@ impl Schedule {
         span: &mut Record,
         decode: &mut impl FnMut(u64, u64) -> Result<InferenceOutcome>,
     ) -> Result<()> {
-        let start = self.read_start(span);
+        let start = span.input_start_frame;
         let key = (start, span.core_end_frame);
         if !self.cache.contains_key(&key) {
             let mut decoded = decode(start, span.core_end_frame)?;
@@ -175,7 +168,6 @@ impl Schedule {
             self.cache
                 .insert(key, decoded.segments.into_iter().map(Cue::from).collect());
         }
-        span.input_start_frame = start;
         span.cues = self.cache[&key].clone();
         for segment in &mut span.cues {
             // The model heard left context. Preserve those timed overlaps so
@@ -200,6 +192,65 @@ impl Schedule {
 
     pub fn records(&self) -> impl Iterator<Item = &Record> {
         self.committed.iter().chain(&self.draft)
+    }
+
+    /// Identity is metadata. Never read audio or call the speech engine here.
+    /// A coarse cue crossing different/unknown voices remains unattributed.
+    pub fn relabel(&mut self, available: u64, turns: &[Turn]) -> Result<bool> {
+        let identities: Result<Vec<_>> = self
+            .records()
+            .map(|record| {
+                let ranges: Vec<_> = if record.cues.is_empty() {
+                    vec![(record.core_start_frame, record.core_end_frame)]
+                } else {
+                    record
+                        .cues
+                        .iter()
+                        .map(|cue| {
+                            (
+                                (cue.start_s * RATE as f64).round() as u64,
+                                (cue.end_s * RATE as f64).round() as u64,
+                            )
+                        })
+                        .collect()
+                };
+                let mut identity = None;
+                for (first, last) in ranges {
+                    let parts = self.partition(first, last, available, turns)?;
+                    if parts.len() != 1 || parts[0].speaker_id.is_none() {
+                        return Ok(None);
+                    }
+                    let incoming = parts[0].speaker_id;
+                    if identity.is_some() && identity != incoming {
+                        return Ok(None);
+                    }
+                    identity = incoming;
+                }
+                Ok(identity)
+            })
+            .collect();
+        let mut changed = false;
+        for (record, identity) in self
+            .committed
+            .iter_mut()
+            .chain(&mut self.draft)
+            .zip(identities?)
+        {
+            if record.speaker_id != identity {
+                let mut revised = record.clone();
+                revised.speaker_id = identity;
+                revised.revise_after(record)?;
+                *record = revised;
+                changed = true;
+            }
+        }
+        if changed {
+            self.revision = self
+                .revision
+                .checked_add(1)
+                .context("transcript timeline revision overflow")?;
+        }
+        Ok(changed)
     }
 }
 
@@ -257,6 +308,89 @@ mod tests {
         }
         assert_eq!(calls, 1);
         assert_eq!(schedule.through, 0);
+    }
+
+    #[test]
+    fn delayed_identity_revises_existing_words_without_another_recognition_request() {
+        let mut schedule = Schedule::new(SourceId::Microphone);
+        let mut calls = 0;
+        schedule
+            .advance(2 * RATE, 0, &[], false, |a, b| {
+                calls += 1;
+                decoded(a, b)
+            })
+            .unwrap();
+        let original = schedule.records().next().unwrap().clone();
+        let turns = [Turn {
+            start_s: 0.,
+            end_s: 2.,
+            speaker: "Speaker 1".into(),
+        }];
+        assert!(schedule.relabel(2 * RATE, &turns).unwrap());
+        let revised = schedule.records().next().unwrap();
+        assert_eq!(revised.id, original.id);
+        assert_eq!(revised.cues, original.cues);
+        assert_eq!(revised.input_start_frame, original.input_start_frame);
+        assert_eq!(revised.revision, original.revision + 1);
+        assert_eq!(
+            revised.speaker_id,
+            Some(SpeakerId::from_label("Speaker 1").unwrap())
+        );
+        assert!(!schedule.relabel(2 * RATE, &turns).unwrap());
+        assert_eq!(calls, 1);
+        assert_eq!(schedule.seconds, 0.);
+    }
+
+    #[test]
+    fn identity_rename_cannot_change_a_cached_audio_input_range() {
+        let mut schedule = Schedule::new(SourceId::Microphone);
+        let initial = [Turn {
+            start_s: 0.,
+            end_s: 20.,
+            speaker: "Speaker 1".into(),
+        }];
+        let renamed = [Turn {
+            start_s: 0.,
+            end_s: 20.,
+            speaker: "Speaker 2".into(),
+        }];
+        let mut reads = Vec::new();
+        let mut recognize = |first, last| {
+            reads.push((first, last));
+            decoded(first, last)
+        };
+        schedule
+            .advance(10 * RATE, 8 * RATE, &initial, false, &mut recognize)
+            .unwrap();
+        schedule
+            .advance(10 * RATE, 10 * RATE, &renamed, true, &mut recognize)
+            .unwrap();
+        assert_eq!(reads, vec![(0, 8 * RATE), (8 * RATE - CONTEXT, 10 * RATE)]);
+    }
+
+    #[test]
+    fn metadata_cannot_guess_word_ownership_in_a_coarse_multi_voice_cue() {
+        let mut schedule = Schedule::new(SourceId::Microphone);
+        schedule
+            .advance(4 * RATE, 4 * RATE, &[], true, decoded)
+            .unwrap();
+        let before = schedule.records().next().unwrap().clone();
+        let turns = [
+            Turn {
+                start_s: 0.,
+                end_s: 2.,
+                speaker: "Speaker 1".into(),
+            },
+            Turn {
+                start_s: 2.,
+                end_s: 4.,
+                speaker: "Speaker 2".into(),
+            },
+        ];
+        assert!(!schedule.relabel(4 * RATE, &turns).unwrap());
+        let after = schedule.records().next().unwrap();
+        assert_eq!(after, &before);
+        assert_eq!(after.state, RecordState::Committed);
     }
 
     #[test]

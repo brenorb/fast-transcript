@@ -75,6 +75,28 @@ Older documents without a timeline keep their existing rendering behavior.
 Validation rejects unsupported schema/sample rates, duplicate or mismatched IDs,
 zero/invalid revisions, overlapping core ranges, ranges outside observed source
 audio, invalid identities and cues outside their actual input bounds. Runtime
-updates also reject rewriting committed recognition. Identity-only live revisions
-and the incremental change protocol are the next parts of this milestone; the
-default switch still requires their acceptance.
+updates also reject rewriting committed recognition. Incremental publication and
+the default switch remain separate acceptance steps.
+
+
+## Late speaker identities
+
+A speaker response can revise existing draft or committed identities immediately,
+without waiting for the next recognition window. Relabeling reads only timeline
+cue times and speaker turns: it has no audio reader or speech-engine dependency.
+It preserves record IDs, words, cue times, audio bounds and commitment state, and
+increments only changed record revisions and the source revision. Identical
+metadata is a no-op. The resulting reading view uses the same shared projection.
+
+Each cue must lie in one known voice region, and all cues in a record must agree.
+A coarse cue crossing people or unknown audio stays unattributed; the app does
+not guess which words belong to whom. Recognition input context depends on the
+voice-region boundaries, independently of the person's display identity. Renaming
+a voice cannot change an otherwise identical input range or bypass its cache.
+
+The process regression holds back speaker responses until both sources have
+published words, then releases identities with no further audio window available.
+It requires higher revisions and unchanged cue vectors and inference trace lines.
+Unit checks also cover idempotence, sealed words, ambiguous multi-voice cues and
+cached input reuse after an identity rename. Relabeling currently scans retained
+records; affected-region reconciliation is the next milestone.

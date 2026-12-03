@@ -217,3 +217,49 @@ def test_export_respects_raw_policy_and_rejects_invalid_canonical_records(sessio
         assert invalid.returncode != 0
         assert not invalid.stdout
     assert not notes_agent.log.exists(), 'invalid canonical input must not reach an agent'
+
+
+def test_delayed_identity_updates_existing_live_records_without_recognition(session):
+    ongoing = session.root / 'three-seconds.wav'
+    with wave.open(str(session.meeting.fixture.source), 'rb') as audio:
+        parameters, pcm = audio.getparams(), audio.readframes(3 * 16000)
+    with wave.open(str(ongoing), 'wb') as audio:
+        audio.setparams(parameters)
+        audio.writeframes(pcm)
+    session.env.update(FSCRIPT_CAPTURE_TEST_WAV=str(ongoing), FSCRIPT_SYSTEM_CAPTURE_TEST_WAV=str(ongoing))
+    release = session.root / 'release-speaker-labels'
+    session.env['SPEAKER_LABEL_RELEASE'] = str(release)
+    worker = session.root / 'speaker worker'
+    code = worker.read_text().replace('position=0', 'while not os.path.exists(os.environ["SPEAKER_LABEL_RELEASE"]): time.sleep(.01)\nposition=0')
+    code = code.replace('end_s=min(2,duration)', 'end_s=duration')
+    code = code.replace("    if duration>2: turns.append(dict(start_s=2,end_s=duration,speaker='Speaker 2'))\n", '')
+    worker.write_text(code)
+    process = session.meeting.spawn('--control')
+    prefix = [session.meeting.event(process)]
+    process.stdin.write(b'{"action":"start"}\n'); process.stdin.flush()
+    while True:
+        event = session.meeting.event(process)
+        prefix.append(event)
+        if (event['type'] == 'update' and event['data']['conversation']['text']
+                and {r['source_id'] for r in event['data']['timeline']['records']} == {'microphone', 'system'}):
+            first = event['data']['timeline']
+            break
+    assert all(r['speaker_id'] is None for r in first['records'])
+    calls = (session.root / 'trace.jsonl').read_text().splitlines()
+    # Both sources have recognized their opening. Three seconds of fixture audio
+    # cannot reach the next four-second recognition window; release metadata only.
+    release.touch()
+    deadline = time.monotonic() + 6
+    while True:
+        remaining = deadline - time.monotonic()
+        assert remaining > 0, 'identity did not update the existing live words'
+        event = session.meeting.event(process, timeout=remaining)
+        prefix.append(event)
+        if event['type'] == 'update' and any(r['speaker_id'] == 1 for r in event['data']['timeline']['records']):
+            labeled = event['data']['timeline']
+            break
+    assert labeled['revision'] > first['revision']
+    assert {r['id']: r['cues'] for r in labeled['records']} == {r['id']: r['cues'] for r in first['records']}
+    assert (session.root / 'trace.jsonl').read_text().splitlines() == calls
+    process.stdin.write(b'{"action":"cancel"}\n'); process.stdin.flush()
+    assert session.meeting.finish(process, prefix)[-1]['type'] == 'cancelled'

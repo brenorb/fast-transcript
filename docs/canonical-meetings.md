@@ -8,7 +8,7 @@ one step, with its tests and documentation, before starting the next.
 | 1a | Shared opt-in accounting of actual model calls and repeated audio input | Complete: process/differential and shared inference checks passed; [all CI gates green](https://github.com/brenorb/fast-transcript/actions/runs/47166786022). |
 | 1b | Checked public-audio baseline: quality, speaker attribution, cold startup, warm updates, inference work and finishing time | Complete: all five public cases and separate speaker work measured; see the [baseline table](benchmarks/canonical-meetings-baseline.md). |
 | 2 | Candidate single recognition schedule per source, one bounded revisable tail and explicit commit rules | Complete: all five paced comparison gates pass, plus a shared-source third-voice quality gate; [accepted measurements](benchmarks/canonical-meetings-candidate-v3.md). The default pipeline is unchanged. |
-| 3 | Authoritative timeline with separate source/speaker IDs, stable segment IDs and revisions; shared GUI/CLI/export/notes views | In progress: typed authority and shared reading projection across live events, saved GUI opens, export and notes; [schema](transcript-timeline.md). Identity-only live revisions follow. |
+| 3 | Authoritative timeline with separate source/speaker IDs, stable segment IDs and revisions; shared GUI/CLI/export/notes views | Complete locally: typed authority, shared reading projection across live events/saved GUI opens/export/notes, and metadata-only identity revisions; [schema](transcript-timeline.md). Incremental publication remains step 4. |
 | 4 | Affected-region reconciliation, incremental events and periodic checkpoints; default switch and removal of superseded paths | Planned; requires comparative acceptance and complete green CI. |
 
 The existing pipeline recognizes each source for preview, longer-context channel
@@ -284,3 +284,37 @@ uv run --no-project python scripts/benchmark_meeting_pipeline.py \
   --speaker-model-dir /path/to/cached/speaker-models \
   --output-dir target/canonical-meetings/candidate
 ```
+
+
+## Timeline acceptance
+
+The delayed-identity process check passes with unchanged words, stable IDs and
+identical inference trace lines. The shared timeline suite has 11 passing process
+checks; the Rust suite has 256 unit checks, 17 command contracts and 9 CLI I/O
+checks (one manual microphone check is ignored). Export and stubbed headless notes
+read canonical records even when cached reading fields are stale.
+
+An optimized follow-up uses the same M5 Max/MPS ASR and pinned CoreML CPU speaker
+worker as the accepted schedule comparison. The binary SHA-256 is
+`9b21f263d62ee9a0a3b8a532945752592d891f373cf72d8c468dad61c283e485`.
+Raw evidence and source patch are retained in
+`target/canonical-meetings/candidate-metadata-payload/`, `metadata-paced/`,
+`metadata-replay-quality/` and `metadata-three-voice-quality/`.
+
+| Follow-up | Observation |
+| --- | --- |
+| Same saved paused PCM, quality only | 7 word / 7 speaker-word errors; 2 voices, 100% labeled coverage, matching the control |
+| Same saved three-voice PCM, quality only | 5 word / 5 speaker-word errors of 166 reference words; 3 voices, 100% labeled coverage, matching the control |
+| Paced alternating, cold launch to first text | 5.447 s (control 5.195 s; within the existing 0.5 s gate) |
+| Paced alternating, first two identities | 21.198 s (control 19.486 s); second-voice words were absent before this update |
+| Paced alternating, final quality | 6 word / 6 speaker-word errors, 100% labeled coverage, matching the control |
+| Paced alternating, ASR work | 48 calls / 214.307 input seconds (control 96 / 517.303) |
+| Paced alternating, warm latest-cue age p95 | 1.979 s (control 3.198 s); coarse-cue proxy, not word latency |
+| Paced alternating, Stop to completion | 0.375 s (control 2.110 s) |
+
+This is one fresh-process paced observation with cached downloads and uncontrolled
+OS filesystem cache; no competing builds or model runs. Quality-only replay does
+not measure live latency. Metadata revision is demonstrated without recognition;
+this run does **not** show earlier first-two-speaker arrival. Later words remain
+subject to the single recognition schedule. The installed app and default pipeline
+remain unchanged pending step 4's incremental/checkpoint/default-switch acceptance.
