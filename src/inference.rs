@@ -7,7 +7,33 @@ use crate::transcript::{
 };
 use crate::types::{BenchmarkChunk, TranscriptSegment};
 use anyhow::{bail, Context, Result};
+use std::io::Write;
 use std::time::Instant;
+
+/// Opt-in benchmark accounting at the one shared speech-engine boundary.
+/// Record repeated/overlapping input as work; never log samples or recognized words.
+fn trace_inference(frames: usize, seconds: f64, succeeded: bool) -> Result<()> {
+    let Some(path) = std::env::var_os("FSCRIPT_INFERENCE_TRACE") else {
+        return Ok(());
+    };
+    let mut output = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .context("cannot open inference accounting trace")?;
+    let mut line = serde_json::to_vec(&serde_json::json!({
+        "version": 1,
+        "process_id": std::process::id(),
+        "input_frames": frames,
+        "sample_rate": crate::SAMPLE_RATE,
+        "elapsed_seconds": seconds,
+        "succeeded": succeeded,
+    }))?;
+    line.push(b'\n');
+    output
+        .write_all(&line)
+        .context("cannot write inference accounting trace")
+}
 
 #[derive(Default)]
 pub(crate) struct InferenceOutcome {
@@ -91,14 +117,16 @@ impl InferenceOutcome {
             .checked_add(samples.len())
             .context("audio timeline overflow")?;
         let started = Instant::now();
-        let mut transcription = engine.transcribe(samples).with_context(|| {
+        let decoded = engine.transcribe(samples);
+        let transcribe_seconds = started.elapsed().as_secs_f64();
+        trace_inference(samples.len(), transcribe_seconds, decoded.is_ok())?;
+        let mut transcription = decoded.with_context(|| {
             if merge {
                 format!("failed chunk {index} ({start}..{end})")
             } else {
                 "failed to transcribe audio".to_string()
             }
         })?;
-        let transcribe_seconds = started.elapsed().as_secs_f64();
         self.transcribe_seconds += transcribe_seconds;
         let start_s = start as f64 / crate::SAMPLE_RATE as f64;
         let end_s = end as f64 / crate::SAMPLE_RATE as f64;
