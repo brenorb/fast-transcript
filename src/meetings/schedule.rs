@@ -25,6 +25,7 @@ pub(super) struct Schedule {
     draft: Vec<Span>,
     through: u64,
     observed: u64,
+    has_text: bool,
     // Audio identity deliberately excludes speaker identity. Relabeling the
     // same samples cannot create another inference request.
     cache: HashMap<(u64, u64), Vec<TranscriptSegment>>,
@@ -47,7 +48,12 @@ impl Schedule {
         if available < self.observed || stable > available {
             bail!("recognition schedule received an invalid audio cursor");
         }
-        if !finished && available.saturating_sub(self.observed) < CADENCE {
+        let cadence = if self.observed > 0 && !self.has_text {
+            RATE
+        } else {
+            CADENCE
+        };
+        if !finished && available.saturating_sub(self.observed) < cadence {
             return Ok(false);
         }
         let previous = self.through;
@@ -128,6 +134,7 @@ impl Schedule {
         let key = (start, span.end);
         if !self.cache.contains_key(&key) {
             let mut decoded = decode(start, span.end)?;
+            self.has_text |= decoded.segments.iter().any(|s| !s.text.trim().is_empty());
             self.seconds += decoded.transcribe_seconds;
             for chunk in &mut decoded.chunks {
                 chunk.index = self.chunks.len();
@@ -279,6 +286,31 @@ mod tests {
         assert_eq!(segments.len(), 1);
         assert_eq!(segments[0].text, "we finished the proposal before Friday");
         assert_eq!((segments[0].start_s, segments[0].end_s), (0., 16.));
+    }
+
+    #[test]
+    fn empty_opening_retries_on_new_audio_before_using_steady_cadence() {
+        let mut schedule = Schedule::default();
+        let mut ends = Vec::new();
+        for second in 1..=7 {
+            schedule
+                .advance(
+                    second * RATE,
+                    (second * RATE).saturating_sub(2 * RATE),
+                    &[],
+                    false,
+                    |start, end| {
+                        ends.push(end / RATE);
+                        if end < 5 * RATE {
+                            Ok(InferenceOutcome::default())
+                        } else {
+                            decoded(start, end)
+                        }
+                    },
+                )
+                .unwrap();
+        }
+        assert_eq!(ends, vec![2, 3, 4, 5, 7]);
     }
 
     #[test]

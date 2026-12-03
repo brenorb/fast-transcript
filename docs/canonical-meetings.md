@@ -146,8 +146,9 @@ speech engine, control protocol, cancellation, publication and recovery boundary
 It schedules one source at a time through `meetings::schedule::Schedule`:
 
 - A draft covers at most eight seconds of audio, with at most half a second of
-  left context. Refreshes require two seconds of newly observed source audio;
-  polling alone cannot create recognition work.
+  left context. The first attempt uses two seconds. Empty openings retry with
+  each further second of source audio until words appear, then use two-second
+  refreshes. Polling alone cannot create recognition work.
 - A closed speaker region or full eight-second window can be committed after
   the two-second holdback. While speaker detection is active, its confirmed
   prediction cursor also gates commitment. Reading saved audio faster than its speaker
@@ -213,6 +214,13 @@ context and prevented the shared conservative overlap merger from removing
 repeated boundary words. Cues now retain their actual input-context bounds; no
 word-matching rule was relaxed. The regression and existing schedule properties
 pass. Real-model quality still requires a fresh comparison after correction.
+
+The comparison also reproduced first text arriving after six seconds when an
+empty four-second decode narrowly missed the first utterance. The same schedule
+now retries an empty opening after one further second, switching to its steady
+two-second cadence once text exists. Its regression previously observed requests
+at 2/4/6 seconds; it now requires 2/3/4/5/7 for speech beginning at five seconds.
+This adapts one schedule rather than adding an independent preview recognizer.
 
 The explicit `--case three-voices` validation adds a third public voice from two
 complete LibriSpeech validation-clean utterances (`2277-149896-0000/0001`). Both
