@@ -723,7 +723,7 @@ impl LiveTrack {
     fn new(track: Track) -> Result<Self> {
         let canonical = match std::env::var("FSCRIPT_MEETING_PIPELINE").as_deref() {
             Err(std::env::VarError::NotPresent) | Ok("legacy") => None,
-            Ok("canonical") => Some(schedule::Schedule::default()),
+            Ok("canonical") => Some(schedule::Schedule::new(track)),
             _ => bail!("FSCRIPT_MEETING_PIPELINE must be legacy or canonical"),
         };
         let mut chunker = PcmChunker::new(
@@ -934,6 +934,24 @@ fn snapshot(
     }
     crate::output::conversation::prepare(&mut result);
     if tracks[0].canonical.is_some() {
+        let schedules: Vec<_> = tracks
+            .iter()
+            .filter_map(|track| track.canonical.as_ref())
+            .collect();
+        let revision = schedules.iter().try_fold(0u64, |total, source| {
+            total
+                .checked_add(source.revision)
+                .context("transcript timeline revision overflow")
+        })?;
+        result.timeline = Some(crate::transcript::timeline::Snapshot::new(
+            revision,
+            [tracks[0].position, tracks[1].position],
+            schedules
+                .iter()
+                .flat_map(|source| source.records().cloned())
+                .collect(),
+            options.args.clean_output,
+        )?);
         result.conversation = Some(crate::output::conversation::from_identified_channels(
             &identified,
         ));
@@ -977,7 +995,7 @@ fn publish(
         identify(options, events, speakers, &mut result, directory, loaded)?;
     }
     save(directory, &result, true)?;
-    events.send("update", None, serde_json::json!({"provisional":true,"text":result.text,"segments":result.segments,"conversation":result.conversation,"addition":additions(tracks)?,"output_path":directory.join("transcript.partial.json")}))?;
+    events.send("update", None, serde_json::json!({"provisional":true,"text":result.text,"segments":result.segments,"conversation":result.conversation,"timeline":result.timeline,"addition":additions(tracks)?,"output_path":directory.join("transcript.partial.json")}))?;
     Ok(())
 }
 

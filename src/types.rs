@@ -139,6 +139,9 @@ pub(crate) struct ModelMetadata {
 
 #[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct BenchmarkResult {
+    /// Authoritative meeting recognition; reading fields are projections.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) timeline: Option<crate::transcript::timeline::Snapshot>,
     /// Human reading view; original channel segments remain available below.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) conversation: Option<Conversation>,

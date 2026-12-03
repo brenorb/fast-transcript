@@ -20,10 +20,17 @@ pub(crate) enum Track {
 impl Track {
     pub(crate) const ALL: [Self; 2] = [Self::Microphone, Self::System];
 
-    fn index(self) -> usize {
+    pub(crate) fn index(self) -> usize {
         match self {
             Self::Microphone => 0,
             Self::System => 1,
+        }
+    }
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Microphone => "microphone",
+            Self::System => "system",
         }
     }
 

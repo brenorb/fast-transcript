@@ -8,7 +8,7 @@ one step, with its tests and documentation, before starting the next.
 | 1a | Shared opt-in accounting of actual model calls and repeated audio input | Complete: process/differential and shared inference checks passed; [all CI gates green](https://github.com/brenorb/fast-transcript/actions/runs/47166786022). |
 | 1b | Checked public-audio baseline: quality, speaker attribution, cold startup, warm updates, inference work and finishing time | Complete: all five public cases and separate speaker work measured; see the [baseline table](benchmarks/canonical-meetings-baseline.md). |
 | 2 | Candidate single recognition schedule per source, one bounded revisable tail and explicit commit rules | Complete: all five paced comparison gates pass, plus a shared-source third-voice quality gate; [accepted measurements](benchmarks/canonical-meetings-candidate-v3.md). The default pipeline is unchanged. |
-| 3 | Authoritative timeline with separate source/speaker IDs, stable segment IDs and revisions; shared GUI/CLI/export/notes views | Planned. |
+| 3 | Authoritative timeline with separate source/speaker IDs, stable segment IDs and revisions; shared GUI/CLI/export/notes views | In progress: typed record authority and versioned snapshots; [schema](transcript-timeline.md). Consumer migration follows. |
 | 4 | Affected-region reconciliation, incremental events and periodic checkpoints; default switch and removal of superseded paths | Planned; requires comparative acceptance and complete green CI. |
 
 The existing pipeline recognizes each source for preview, longer-context channel

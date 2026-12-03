@@ -33,8 +33,39 @@ def test_one_schedule_produces_channel_evidence_reading_export_and_saved_replay(
     result = events[-1]['data']['result']
     assert result['chunk_seconds'] == 8
     assert result['preview_transcribe_seconds'] == 0
+    timeline = result['timeline']
+    assert timeline['version'] == 1 and timeline['sample_rate'] == 16000
+    assert timeline['source_frames'] == dict(zip(('microphone', 'system'), result['meeting']['track_frames']))
+    assert {r['source_id'] for r in timeline['records']} == {'microphone', 'system'}
+    assert {r['speaker_id'] for r in timeline['records']} == {1, 2}
+    assert all(r['state'] == 'committed' for r in timeline['records'])
+    assert len({r['id'] for r in timeline['records']}) == len(timeline['records'])
+    assert all('speaker' not in cue for r in timeline['records'] for cue in r['cues'])
+    known = {}
+    revision = 0
+    for event in events:
+        snapshot = event['data'].get('timeline') if event['type'] == 'update' else None
+        if snapshot is None:
+            continue
+        assert snapshot['revision'] >= revision
+        revision = snapshot['revision']
+        for record in snapshot['records']:
+            old = known.get(record['id'])
+            if old:
+                assert record['source_id'] == old['source_id']
+                assert record['core_start_frame'] == old['core_start_frame']
+                assert record['revision'] >= old['revision']
+                if old['state'] == 'committed':
+                    assert record['cues'] == old['cues']
+                    assert record['state'] == 'committed'
+            known[record['id']] = record
     assert {s.get('speaker') for s in result['conversation']['segments']} == {'Speaker 1', 'Speaker 2'}
     directory = Path(events[-1]['data']['directory'])
+    for record in timeline['records']:
+        audio = (directory / (record['source_id'] + '.pcm')).read_bytes()
+        first, last = record['input_start_frame'], record['core_end_frame']
+        expected = hashlib.sha256(audio[2 * first:2 * last]).hexdigest()
+        assert all(cue['text'] == expected for cue in record['cues'])
     for label, name in [('Microphone', 'microphone.pcm'), ('System', 'system.pcm')]:
         audio = (directory / name).read_bytes()
         source = [s for s in result['segments'] if s['speaker'] == label]
@@ -112,3 +143,14 @@ def test_fast_saved_audio_does_not_mistake_healthy_speaker_progress_for_a_stall(
     segments = result['conversation']['segments']
     assert {s.get('speaker') for s in segments} == {'Speaker 1', 'Speaker 2'}
     assert all(s.get('speaker') is not None for s in segments)
+
+
+def test_timeline_retains_recognition_evidence_and_the_reading_cleanup_policy(session):
+    worker = session.root / 'worker'
+    original = 'text = hashlib.sha256(audio.readframes(audio.getnframes())).hexdigest()'
+    worker.write_text(worker.read_text().replace(original, 'text = "yes " * 8 + "done."'))
+    events = session.meeting.finish(session.meeting.spawn('--duration', '3'))
+    result = events[-1]['data']['result']
+    assert result['timeline']['clean_output'] is True
+    assert any('yes ' * 8 in cue['text'] for r in result['timeline']['records'] for cue in r['cues'])
+    assert 'yes yes yes' not in result['conversation']['text']

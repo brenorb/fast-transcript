@@ -1,5 +1,7 @@
 //! Pure transcript assembly: overlap removal and conversion to timed segments.
 
+pub(crate) mod timeline;
+
 use crate::types::TranscriptSegment;
 
 fn normalized_words(text: &str) -> Vec<(String, String)> {
