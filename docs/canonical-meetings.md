@@ -335,3 +335,52 @@ comparison. The optimized binary SHA-256 is
 its source patch and raw evidence are retained under
 `target/canonical-meetings/candidate-live-cache-payload/` and
 `target/canonical-meetings/live-cache-replay-quality/`.
+
+
+## Release latency check: silent-source cursor
+
+The retained timeline exposed a concrete starvation case: system-source records
+still ended at frame-time 16 while received audio reached 20.644 seconds. Their
+words were empty, but speaker confirmation prevented committing the old silent
+prefix, so newer JFK speech lay outside the eight-second draft. A failing schedule
+regression reproduces this with an 18-second source and a 14-second confirmation
+limit. The PCM reader now explicitly marks exact digital zeros. Only this proof
+allows a closed/full empty interval to advance before confirmation; empty ASR
+output is explicitly tested to retain the gate. There is no new recognizer or
+amplitude/VAD heuristic.
+
+The optimized trial SHA-256 is
+`df66859734a79b231004016661943331ccacc04fc75993190219c797608e87b8`.
+Quality-only replay of the same retained PCM preserves all five accepted scores:
+6/6 alternating, 4/4 echo, n/a/44 overlap, 7/7 pauses and 34/34 long word/speaker-word
+errors. Label counts and coverage are identical. The held-out three-voice replay
+also retains 5/5 errors over 166 reference words, with three labels and complete
+coverage. Raw results/source provenance remain under
+`target/canonical-meetings/candidate-silence-payload/`, `silence-replay-quality/`
+and `silence-three-voice-quality/`.
+
+One paced alternating observation on the same M5 Max/MPS ASR and CoreML CPU
+speaker worker, cached downloads/uncontrolled OS filesystem cache and no competing
+build/model run, gives:
+
+| Metric | Control | Earlier metadata trial | Verified-silence trial |
+| --- | ---: | ---: | ---: |
+| Cold process to first text (s) | 5.195 | 5.447 | 5.338 |
+| First two speaker identities (s) | 19.486 | 21.198 | 18.094 |
+| Word / speaker-word errors | 6 / 6 | 6 / 6 | 6 / 6 |
+| ASR calls | 96 | 48 | 51 |
+| ASR input seconds | 517.303 | 214.307 | 218.766 |
+| Latest-cue age p95 (s; proxy) | 3.198 | 1.979 | 2.056 |
+| Visible changed-text gap p95 (s) | 2.158 | 3.962 | 3.132 |
+| Stop to completion (s) | 2.110 | 0.375 | 0.437 |
+
+This is an observed latency correction, not a statistical speedup claim. The
+visible-change gap remains in the table; it is not interchangeable with latest-cue
+age or word-emission latency. The trial passes the existing alternating gates;
+the final five-case paced comparison still precedes removing the control paths.
+
+
+The verified-silence change passes 267 Rust unit checks, 17 command contracts,
+9 CLI I/O checks and all 14 canonical process checks (one manual microphone check
+remains ignored). This completes the narrow cursor fix. Saved-meeting native
+progress and the final full paced release comparison remain outstanding.

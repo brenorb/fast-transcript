@@ -869,15 +869,16 @@ impl LiveTrack {
             if audio.len() as u64 != end - start {
                 bail!("recognition audio was truncated")
             }
-            let mut outcome = InferenceOutcome::default();
-            if audio.iter().any(|sample| *sample != 0) {
-                let samples: Vec<_> = audio
-                    .into_iter()
-                    .map(|v| v as f32 / i16::MAX as f32)
-                    .collect();
-                outcome.decode_chunk(engine.engine.as_mut(), &samples, start as usize, true)?;
+            if audio.iter().all(|sample| *sample == 0) {
+                return Ok(schedule::Recognition::Silence);
             }
-            Ok(outcome)
+            let samples: Vec<_> = audio
+                .into_iter()
+                .map(|v| v as f32 / i16::MAX as f32)
+                .collect();
+            let mut outcome = InferenceOutcome::default();
+            outcome.decode_chunk(engine.engine.as_mut(), &samples, start as usize, true)?;
+            Ok(schedule::Recognition::Decoded(outcome))
         })
     }
 }

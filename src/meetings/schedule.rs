@@ -14,6 +14,18 @@ const CADENCE: u64 = 2 * RATE;
 pub(super) const CONTEXT: u64 = RATE / 2;
 pub(super) const LABEL_CONTEXT: u64 = 2 * RATE;
 
+/// Only the PCM reader may declare exact digital silence. An empty ASR
+/// response is still Decoded and cannot bypass the confirmation gate.
+pub(super) enum Recognition {
+    Silence,
+    Decoded(InferenceOutcome),
+}
+
+struct Cached {
+    cues: Vec<Cue>,
+    silence: bool,
+}
+
 pub(super) struct Schedule {
     source: SourceId,
     committed: Vec<Record>,
@@ -23,7 +35,7 @@ pub(super) struct Schedule {
     has_text: bool,
     // Audio identity deliberately excludes speaker identity. Relabeling the
     // same samples cannot create another inference request.
-    cache: HashMap<(u64, u64), Vec<Cue>>,
+    cache: HashMap<(u64, u64), Cached>,
     pub chunks: Vec<BenchmarkChunk>,
     pub seconds: f64,
     pub revision: u64,
@@ -58,7 +70,7 @@ impl Schedule {
         stable: u64,
         turns: &[Turn],
         finished: bool,
-        mut decode: impl FnMut(u64, u64) -> Result<InferenceOutcome>,
+        mut decode: impl FnMut(u64, u64) -> Result<Recognition>,
     ) -> Result<bool> {
         if available < self.observed || stable > available {
             bail!("recognition schedule received an invalid audio cursor");
@@ -79,11 +91,14 @@ impl Schedule {
             let parts = self.partition(self.through, end, available, turns)?;
             let first = &parts[0];
             let closes = first.core_end_frame < end || end - self.through == WINDOW || finished;
-            if !closes || first.core_end_frame > stable {
+            if !closes {
                 break;
             }
             let mut span = first.clone();
-            self.recognize(&mut span, &mut decode)?;
+            let silence = self.recognize(&mut span, &mut decode)?;
+            if span.core_end_frame > stable && !silence {
+                break;
+            }
             span.state = RecordState::Committed;
             if let Some(old) = previous_draft.iter().find(|old| old.id == span.id) {
                 span.revise_after(old)?;
@@ -177,22 +192,32 @@ impl Schedule {
     fn recognize(
         &mut self,
         span: &mut Record,
-        decode: &mut impl FnMut(u64, u64) -> Result<InferenceOutcome>,
-    ) -> Result<()> {
+        decode: &mut impl FnMut(u64, u64) -> Result<Recognition>,
+    ) -> Result<bool> {
         let start = span.input_start_frame;
         let key = (start, span.core_end_frame);
         if !self.cache.contains_key(&key) {
-            let mut decoded = decode(start, span.core_end_frame)?;
-            self.has_text |= decoded.segments.iter().any(|s| !s.text.trim().is_empty());
-            self.seconds += decoded.transcribe_seconds;
-            for chunk in &mut decoded.chunks {
-                chunk.index = self.chunks.len();
-                self.chunks.push(chunk.clone());
-            }
-            self.cache
-                .insert(key, decoded.segments.into_iter().map(Cue::from).collect());
+            let cached = match decode(start, span.core_end_frame)? {
+                Recognition::Silence => Cached {
+                    cues: Vec::new(),
+                    silence: true,
+                },
+                Recognition::Decoded(mut decoded) => {
+                    self.has_text |= decoded.segments.iter().any(|s| !s.text.trim().is_empty());
+                    self.seconds += decoded.transcribe_seconds;
+                    for chunk in &mut decoded.chunks {
+                        chunk.index = self.chunks.len();
+                        self.chunks.push(chunk.clone());
+                    }
+                    Cached {
+                        cues: decoded.segments.into_iter().map(Cue::from).collect(),
+                        silence: false,
+                    }
+                }
+            };
+            self.cache.insert(key, cached);
         }
-        span.cues = self.cache[&key].clone();
+        span.cues = self.cache[&key].cues.clone();
         for segment in &mut span.cues {
             // The model heard left context. Preserve those timed overlaps so
             // the shared merger can remove repeated boundary words. Clipping
@@ -202,7 +227,7 @@ impl Schedule {
         }
         span.cues
             .retain(|s| s.end_s > s.start_s && !s.text.trim().is_empty());
-        Ok(())
+        Ok(self.cache[&key].silence)
     }
 
     #[cfg(test)]
@@ -319,8 +344,8 @@ impl Schedule {
 mod tests {
     use super::*;
 
-    fn decoded(start: u64, end: u64) -> Result<InferenceOutcome> {
-        Ok(InferenceOutcome {
+    fn decoded(start: u64, end: u64) -> Result<Recognition> {
+        Ok(Recognition::Decoded(InferenceOutcome {
             segments: vec![TranscriptSegment {
                 start_s: start as f64 / RATE as f64,
                 end_s: end as f64 / RATE as f64,
@@ -328,7 +353,7 @@ mod tests {
                 speaker: None,
             }],
             ..Default::default()
-        })
+        }))
     }
 
     #[test]
@@ -369,6 +394,63 @@ mod tests {
         }
         assert_eq!(calls, 1);
         assert_eq!(schedule.through, 0);
+    }
+
+    #[test]
+    fn empty_asr_output_is_not_proof_of_silent_pcm() {
+        let mut schedule = Schedule::new(SourceId::System);
+        let turns = [Turn {
+            start_s: 0.,
+            end_s: 14.6,
+            speaker: "Speaker 1".into(),
+        }];
+        schedule
+            .advance(16 * RATE, 12 * RATE, &turns, false, |_, _| {
+                Ok(Recognition::Decoded(InferenceOutcome::default()))
+            })
+            .unwrap();
+        assert!(schedule.through <= 12 * RATE);
+    }
+
+    #[test]
+    fn verified_silent_prefix_cannot_hide_new_speech_behind_speaker_confirmation() {
+        let mut schedule = Schedule::new(SourceId::System);
+        let first = [Turn {
+            start_s: 0.,
+            end_s: 14.6,
+            speaker: "Speaker 1".into(),
+        }];
+        let later = [
+            Turn {
+                start_s: 0.,
+                end_s: 15.7,
+                speaker: "Speaker 1".into(),
+            },
+            Turn {
+                start_s: 15.7,
+                end_s: 18.,
+                speaker: "Speaker 2".into(),
+            },
+        ];
+        let mut audio = |start, end| {
+            if end <= 16 * RATE {
+                Ok(Recognition::Silence)
+            } else {
+                decoded(start, end)
+            }
+        };
+        schedule
+            .advance(16 * RATE, 12 * RATE, &first, false, &mut audio)
+            .unwrap();
+        schedule
+            .advance(18 * RATE, 14 * RATE, &later, false, &mut audio)
+            .unwrap();
+        assert!(
+            schedule
+                .records()
+                .any(|r| r.cues.iter().any(|c| c.end_s >= 18.)),
+            "verified silent audio held the current speech outside the draft"
+        );
     }
 
     #[test]
@@ -662,14 +744,16 @@ mod tests {
         let mut schedule = Schedule::new(SourceId::Microphone);
         schedule
             .advance(16 * RATE, 16 * RATE, &[], true, |start, end| {
-                let mut result = decoded(start, end)?;
+                let Recognition::Decoded(mut result) = decoded(start, end)? else {
+                    unreachable!()
+                };
                 result.segments[0].text = if start == 0 {
                     "we finished the proposal"
                 } else {
                     "the proposal before Friday"
                 }
                 .into();
-                Ok(result)
+                Ok(Recognition::Decoded(result))
             })
             .unwrap();
         let segments = schedule.segments();
@@ -692,7 +776,7 @@ mod tests {
                     |start, end| {
                         ends.push(end / RATE);
                         if end < 5 * RATE {
-                            Ok(InferenceOutcome::default())
+                            Ok(Recognition::Decoded(InferenceOutcome::default()))
                         } else {
                             decoded(start, end)
                         }

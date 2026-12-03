@@ -246,3 +246,20 @@ revision; `completed.result` remains the complete authoritative result. The same
 helper formats manual recording and `meeting watch`; it performs no merging or
 recognition. Process tests require text before capture ends, final-tail delivery,
 quiet behavior, a clean stdout path and edit reconstruction matching final JSON.
+
+
+## Verified digital silence
+
+The PCM reader distinguishes exact all-zero input from a decoded model result.
+A closed region or full recognition window containing only digital zeros can
+advance the committed cursor before speaker confirmation: it contains no words
+that later voice boundaries could invalidate. Every nonzero input keeps the
+existing confirmation/holdback rule, including model results with no text.
+There is no amplitude threshold, VAD guess or additional recognition pass.
+
+This prevents an empty source prefix from occupying the entire eight-second
+draft while newer speech waits outside it. The regression reproduces a silent
+prefix capped at 16 seconds while source audio has reached 18 seconds; the new
+speech must become visible despite a 14-second confirmation limit. A separate
+check requires empty ASR output to retain the gate. Raw PCM remains available,
+and later identity revisions preserve all committed words and bounds.
