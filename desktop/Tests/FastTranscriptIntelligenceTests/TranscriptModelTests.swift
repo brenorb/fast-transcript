@@ -11,7 +11,22 @@ private final class ModelProtocol: URLProtocol {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         do {
-            let (code, data) = try Self.handler!(request)
+            // Darwin URLSession can present encoded request bodies as a stream.
+            var captured = request
+            if captured.httpBody == nil, let stream = captured.httpBodyStream {
+                stream.open()
+                defer { stream.close() }
+                var body = Data()
+                var buffer = [UInt8](repeating: 0, count: 4096)
+                while stream.hasBytesAvailable {
+                    let count = stream.read(&buffer, maxLength: buffer.count)
+                    guard count >= 0 else { throw stream.streamError ?? URLError(.cannotDecodeRawData) }
+                    if count == 0 { break }
+                    body.append(contentsOf: buffer.prefix(count))
+                }
+                captured.httpBody = body
+            }
+            let (code, data) = try Self.handler!(captured)
             let response = HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: nil, headerFields: nil)!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: data)

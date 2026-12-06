@@ -59,7 +59,7 @@ struct AppSettingsView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Label("Speech model", systemImage: "cpu").font(.headline)
                     if let models = workspace.models {
-                        Picker("Model", selection: Binding(get: { models.saved_default ?? models.effective_model }, set: workspace.chooseModel)) {
+                        Picker("Model", selection: Binding(get: { models.saved_default ?? models.effective_model }, set: { workspace.chooseModel($0) })) {
                             ForEach(models.models) { Text($0.name).tag($0.name) }
                         }
                         if let model = models.models.first(where: { $0.name == models.effective_model }) {
@@ -80,7 +80,7 @@ struct AppSettingsView: View {
                     LabeledContent("Global shortcut", value: workspace.dictation.shortcutLabel)
                     Text("Hold the shortcut once dictation is prepared, or use the hold button in the main window.")
                         .font(.callout).foregroundStyle(.secondary)
-                    Toggle("Paste automatically", isOn: Binding(get: { workspace.pasteAfterDictation }, set: workspace.setAutomaticPaste))
+                    Toggle("Paste automatically", isOn: Binding(get: { workspace.pasteAfterDictation }, set: { workspace.setAutomaticPaste($0) }))
                     Text("Uses Accessibility permission to paste into the original app. Otherwise your words are copied.")
                         .font(.caption).foregroundStyle(.secondary)
                     if let warning = workspace.dictation.shortcutWarning { Text(warning).font(.caption).foregroundStyle(.orange) }
@@ -89,7 +89,7 @@ struct AppSettingsView: View {
             GroupBox {
                 VStack(alignment: .leading, spacing: 12) {
                     Label("Notes agent", systemImage: "doc.text").font(.headline)
-                    Picker("External agent", selection: Binding(get: { workspace.agents?.default_agent ?? "auto" }, set: workspace.chooseAgent)) {
+                    Picker("External agent", selection: Binding(get: { workspace.agents?.default_agent ?? "auto" }, set: { workspace.chooseAgent($0) })) {
                         Text("Choose automatically").tag("auto")
                         if let agents = workspace.agents {
                             ForEach(agents.agents) { agent in
@@ -110,11 +110,11 @@ struct AppSettingsView: View {
             Text("Manage recording and meeting names in one place.").foregroundStyle(.secondary)
             GroupBox {
                 VStack(alignment: .leading, spacing: 12) {
-                    Toggle("Record calls automatically", isOn: Binding(get: { workspace.automaticMeetingsEnabled }, set: workspace.setAutomaticMeetings))
+                    Toggle("Record calls automatically", isOn: Binding(get: { workspace.automaticMeetingsEnabled }, set: { workspace.setAutomaticMeetings($0) }))
                         .disabled(workspace.savingPreference || workspace.loading)
                     Text(workspace.automatic.status).font(.callout).foregroundStyle(.secondary)
                     Divider()
-                    Toggle("Use calendar meeting names", isOn: Binding(get: { workspace.calendar?.name_meetings ?? false }, set: workspace.setCalendarNames))
+                    Toggle("Use calendar meeting names", isOn: Binding(get: { workspace.calendar?.name_meetings ?? false }, set: { workspace.setCalendarNames($0) }))
                         .disabled(workspace.busy || workspace.calendar?.supported == false)
                     LabeledContent("Calendar access", value: workspace.calendar?.authorization.replacingOccurrences(of: "_", with: " ") ?? "Unavailable")
                         .font(.callout)

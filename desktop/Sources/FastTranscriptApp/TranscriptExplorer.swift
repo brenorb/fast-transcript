@@ -9,6 +9,7 @@ struct TranscriptExplorer<Reader: View>: View {
     @State private var selected = 0
     @State private var focusedPassage: Int?
     @State private var showAssistant = true
+    @State private var navigation = UUID()
     @FocusState private var searching: Bool
 
     init(workspace: Workspace, @ViewBuilder reader: () -> Reader) {
@@ -54,7 +55,7 @@ struct TranscriptExplorer<Reader: View>: View {
                 }.frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
                 if showAssistant {
                     TranscriptQuestionsView(workspace: workspace, document: document) { passage in
-                        query = ""; focusedPassage = passage.id
+                        query = ""; focusedPassage = passage.id; navigation = UUID()
                     }
                     .frame(minWidth: 290, idealWidth: 340, maxWidth: 440, maxHeight: .infinity)
                 }
@@ -64,8 +65,7 @@ struct TranscriptExplorer<Reader: View>: View {
             Button("Find in transcript") { searching = true }
                 .keyboardShortcut("f", modifiers: .command).hidden()
         }
-        .onChange(of: query) { _, _ in selected = 0; focusedPassage = nil }
-        .onChange(of: workspace.sourceTitle) { _, _ in query = ""; focusedPassage = nil; selected = 0 }
+        .onChange(of: query) { _, _ in selected = 0; navigation = UUID() }
     }
 
     private var passageReader: some View {
@@ -90,6 +90,7 @@ struct TranscriptExplorer<Reader: View>: View {
                 }
             }
             .onChange(of: activeID) { _, id in if let id { proxy.scrollTo(id, anchor: .top) } }
+            .onChange(of: navigation) { _, _ in if let activeID { proxy.scrollTo(activeID, anchor: .top) } }
             .onAppear { if let activeID { proxy.scrollTo(activeID, anchor: .top) } }
         }
     }
@@ -101,6 +102,7 @@ struct TranscriptExplorer<Reader: View>: View {
     private func move(_ direction: Int) {
         guard !matches.isEmpty else { return }
         selected = (selected + direction + matches.count) % matches.count
+        navigation = UUID()
     }
     private func highlight(_ passage: TranscriptPassage) -> AttributedString {
         var result = AttributedString(passage.text)

@@ -177,6 +177,7 @@ struct ContentView: View {
             } else {
                 if workspace.pane == .transcript {
                     TranscriptExplorer(workspace: workspace) { transcriptReader }
+                        .id(workspace.documentID)
                 } else { transcriptReader }
             }
         }

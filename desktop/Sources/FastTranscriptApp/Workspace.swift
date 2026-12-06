@@ -97,6 +97,9 @@ enum ExportFormat: String, CaseIterable, Identifiable {
 final class Workspace {
     var settingsSection = SettingsSection.transcription
     let assistant: TranscriptAssistant
+    private(set) var documentID = UUID()
+
+    private func resetDocumentTools() { documentID = UUID(); assistant.reset() }
     var transcriptDocument: TranscriptDocument {
         guard !meetingParagraphs.isEmpty else { return TranscriptDocument(text: transcript) }
         var passages: [TranscriptPassage] = []
@@ -299,7 +302,7 @@ final class Workspace {
         guard automaticMeetingsEnabled, !shuttingDown, !busy else { return false }
         guard meeting.beginAutomatic(stop: { [weak self] in self?.automatic.stopCurrent() },
             cancel: { [weak self] in self?.cancelAutomaticMeeting() }) else { return false }
-        assistant.reset()
+        resetDocumentTools()
         restoreDictation = dictation.isRunning
         dictation.cancel(); dictation.error = nil
         meetingIndicatorVisible = true
@@ -416,7 +419,7 @@ final class Workspace {
         if let source { input = source.trimmingCharacters(in: .whitespacesAndNewlines) }
         guard let installation else { pendingInput = input; return }
         guard canTranscribe else { return }
-        assistant.reset()
+        resetDocumentTools()
         let source = input.trimmingCharacters(in: .whitespacesAndNewlines)
         meeting.clearPresentation()
         meetingParagraphs = []
@@ -492,7 +495,7 @@ final class Workspace {
 
     func startMeeting(savedDirectory: URL? = nil) {
         guard !busy, let installation else { return }
-        assistant.reset()
+        resetDocumentTools()
         automatic.suppress()
         restoreDictation = dictation.isRunning
         dictation.cancel()
@@ -507,7 +510,7 @@ final class Workspace {
 
     func openLastMeeting() {
         guard canStartMeeting, let directory = lastMeetingDirectory, let installation else { return }
-        assistant.reset()
+        resetDocumentTools()
         meeting.clearPresentation()
         meeting.directory = directory
         let process = CLIProcess()
@@ -652,7 +655,7 @@ final class Workspace {
 
     private func recordingBegan(shortcut: Bool) {
         guard operation == nil, !meeting.isActive, !shuttingDown else { return }
-        assistant.reset()
+        resetDocumentTools()
         meeting.clearPresentation()
         meetingParagraphs = []
         deliveryID = UUID()

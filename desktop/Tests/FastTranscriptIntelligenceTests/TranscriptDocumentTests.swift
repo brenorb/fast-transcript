@@ -24,6 +24,17 @@ final class TranscriptDocumentTests: XCTestCase {
         XCTAssertTrue(TranscriptDocument(text: " \n\n ").passages.isEmpty)
     }
 
+    func testSearchFindsPhrasesAcrossDisplayChunkBoundaries() {
+        let document = TranscriptDocument(passages: [
+            TranscriptPassage(id: 0, text: "We agreed on", label: "00:00"),
+            TranscriptPassage(id: 1, text: "Friday delivery.", label: "00:10"),
+        ])
+        let matches = document.search("on Friday")
+        XCTAssertEqual(matches.count, 1)
+        XCTAssertEqual(matches.first?.text, "We agreed on Friday delivery.")
+        XCTAssertEqual(document.search("Friday").map(\.id), [1])
+    }
+
     func testShortContextUsesEveryPassageAndCitationsAreRestrictedToSentSources() {
         let document = TranscriptDocument(text: "First decision.\nSecond decision.")
         let context = document.context(for: "decisions")

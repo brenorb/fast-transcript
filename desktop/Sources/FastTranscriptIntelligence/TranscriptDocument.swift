@@ -68,7 +68,18 @@ public struct TranscriptDocument: Equatable, Sendable {
     }
 
     public func search(_ query: String) -> [TranscriptPassage] {
-        passages.filter { !$0.ranges(of: query).isEmpty }
+        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
+        return passages.indices.compactMap { index in
+            let passage = passages[index]
+            if !passage.ranges(of: query).isEmpty { return passage }
+            // Display chunk boundaries must not hide a phrase in the transcript.
+            guard index + 1 < passages.count else { return nil }
+            let next = passages[index + 1]
+            let joined = TranscriptPassage(id: passage.id, text: passage.text + " " + next.text,
+                label: passage.label + " → " + next.label)
+            let boundary = joined.text.index(joined.text.startIndex, offsetBy: passage.text.count)
+            return joined.ranges(of: query).contains { $0.lowerBound < boundary && $0.upperBound > boundary } ? joined : nil
+        }
     }
 
     /// Use the whole document when it fits. Otherwise rank excerpts locally and
