@@ -123,9 +123,14 @@ final class TranscriptModelTests: XCTestCase {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         process.arguments = ["python3", "-u", "-c", #"""
-import http.server, json, time, signal
+import http.server, json, time, signal, threading, os
+signal.signal(signal.SIGTERM, signal.SIG_DFL)
 if hasattr(signal, 'pthread_sigmask'):
     signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})
+# A failed assertion/runner signal must not leave a fixture server behind.
+watchdog = threading.Timer(15, lambda: os._exit(0))
+watchdog.daemon = True
+watchdog.start()
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args): pass
     def do_POST(self):

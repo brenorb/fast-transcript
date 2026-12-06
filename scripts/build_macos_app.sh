@@ -88,6 +88,11 @@ with tempfile.TemporaryDirectory(prefix='.fast-transcript-app-', dir=output.pare
                 CFBundlePackageType='APPL', CFBundleShortVersionString=version, CFBundleVersion=version,
                 LSMinimumSystemVersion=minimum, NSHighResolutionCapable=True,
                 CFBundleIconFile='FastTranscript.icns',
+                # URLSession needs local transport exceptions in the app bundle
+                # as well as endpoint validation in the model client.
+                NSAppTransportSecurity=dict(NSAllowsLocalNetworking=True,
+                    NSExceptionDomains={address: dict(NSExceptionAllowsInsecureHTTPLoads=True)
+                                        for address in ('localhost', '127.0.0.1', '::1')}),
                 CFBundleDocumentTypes=[dict(CFBundleTypeName='Audio and video', CFBundleTypeRole='Viewer',
                                            LSHandlerRank='Alternate', LSItemContentTypes=['public.audio', 'public.movie'])])
     permissions = plistlib.loads((root / 'resources/fscript-Info.plist').read_bytes())

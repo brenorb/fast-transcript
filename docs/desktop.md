@@ -25,8 +25,8 @@ It also works on partial/live text without an AI provider.
 **Settings → AI model**: choose OpenAI, Ollama, or an OpenAI-compatible provider,
 enter its API base URL and exact chat model ID, then **Test connection** and
 **Save settings**. The test makes a small completion with that model and sends no
-transcript. It can consume a small amount of provider quota. Unsaved edits are
-discarded when the settings view closes. For example, a local Ollama server uses
+transcript. It can consume a small amount of provider quota. Questions use only
+saved settings. For example, a local Ollama server uses
 `http://localhost:11434/v1`; pull the chosen model in Ollama before testing.
 Remote addresses require HTTPS. Localhost servers may use HTTP without a key.
 The client uses `/chat/completions`, non-streaming text responses, and

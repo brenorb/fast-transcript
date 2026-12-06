@@ -102,6 +102,12 @@ class MacOSPackage(unittest.TestCase):
             self.assertEqual(self.manifest['source'], dict(revision=expected_revision, dirty=False),
                              'CI artifacts must identify the exact clean checkout, without masking source changes')
         info = plistlib.loads((self.app / 'Contents/Info.plist').read_bytes())
+        transport = info['NSAppTransportSecurity']
+        self.assertTrue(transport['NSAllowsLocalNetworking'])
+        self.assertFalse(transport.get('NSAllowsArbitraryLoads', False))
+        self.assertEqual(transport['NSExceptionDomains'], {
+            address: {'NSExceptionAllowsInsecureHTTPLoads': True}
+            for address in ('localhost', '127.0.0.1', '::1')})
         result = subprocess.run([str(self.binary), '--version'], capture_output=True, text=True, check=True)
         self.assertEqual(result.stdout.strip(), 'fscript ' + info['CFBundleShortVersionString'])
         self.assertEqual(info['CFBundleIdentifier'], self.manifest['app']['bundle_id'])
