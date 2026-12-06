@@ -120,15 +120,19 @@ final class TranscriptModelTests: XCTestCase {
     }
 
     func testRealHTTPTransportRejectsRedirectsAndSupportsCancellation() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let portFile = directory.appendingPathComponent("port")
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         process.arguments = ["python3", "-u", "-c", #"""
-import http.server, json, time, signal, threading, os
+import http.server, json, time, signal, threading, os, sys
 signal.signal(signal.SIGTERM, signal.SIG_DFL)
 if hasattr(signal, 'pthread_sigmask'):
     signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})
 # A failed assertion/runner signal must not leave a fixture server behind.
-watchdog = threading.Timer(15, lambda: os._exit(0))
+watchdog = threading.Timer(30, lambda: os._exit(0))
 watchdog.daemon = True
 watchdog.start()
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -149,15 +153,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try: self.wfile.write(data)
         except BrokenPipeError: pass
 server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
-print(server.server_port, flush=True)
+with open(sys.argv[1] + '.tmp', 'w') as port_file:
+    port_file.write(str(server.server_port))
+os.replace(sys.argv[1] + '.tmp', sys.argv[1])
 server.serve_forever()
-"""#]
-        let output = Pipe(); process.standardOutput = output
+"""#, portFile.path]
         try process.run()
-        defer { process.terminate(); process.waitUntilExit() }
-        var line = Data()
-        while let byte = try output.fileHandleForReading.read(upToCount: 1), !byte.isEmpty, byte != Data([10]) { line.append(byte) }
-        let port = try XCTUnwrap(Int(String(decoding: line, as: UTF8.self)))
+        defer { if process.isRunning { process.terminate() }; process.waitUntilExit() }
+        let deadline = Date().addingTimeInterval(10)
+        while !FileManager.default.fileExists(atPath: portFile.path) {
+            guard process.isRunning, Date() < deadline else { throw TranscriptModelError("HTTP fixture did not publish its port within 10 seconds.") }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let port = try XCTUnwrap(Int(String(contentsOf: portFile, encoding: .utf8)))
         func configuration(_ route: String) -> ModelConfiguration {
             ModelConfiguration(provider: .compatible, baseURL: "http://127.0.0.1:\(port)/\(route)/v1", model: "fixture-model")
         }
