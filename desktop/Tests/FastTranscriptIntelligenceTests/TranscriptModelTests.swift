@@ -127,7 +127,9 @@ final class TranscriptModelTests: XCTestCase {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         process.arguments = ["python3", "-u", "-c", #"""
-import http.server, json, time, signal, threading, os, sys
+import faulthandler, sys
+faulthandler.dump_traceback_later(8, file=sys.stderr)
+import http.server, socketserver, json, time, signal, threading, os
 signal.signal(signal.SIGTERM, signal.SIG_DFL)
 if hasattr(signal, 'pthread_sigmask'):
     signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})
@@ -152,10 +154,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         try: self.wfile.write(data)
         except BrokenPipeError: pass
-server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+# TCPServer avoids HTTPServer's reverse-DNS lookup during server_bind.
+server = socketserver.ThreadingTCPServer(('127.0.0.1', 0), Handler)
+server.daemon_threads = True
 with open(sys.argv[1] + '.tmp', 'w') as port_file:
-    port_file.write(str(server.server_port))
+    port_file.write(str(server.server_address[1]))
 os.replace(sys.argv[1] + '.tmp', sys.argv[1])
+faulthandler.cancel_dump_traceback_later()
 server.serve_forever()
 """#, portFile.path]
         try process.run()

@@ -126,7 +126,6 @@ final class TranscriptAssistantTests: XCTestCase {
                               styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
-        window.makeKeyAndOrderFront(nil)
         defer { window.close() }
         try await Task.sleep(for: .milliseconds(150))
         host.layoutSubtreeIfNeeded()
