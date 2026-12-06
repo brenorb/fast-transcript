@@ -68,7 +68,11 @@ For agent instructions, run `fscript skill`. Like Say It's skill interface,
 For the native macOS app, run `scripts/build_macos_app.sh` from a checkout and
 open `target/desktop/Fast Transcript.app`. Open/drop a file or paste a link to see
 text arrive; copy, export, select a partial interval, choose a model, and create
-notes with an installed external agent. The app uses the same CLI operations.
+notes with an installed external agent. Search transcript text locally (⌘F), or
+ask questions with cited passages using your own OpenAI-compatible model or local
+Ollama server. Settings (⌘,) separates speech, meetings, and AI configuration,
+with a connection test and API keys stored in macOS Keychain. Transcription and
+notes use the same CLI operations; transcript questions use the configured API.
 See [desktop setup and controls](docs/desktop.md) and the
 [sequential app roadmap](docs/app-roadmap.md) for delivered and upcoming features.
 This build is ad-hoc signed for local development; release distribution follows
