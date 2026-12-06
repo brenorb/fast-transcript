@@ -211,7 +211,7 @@ private struct ModelSettingsView: View {
         .onAppear { loadKey() }
         .onChange(of: draft.model) { _, _ in message = nil }
         .onChange(of: key) { _, _ in message = nil }
-        .onDisappear { testTask?.cancel() }
+        .onDisappear { testTask?.cancel(); testing = false }
     }
 
     private func loadKey() {
