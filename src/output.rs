@@ -306,18 +306,157 @@ fn render_timestamped_text_lines(segments: &[TranscriptSegment]) -> Vec<String> 
         .collect()
 }
 
-fn render_srt(segments: &[TranscriptSegment]) -> String {
-    segments
+/// Longest subtitle line, in characters, before the cue text wraps.
+const SUBTITLE_LINE_CHARS: usize = 42;
+/// Longest cue, in characters: two full lines.
+const SUBTITLE_CUE_CHARS: usize = 2 * SUBTITLE_LINE_CHARS;
+/// Longest time one cue stays on screen before it is split.
+const SUBTITLE_CUE_SECONDS: f64 = 7.0;
+
+struct SubtitleCue {
+    start_s: f64,
+    end_s: f64,
+    text: String,
+}
+
+/// Turns transcript segments into readable subtitle cues.
+///
+/// Recognition segments can be whole sentences lasting tens of seconds. A segment
+/// longer than two lines or `SUBTITLE_CUE_SECONDS` is split at word boundaries,
+/// preferring punctuation, and its time span is shared out in proportion to the
+/// characters of each piece. Every cue is then wrapped into at most two balanced
+/// lines when its words allow it.
+fn subtitle_cues(segments: &[TranscriptSegment]) -> Vec<SubtitleCue> {
+    let mut cues = Vec::new();
+    for segment in segments
         .iter()
         .filter(|segment| segment.end_s > segment.start_s && !segment.text.trim().is_empty())
+    {
+        let body = segment.text.trim();
+        let display = segment_display_text(segment, true);
+        let label = display.strip_suffix(body).unwrap_or_default();
+        let max_chars = SUBTITLE_CUE_CHARS
+            .saturating_sub(label.chars().count())
+            .max(SUBTITLE_LINE_CHARS);
+        let duration = segment.end_s - segment.start_s;
+        let word_count = body.split_whitespace().count();
+        let mut pieces = body
+            .chars()
+            .count()
+            .div_ceil(max_chars)
+            .max((duration / SUBTITLE_CUE_SECONDS).ceil() as usize)
+            .clamp(1, word_count.max(1));
+        let timed = loop {
+            let timed = time_subtitle_chunks(
+                split_subtitle_words(body, pieces, max_chars),
+                segment.start_s,
+                segment.end_s,
+            );
+            let fits = timed
+                .iter()
+                .all(|(start_s, end_s, _)| end_s - start_s <= SUBTITLE_CUE_SECONDS + 1e-9);
+            if fits || pieces >= word_count {
+                break timed;
+            }
+            pieces += 1;
+        };
+        cues.extend(timed.into_iter().map(|(start_s, end_s, chunk)| SubtitleCue {
+            start_s,
+            end_s,
+            text: wrap_subtitle_lines(&format!("{label}{chunk}")),
+        }));
+    }
+    cues
+}
+
+/// Shares a segment's time span among its chunks in proportion to their characters.
+fn time_subtitle_chunks(chunks: Vec<String>, start_s: f64, end_s: f64) -> Vec<(f64, f64, String)> {
+    let weights: Vec<usize> = chunks.iter().map(|chunk| chunk.chars().count() + 1).collect();
+    let total_weight: usize = weights.iter().sum();
+    let last = chunks.len().saturating_sub(1);
+    let mut cue_start = start_s;
+    let mut elapsed_weight = 0;
+    chunks
+        .into_iter()
         .enumerate()
-        .map(|(index, segment)| {
+        .map(|(index, chunk)| {
+            elapsed_weight += weights[index];
+            let cue_end = if index == last {
+                end_s
+            } else {
+                start_s + (end_s - start_s) * elapsed_weight as f64 / total_weight as f64
+            };
+            let timed = (cue_start, cue_end, chunk);
+            cue_start = cue_end;
+            timed
+        })
+        .collect()
+}
+
+/// Splits text into roughly `pieces` runs of whole words, never exceeding
+/// `max_chars` unless a single word is longer, and closing a run early after
+/// punctuation once it is reasonably full.
+fn split_subtitle_words(text: &str, pieces: usize, max_chars: usize) -> Vec<String> {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    if pieces <= 1 && text.chars().count() <= max_chars {
+        return vec![words.join(" ")];
+    }
+    let target = text.chars().count().div_ceil(pieces.max(1));
+    let mut chunks = Vec::new();
+    let mut current = String::new();
+    for word in words {
+        let current_len = current.chars().count();
+        let next_len = current_len + usize::from(!current.is_empty()) + word.chars().count();
+        if !current.is_empty() && (next_len > max_chars || current_len >= target) {
+            chunks.push(std::mem::take(&mut current));
+        }
+        if !current.is_empty() {
+            current.push(' ');
+        }
+        current.push_str(word);
+        let ends_clause = word.ends_with([',', '.', ';', ':', '?', '!']);
+        if ends_clause && current.chars().count() * 5 >= target * 3 {
+            chunks.push(std::mem::take(&mut current));
+        }
+    }
+    if !current.is_empty() {
+        chunks.push(current);
+    }
+    chunks
+}
+
+/// Wraps one cue into two balanced lines when it is longer than one line.
+fn wrap_subtitle_lines(text: &str) -> String {
+    if text.chars().count() <= SUBTITLE_LINE_CHARS {
+        return text.to_string();
+    }
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let mut best: Option<(usize, usize)> = None;
+    for split in 1..words.len() {
+        let first = words[..split].join(" ").chars().count();
+        let second = words[split..].join(" ").chars().count();
+        let longest = first.max(second);
+        if best.map_or(true, |(_, best_longest)| longest < best_longest) {
+            best = Some((split, longest));
+        }
+    }
+    match best {
+        Some((split, _)) => format!("{}\n{}", words[..split].join(" "), words[split..].join(" ")),
+        None => text.to_string(),
+    }
+}
+
+fn render_srt(segments: &[TranscriptSegment]) -> String {
+    subtitle_cues(segments)
+        .iter()
+        .enumerate()
+        .map(|(index, cue)| {
             format!(
                 "{}\n{} --> {}\n{}",
                 index + 1,
-                format_subtitle_timestamp(segment.start_s, ','),
-                format_subtitle_timestamp(segment.end_s, ','),
-                segment_display_text(segment, true),
+                format_subtitle_timestamp(cue.start_s, ','),
+                format_subtitle_timestamp(cue.end_s, ','),
+                cue.text,
             )
         })
         .collect::<Vec<_>>()
@@ -325,15 +464,14 @@ fn render_srt(segments: &[TranscriptSegment]) -> String {
 }
 
 fn render_vtt(segments: &[TranscriptSegment]) -> String {
-    let body = segments
+    let body = subtitle_cues(segments)
         .iter()
-        .filter(|segment| segment.end_s > segment.start_s && !segment.text.trim().is_empty())
-        .map(|segment| {
+        .map(|cue| {
             format!(
                 "{} --> {}\n{}",
-                format_subtitle_timestamp(segment.start_s, '.'),
-                format_subtitle_timestamp(segment.end_s, '.'),
-                segment_display_text(segment, true),
+                format_subtitle_timestamp(cue.start_s, '.'),
+                format_subtitle_timestamp(cue.end_s, '.'),
+                cue.text,
             )
         })
         .collect::<Vec<_>>()
@@ -785,6 +923,74 @@ mod tests {
             render_output(&result, OutputFormat::Subtitle(SubtitleFormat::Srt), false).unwrap(),
             "1\n00:00:01,250 --> 00:00:03,000\nSPEAKER_01: Hello world\n\n2\n00:00:04,000 --> 00:00:04,500\nSecond line"
         );
+    }
+
+    #[test]
+    fn subtitle_cues_split_long_segments_into_readable_timed_pieces() {
+        let text = "Quando você senta para meditar e a mente começa a correr de um pensamento para outro sem parar, você tenta trazer a atenção de volta para a respiração mas logo em seguida já está pensando no trabalho e nas contas.";
+        let segments = vec![TranscriptSegment {
+            start_s: 10.0,
+            end_s: 35.0,
+            text: text.to_string(),
+            speaker: None,
+        }];
+
+        let cues = subtitle_cues(&segments);
+
+        assert!(cues.len() >= 4, "expected at least 4 cues, got {}", cues.len());
+        assert_eq!(cues.first().unwrap().start_s, 10.0);
+        assert_eq!(cues.last().unwrap().end_s, 35.0);
+        for pair in cues.windows(2) {
+            assert_eq!(pair[0].end_s, pair[1].start_s);
+        }
+        for cue in &cues {
+            assert!(cue.end_s > cue.start_s);
+            assert!(cue.end_s - cue.start_s <= SUBTITLE_CUE_SECONDS + 1e-9);
+            let lines: Vec<&str> = cue.text.lines().collect();
+            assert!(lines.len() <= 2, "too many lines: {:?}", cue.text);
+            for line in lines {
+                assert!(line.chars().count() <= SUBTITLE_LINE_CHARS, "line too long: {line:?}");
+            }
+        }
+        let rejoined = cues
+            .iter()
+            .map(|cue| cue.text.replace('\n', " "))
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert_eq!(rejoined, text);
+    }
+
+    #[test]
+    fn subtitle_cues_keep_short_segments_whole_and_wrap_two_lines() {
+        let segments = vec![TranscriptSegment {
+            start_s: 0.0,
+            end_s: 4.0,
+            text: "This sentence is a little longer than one subtitle line.".to_string(),
+            speaker: None,
+        }];
+
+        let cues = subtitle_cues(&segments);
+
+        assert_eq!(cues.len(), 1);
+        assert_eq!(
+            cues[0].text,
+            "This sentence is a little\nlonger than one subtitle line."
+        );
+    }
+
+    #[test]
+    fn subtitle_cues_keep_speaker_label_on_each_piece() {
+        let segments = vec![TranscriptSegment {
+            start_s: 0.0,
+            end_s: 16.0,
+            text: "one two three four five six seven eight nine ten eleven twelve".to_string(),
+            speaker: Some("S2".to_string()),
+        }];
+
+        let cues = subtitle_cues(&segments);
+
+        assert!(cues.len() >= 3);
+        assert!(cues.iter().all(|cue| cue.text.starts_with("SPEAKER_02:")));
     }
 
     #[test]
