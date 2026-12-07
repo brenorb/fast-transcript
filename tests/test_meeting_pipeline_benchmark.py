@@ -66,6 +66,32 @@ def test_hex_plan_retains_every_actual_sample_including_short_stop_tail(hex_orac
                                      input_start_frame=0, available_at_frame=3000, final_only=True)]
 
 
+def test_hex_upstream_pause_properties_run_without_app_dependencies(tmp_path):
+    binary = tmp_path / 'upstream-tests'
+    subprocess.run(['rustc', '--edition', '2024', '--test', str(hex_benchmark.HERE / 'oracle.rs'),
+                    '-o', str(binary)], check=True)
+    subprocess.run([str(binary)], check=True)
+
+
+def test_hex_adoption_rejects_work_savings_with_worse_quality_or_freshness():
+    control = dict(case='alternating', repetition=1, arm='control', word_errors=6,
+                   speaker_word_errors=6, labeled_word_fraction=1., hypothesis_speakers=2,
+                   cold_process_to_first_text_s=5., first_two_speakers_s=18.,
+                   warm_latest_text_age_p95_s=2., stop_to_completed_s=.5,
+                   asr_calls=50, asr_input_seconds=200., reference_sha256='same',
+                   plan_sha256='same', model={'name': 'same'})
+    candidate = dict(control, arm='hex', asr_calls=10, asr_input_seconds=60.)
+    assert hex_benchmark.compare([control, candidate])['failed'] == 0
+    candidate.update(word_errors=7, cold_process_to_first_text_s=9., warm_latest_text_age_p95_s=6.)
+    checks = {c['check']: c['passed'] for c in hex_benchmark.compare([control, candidate])['checks']}
+    assert not checks['aggregate_word_errors']
+    assert not checks['cold_process_to_first_text_s']
+    assert not checks['warm_latest_text_age_p95_s']
+    assert checks['asr_calls'] and checks['asr_input_seconds']
+    with pytest.raises(ValueError, match='reference_sha256'):
+        hex_benchmark.compare([control, dict(candidate, reference_sha256='changed')])
+
+
 @pytest.fixture(scope="module")
 def voices():
     return benchmark.sources()

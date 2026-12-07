@@ -36,3 +36,46 @@ failures and individual tradeoffs; do not present one observation as a statistic
 speedup. A failed gate can justify a narrower follow-up, not moving its threshold.
 
 No new public command or everyday flag is introduced by this experiment.
+
+## Isolated candidate and reproduction
+
+`candidate.patch` applies only to the exact stable source commit
+`fe1d0f4a5469b59ec0d0d6f9ec17314e2fa9ca21`. The builder archives committed
+sources, so unrelated local SDK edits cannot enter the comparison. It uses a
+zero-context patch with an explicit base revision. Ordinary/default scheduling
+remains unchanged when no experiment plan is present in that isolated binary.
+
+The candidate consumes completed Hex cuts rather than repeatedly recognizing a
+growing prefix. It retains our acoustic speaker partitions and confirmation
+gate, uses the cut's leading overlap inside each partition, and preserves the
+same timeline, projection, edits, capture and recovery. Late identity updates
+remain metadata-only. Any final remainder Hex's 300 ms tail rule would omit is
+retained and reported explicitly; actual source samples are never fabricated.
+No call-app UI speaker-floor hints or different VAD/gain policy are introduced.
+
+```sh
+python3 experiments/hex_chunking/build_candidate.py \
+  --source-dir /tmp/hex-candidate-clean \
+  --target-dir /tmp/hex-candidate-target \
+  --output-dir target/hex-chunking/candidate \
+  --speakers-binary /path/to/FastTranscriptSpeakers
+
+python3 experiments/hex_chunking/benchmark.py \
+  --control /path/to/stable/fscript \
+  --candidate target/hex-chunking/candidate/fscript \
+  --speaker-model-dir /path/to/cached/speaker-models \
+  --output-dir target/hex-chunking/paired
+```
+
+Both payload directories must contain the identical adjacent private speaker
+worker. Models/dependencies must already be cached. Timing begins after oracle
+and fixture preparation. Arms alternate order between cases. Results are saved
+after every arm; `--resume` requires identical configuration and fingerprints.
+Raw events, request traces, plans, reference hashes, PCM audit and transcripts
+remain in the output directory. Separate speaker work runs after all paced ASR.
+
+Harness validation: all nine upstream pause tests and 18 benchmark tests pass,
+including batching/prefix-causality properties and adoption-gate checks. The
+isolated candidate passes 24 meeting schedule/attribution checks, including
+decision-availability, confirmation-cache reuse, Stop-only tails and arrival
+fragmentation. Comparative model results remain pending.

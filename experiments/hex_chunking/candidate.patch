@@ -1,0 +1,302 @@
+--- a/src/meetings.rs
++++ b/src/meetings.rs
+@@ -19,0 +20 @@
++mod hex_experiment;
+@@ -682,0 +684 @@
++    experiment: Option<hex_experiment::TrackPlan>,
+@@ -695,0 +698 @@
++            experiment: hex_experiment::load(track)?,
+@@ -747 +750 @@
+-        schedule.advance(self.position, stable, turns, finished, |start, end| {
++        let mut decode = |start, end| {
+@@ -767 +770,13 @@
+-        })
++        };
++        if let Some(plan) = &self.experiment {
++            schedule.advance_chunks(
++                self.position,
++                stable,
++                turns,
++                finished,
++                &plan.cuts,
++                &mut decode,
++            )
++        } else {
++            schedule.advance(self.position, stable, turns, finished, decode)
++        }
+@@ -838,0 +854,4 @@
++    if tracks[0].experiment.is_some() {
++        result.chunk_seconds = Some(14.);
++        result.chunk_overlap_seconds = 2.;
++    }
+--- a/src/meetings/schedule.rs
++++ b/src/meetings/schedule.rs
+@@ -120,0 +121,77 @@
++        self.finish_advance(previous, committed_start, previous_draft, available)
++    }
++
++    /// Isolated experiment: complete oracle chunks, no growing-prefix ASR.
++    /// The source endpoint AND decision-availability cursor must be reached.
++    pub(super) fn advance_chunks(
++        &mut self,
++        available: u64,
++        stable: u64,
++        turns: &[Turn],
++        finished: bool,
++        cuts: &[super::hex_experiment::Cut],
++        decode: &mut impl FnMut(u64, u64) -> Result<Recognition>,
++    ) -> Result<bool> {
++        if available < self.observed || stable > available {
++            bail!("invalid experimental audio cursor");
++        }
++        let previous = self.through;
++        let committed_start = self.committed.len();
++        let previous_draft = std::mem::take(&mut self.draft);
++        while self.through < available {
++            let planned = cuts.iter().find(|cut| cut.core_end_frame > self.through);
++            let (end, context, floor) = if let Some(cut) = planned {
++                if !finished && (cut.final_only || cut.available_at_frame > available) {
++                    break;
++                }
++                if cut.core_start_frame > self.through {
++                    bail!("experimental source plan contains a gap");
++                }
++                (
++                    cut.core_end_frame.min(available),
++                    cut.core_start_frame - cut.input_start_frame,
++                    cut.input_start_frame,
++                )
++            } else if finished {
++                // The paced transport can retain a few extra zero samples at Stop.
++                (available, 0, self.through)
++            } else {
++                break;
++            };
++            let parts =
++                self.partition_input(self.through, end, available, turns, context, floor)?;
++            let mut blocked = false;
++            for mut span in parts {
++                let silence = self.recognize(&mut span, decode)?;
++                let commit = !blocked && (span.core_end_frame <= stable || silence || finished);
++                if commit {
++                    span.state = RecordState::Committed;
++                }
++                if let Some(old) = previous_draft.iter().find(|old| old.id == span.id) {
++                    span.revise_after(old)?;
++                }
++                if !previous_draft.iter().any(|old| old == &span) {
++                    self.pending.insert(span.id.clone(), Some(span.clone()));
++                }
++                if commit {
++                    self.through = span.core_end_frame;
++                    self.committed.push(span);
++                } else {
++                    blocked = true;
++                    self.draft.push(span);
++                }
++            }
++            if blocked {
++                break;
++            }
++        }
++        self.finish_advance(previous, committed_start, previous_draft, available)
++    }
++
++    fn finish_advance(
++        &mut self,
++        previous: u64,
++        committed_start: usize,
++        previous_draft: Vec<Record>,
++        available: u64,
++    ) -> Result<bool> {
+@@ -158,0 +236,12 @@
++    ) -> Result<Vec<Record>> {
++        self.partition_input(start, end, timeline_end, turns, CONTEXT, 0)
++    }
++
++    fn partition_input(
++        &self,
++        start: u64,
++        end: u64,
++        timeline_end: u64,
++        turns: &[Turn],
++        context: u64,
++        input_floor: u64,
+@@ -185 +274,4 @@
+-                record.input_start_frame = first.saturating_sub(CONTEXT).max(region_start);
++                record.input_start_frame = first
++                    .saturating_sub(context)
++                    .max(region_start)
++                    .max(input_floor);
+@@ -265 +357 @@
+-        let last = changed.end.saturating_add(LABEL_CONTEXT + CONTEXT);
++        let last = changed.end.saturating_add(LABEL_CONTEXT + 2 * RATE);
+@@ -358,0 +451,105 @@
++    fn cut(
++        start: u64,
++        end: u64,
++        ready: u64,
++        final_only: bool,
++    ) -> super::super::hex_experiment::Cut {
++        super::super::hex_experiment::Cut {
++            core_start_frame: start * RATE,
++            core_end_frame: end * RATE,
++            input_start_frame: start.saturating_sub(if start == 0 { 0 } else { 2 }) * RATE,
++            available_at_frame: ready * RATE,
++            final_only,
++        }
++    }
++
++    #[test]
++    fn hex_waits_for_decision_availability_and_reuses_confirmation_draft() {
++        let cuts = [cut(0, 6, 14, false), cut(6, 16, 16, true)];
++        let mut schedule = Schedule::new(SourceId::System);
++        let mut calls = Vec::new();
++        for second in 1..14 {
++            schedule
++                .advance_chunks(
++                    second * RATE,
++                    second * RATE,
++                    &[],
++                    false,
++                    &cuts,
++                    &mut |a, b| {
++                        calls.push((a, b));
++                        decoded(a, b)
++                    },
++                )
++                .unwrap();
++        }
++        assert!(
++            calls.is_empty(),
++            "a cut at six seconds was not known until fourteen"
++        );
++        schedule
++            .advance_chunks(14 * RATE, 4 * RATE, &[], false, &cuts, &mut |a, b| {
++                calls.push((a, b));
++                decoded(a, b)
++            })
++            .unwrap();
++        assert_eq!(calls, vec![(0, 6 * RATE)]);
++        assert_eq!(schedule.draft.len(), 1);
++        schedule
++            .advance_chunks(14 * RATE, 6 * RATE, &[], false, &cuts, &mut |a, b| {
++                calls.push((a, b));
++                decoded(a, b)
++            })
++            .unwrap();
++        assert_eq!(calls.len(), 1);
++        assert_eq!(schedule.committed.len(), 1);
++        schedule
++            .advance_chunks(16 * RATE, 16 * RATE, &[], false, &cuts, &mut |a, b| {
++                calls.push((a, b));
++                decoded(a, b)
++            })
++            .unwrap();
++        assert_eq!(calls.len(), 1, "Stop-only tail cannot appear early");
++        schedule
++            .advance_chunks(16 * RATE, 16 * RATE, &[], true, &cuts, &mut |a, b| {
++                calls.push((a, b));
++                decoded(a, b)
++            })
++            .unwrap();
++        assert_eq!(calls, vec![(0, 6 * RATE), (4 * RATE, 16 * RATE)]);
++        assert_eq!(schedule.through, 16 * RATE);
++        assert!(schedule.draft.is_empty());
++    }
++
++    #[test]
++    fn hex_fragmentation_and_polling_preserve_actual_inference_inputs() {
++        let cuts = [
++            cut(0, 6, 7, false),
++            cut(6, 20, 20, false),
++            cut(20, 21, 21, true),
++        ];
++        let expected = vec![(0, 6 * RATE), (4 * RATE, 20 * RATE), (18 * RATE, 21 * RATE)];
++        for step in [1, 160, 1600, 16000, 7 * 16000] {
++            let mut schedule = Schedule::new(SourceId::Microphone);
++            let mut calls = Vec::new();
++            for available in (step..=21 * RATE).step_by(step as usize) {
++                schedule
++                    .advance_chunks(available, available, &[], false, &cuts, &mut |a, b| {
++                        calls.push((a, b));
++                        decoded(a, b)
++                    })
++                    .unwrap();
++                assert!(schedule.draft.len() <= 1);
++            }
++            schedule
++                .advance_chunks(21 * RATE, 21 * RATE, &[], true, &cuts, &mut |a, b| {
++                    calls.push((a, b));
++                    decoded(a, b)
++                })
++                .unwrap();
++            assert_eq!(calls, expected);
++            assert_eq!(schedule.records().count(), 3);
++            assert_eq!(schedule.through, 21 * RATE);
++        }
++    }
++
+--- /dev/null
++++ b/src/meetings/hex_experiment.rs
+@@ -0,0 +1,60 @@
++//! Benchmark-only causal cut plan. This module is applied to an isolated build.
++use crate::meeting_store::Track;
++use anyhow::{bail, Context, Result};
++use serde::Deserialize;
++use std::collections::HashMap;
++
++#[derive(Clone, Debug, Deserialize)]
++pub(super) struct Cut {
++    pub core_start_frame: u64,
++    pub core_end_frame: u64,
++    pub input_start_frame: u64,
++    pub available_at_frame: u64,
++    pub final_only: bool,
++}
++
++#[derive(Deserialize)]
++pub(super) struct TrackPlan {
++    frames: u64,
++    pub cuts: Vec<Cut>,
++}
++
++#[derive(Deserialize)]
++struct Plan {
++    version: u32,
++    rate: u32,
++    tracks: HashMap<String, TrackPlan>,
++}
++
++pub(super) fn load(track: Track) -> Result<Option<TrackPlan>> {
++    let Some(path) = std::env::var_os("FSCRIPT_MEETING_HEX_PLAN") else {
++        return Ok(None);
++    };
++    let mut plan: Plan = serde_json::from_slice(&std::fs::read(path)?)?;
++    if plan.version != 1 || plan.rate != crate::SAMPLE_RATE as u32 {
++        bail!("unsupported Hex benchmark plan");
++    }
++    let name = match track {
++        Track::Microphone => "microphone",
++        Track::System => "system",
++    };
++    let plan = plan.tracks.remove(name).context("missing planned source")?;
++    let mut through = 0;
++    for cut in &plan.cuts {
++        if cut.core_start_frame != through
++            || cut.input_start_frame > through
++            || cut.core_end_frame <= through
++            || cut.core_end_frame > cut.available_at_frame
++            || cut.available_at_frame > plan.frames
++            || cut.core_end_frame - through > 14 * crate::SAMPLE_RATE as u64
++            || through - cut.input_start_frame > 2 * crate::SAMPLE_RATE as u64
++        {
++            bail!("invalid or noncausal Hex benchmark cut");
++        }
++        through = cut.core_end_frame;
++    }
++    if through != plan.frames {
++        bail!("Hex benchmark plan does not cover retained source audio");
++    }
++    Ok(Some(plan))
++}

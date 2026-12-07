@@ -1,12 +1,13 @@
 """Reproducible Hex chunk-boundary oracle and paired canonical-pipeline trial."""
 from __future__ import annotations
 
-import array
+import argparse
 import hashlib
 import json
 from pathlib import Path
 import subprocess
 import sys
+import platform
 import wave
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -67,3 +68,137 @@ def make_plan(oracle, directory):
     path = directory / 'hex-plan.json'
     path.write_text(json.dumps(plan, indent=2) + '\n')
     return path
+
+
+def retained_audio_audit(directory, reference):
+    sessions = list((directory / 'sessions').iterdir())
+    if len(sessions) != 1:
+        raise ValueError('Expected exactly one saved session')
+    audit = {}
+    for source in ('microphone', 'system'):
+        expected = (directory / f'{source}.oracle.pcm').read_bytes()
+        actual = (sessions[0] / f'{source}.pcm').read_bytes()
+        common = min(len(actual), len(expected))
+        if actual[:common] != expected[:common] or any(actual[common:]) or any(expected[common:]):
+            raise ValueError('Retained PCM differs from the complete reference waveform')
+        if abs(len(actual) - len(expected)) > 3200:
+            raise ValueError('Paced fixture tail differs by more than 100 ms')
+        audit[source] = dict(reference_frames=len(expected) // 2, retained_frames=len(actual) // 2,
+                             pcm_sha256=hashlib.sha256(actual).hexdigest(),
+                             zero_tail_difference_frames=(len(actual) - len(expected)) // 2)
+    return audit
+
+
+def compare(runs):
+    pairs = {}
+    for run in runs:
+        pairs.setdefault((run['case'], run['repetition']), {})[run['arm']] = run
+    checks = []
+    for (case, repetition), pair in pairs.items():
+        if len(pair) != 2:
+            continue
+        control, candidate = pair['control'], pair['hex']
+        for key in ('reference_sha256', 'plan_sha256', 'model'):
+            if control[key] != candidate[key]:
+                raise ValueError(f'Paired run changed {key}')
+        def check(name, accepted, **details):
+            checks.append(dict(case=case, repetition=repetition, check=name,
+                               passed=bool(accepted), **details))
+        for key in ('word_errors', 'speaker_word_errors'):
+            if control[key] is not None:
+                check(key, candidate[key] <= control[key] + (1 if case != 'long' else 0),
+                      control=control[key], candidate=candidate[key])
+        check('labeled_coverage', candidate['labeled_word_fraction'] >= control['labeled_word_fraction'] - .01)
+        check('speaker_count', candidate['hypothesis_speakers'] == control['hypothesis_speakers'])
+        for key in ('cold_process_to_first_text_s', 'first_two_speakers_s',
+                    'warm_latest_text_age_p95_s', 'stop_to_completed_s'):
+            left, right = control[key], candidate[key]
+            check(key, left is not None and right is not None and right <= left + .5,
+                  control=left, candidate=right)
+        for key in ('asr_calls', 'asr_input_seconds'):
+            ratio = candidate[key] / control[key]
+            check(key, ratio <= (.7 if case in ('alternating', 'long') else 1.), ratio=ratio)
+    for key in ('word_errors', 'speaker_word_errors'):
+        comparable = [p for p in pairs.values() if len(p) == 2 and p['control'][key] is not None]
+        left = sum(p['control'][key] for p in comparable)
+        right = sum(p['hex'][key] for p in comparable)
+        checks.append(dict(check='aggregate_' + key, control=left, candidate=right, passed=right <= left))
+    return dict(checks=checks, passed=sum(c['passed'] for c in checks),
+                failed=sum(not c['passed'] for c in checks))
+
+
+def main():
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from scripts import benchmark_meeting_pipeline as shared
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--control', type=Path, required=True)
+    parser.add_argument('--candidate', type=Path, required=True)
+    parser.add_argument('--output-dir', type=Path, required=True)
+    parser.add_argument('--speaker-model-dir', type=Path, required=True)
+    parser.add_argument('--model', default='parakeet-ultra')
+    parser.add_argument('--case', action='append', choices=(*shared.CASES, *shared.EXTRA_CASES))
+    parser.add_argument('--resume', action='store_true')
+    args = parser.parse_args()
+    output = args.output_dir.resolve()
+    cases = args.case or [*shared.CASES, 'three-voices']
+    output.mkdir(parents=True, exist_ok=args.resume)
+    oracle = build_oracle(output / 'hex-oracle')
+    shared.require_speaker_cache(args.speaker_model_dir)
+    voices = shared.sources(third_voice='three-voices' in cases)
+    binaries = dict(control=args.control.resolve(), hex=args.candidate.resolve())
+    configuration = dict(model=args.model, cases=cases,
+                         binary_sha256={k: shared.digest(v) for k, v in binaries.items()},
+                         speaker_sha256={k: shared.digest(v.parent / 'FastTranscriptSpeakers') for k, v in binaries.items()},
+                         oracle=verify_upstream(), patch_sha256=shared.digest(HERE / 'candidate.patch'))
+    if len(set(configuration['speaker_sha256'].values())) != 1:
+        raise ValueError('Both arms must use the identical private speaker worker')
+    path = output / 'report.json'
+    if args.resume:
+        report = json.loads(path.read_text())
+        if report['configuration'] != configuration:
+            raise ValueError('Resume would mix different sources, binaries, models or cases')
+    else:
+        report = dict(protocol='hex-boundary-policy-v1', configuration=configuration,
+                      machine=subprocess.check_output(['sysctl', '-n', 'machdep.cpu.brand_string'], text=True).strip(),
+                      architecture=platform.machine(), macos=platform.mac_ver()[0],
+                      scope='Same Fast Transcript pipeline/model/speakers; isolated causal Hex boundary policy; no devices',
+                      timing_scope='Fresh process per arm/case, cached downloads, uncontrolled OS filesystem cache; warm calls retain engine; compilation and preparation excluded',
+                      work_scope='Every ASR request including overlaps; adapter IPC included; speaker work measured separately after ASR',
+                      sampling_scope='One observation per arm/case; alternating paired order; not a statistical speedup claim',
+                      complete=False, runs=[])
+        path.write_text(json.dumps(report, indent=2) + '\n')
+    for index, case in enumerate(cases):
+        order = ('control', 'hex') if index % 2 == 0 else ('hex', 'control')
+        for arm in order:
+            if any(r['case'] == case and r['arm'] == arm for r in report['runs']):
+                continue
+            directory = output / arm / f'{case}-1'
+            reference = shared.prepare_case(directory, case, voices)
+            plan = make_plan(oracle, directory)
+            print(f'Running {arm}/{case}: {reference["frames"] / 16000:.1f}s', flush=True)
+            extra = {'FSCRIPT_MEETING_HEX_PLAN': str(plan)} if arm == 'hex' else {}
+            metrics = shared.run_case(binaries[arm], directory, reference, args.model,
+                                      args.speaker_model_dir.resolve(), extra_environment=extra)
+            metrics.update(arm=arm, repetition=1, run_directory=str(directory),
+                           source_audio=retained_audio_audit(directory, reference),
+                           oracle_unemitted_tail_frames={k: t['oracle_unemitted_tail_frames'] for k, t in json.loads(plan.read_text())['tracks'].items()},
+                           plan_sha256=shared.digest(plan), reference_sha256=shared.digest(directory / 'reference.json'))
+            report['runs'].append(metrics)
+            report['acceptance'] = compare(report['runs'])
+            path.write_text(json.dumps(report, indent=2) + '\n')
+            print(json.dumps({k: metrics[k] for k in ('arm', 'case', 'word_errors', 'speaker_word_errors', 'cold_process_to_first_text_s', 'asr_calls', 'asr_input_seconds')}), flush=True)
+    for metrics in report['runs']:
+        if 'isolated_speaker_work' not in metrics:
+            arm = metrics['arm']
+            metrics['isolated_speaker_work'] = shared.measure_speaker_work(
+                binaries[arm].parent / 'FastTranscriptSpeakers', args.speaker_model_dir.resolve(),
+                Path(metrics['run_directory']))
+            path.write_text(json.dumps(report, indent=2) + '\n')
+    report['complete'] = True
+    path.write_text(json.dumps(report, indent=2) + '\n')
+    print(json.dumps(report['acceptance']), flush=True)
+
+
+if __name__ == '__main__':
+    main()
