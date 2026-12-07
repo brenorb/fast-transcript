@@ -360,18 +360,25 @@ fn subtitle_cues(segments: &[TranscriptSegment]) -> Vec<SubtitleCue> {
             }
             pieces += 1;
         };
-        cues.extend(timed.into_iter().map(|(start_s, end_s, chunk)| SubtitleCue {
-            start_s,
-            end_s,
-            text: wrap_subtitle_lines(&format!("{label}{chunk}")),
-        }));
+        cues.extend(
+            timed
+                .into_iter()
+                .map(|(start_s, end_s, chunk)| SubtitleCue {
+                    start_s,
+                    end_s,
+                    text: wrap_subtitle_lines(&format!("{label}{chunk}")),
+                }),
+        );
     }
     cues
 }
 
 /// Shares a segment's time span among its chunks in proportion to their characters.
 fn time_subtitle_chunks(chunks: Vec<String>, start_s: f64, end_s: f64) -> Vec<(f64, f64, String)> {
-    let weights: Vec<usize> = chunks.iter().map(|chunk| chunk.chars().count() + 1).collect();
+    let weights: Vec<usize> = chunks
+        .iter()
+        .map(|chunk| chunk.chars().count() + 1)
+        .collect();
     let total_weight: usize = weights.iter().sum();
     let last = chunks.len().saturating_sub(1);
     let mut cue_start = start_s;
@@ -937,7 +944,11 @@ mod tests {
 
         let cues = subtitle_cues(&segments);
 
-        assert!(cues.len() >= 4, "expected at least 4 cues, got {}", cues.len());
+        assert!(
+            cues.len() >= 4,
+            "expected at least 4 cues, got {}",
+            cues.len()
+        );
         assert_eq!(cues.first().unwrap().start_s, 10.0);
         assert_eq!(cues.last().unwrap().end_s, 35.0);
         for pair in cues.windows(2) {
@@ -949,7 +960,10 @@ mod tests {
             let lines: Vec<&str> = cue.text.lines().collect();
             assert!(lines.len() <= 2, "too many lines: {:?}", cue.text);
             for line in lines {
-                assert!(line.chars().count() <= SUBTITLE_LINE_CHARS, "line too long: {line:?}");
+                assert!(
+                    line.chars().count() <= SUBTITLE_LINE_CHARS,
+                    "line too long: {line:?}"
+                );
             }
         }
         let rejoined = cues
