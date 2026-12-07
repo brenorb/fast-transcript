@@ -73,6 +73,8 @@ and fixture preparation. Arms alternate order between cases. Results are saved
 after every arm; `--resume` requires identical configuration and fingerprints.
 Raw events, request traces, plans, reference hashes, PCM audit and transcripts
 remain in the output directory. Separate speaker work runs after all paced ASR.
+Source/model preflight runs before a trial directory is created, so an unavailable
+cache cannot leave an apparently started timing run behind.
 
 Harness validation: all nine upstream pause tests and 18 benchmark tests pass,
 including batching/prefix-causality properties and adoption-gate checks. The

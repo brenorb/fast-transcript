@@ -92,6 +92,15 @@ def test_hex_adoption_rejects_work_savings_with_worse_quality_or_freshness():
         hex_benchmark.compare([control, dict(candidate, reference_sha256='changed')])
 
 
+def test_hex_preflight_failure_never_creates_a_trial(tmp_path, monkeypatch):
+    output = tmp_path / 'trial'
+    monkeypatch.setattr('sys.argv', ['benchmark', '--control', '/unused', '--candidate', '/unused',
+                                    '--output-dir', str(output), '--speaker-model-dir', str(tmp_path / 'missing')])
+    with pytest.raises(ValueError, match='Pre-cache'):
+        hex_benchmark.main()
+    assert not output.exists()
+
+
 @pytest.fixture(scope="module")
 def voices():
     return benchmark.sources()

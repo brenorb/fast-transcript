@@ -142,10 +142,12 @@ def main():
     args = parser.parse_args()
     output = args.output_dir.resolve()
     cases = args.case or [*shared.CASES, 'three-voices']
-    output.mkdir(parents=True, exist_ok=args.resume)
-    oracle = build_oracle(output / 'hex-oracle')
+    # Failed preflight must not leave a directory that looks like a trial.
+    verify_upstream()
     shared.require_speaker_cache(args.speaker_model_dir)
     voices = shared.sources(third_voice='three-voices' in cases)
+    output.mkdir(parents=True, exist_ok=args.resume)
+    oracle = build_oracle(output / 'hex-oracle')
     binaries = dict(control=args.control.resolve(), hex=args.candidate.resolve())
     configuration = dict(model=args.model, cases=cases,
                          binary_sha256={k: shared.digest(v) for k, v in binaries.items()},
