@@ -10,10 +10,11 @@ without Hex's application dependencies. Microphone gain is disabled, no call-app
 speaker-floor hints are supplied, and VAD is held fixed with the control.
 Those choices leave pause/hard-cut boundary decisions intact.
 
-Feed the oracle 20 ms PCM blocks. Every cut records both its audio endpoint and
-the audio cursor at which the decision became available. An experimental
-schedule may consume a cut only at that cursor; a precomputed plan cannot give
-recognition future audio. Stop-only tails remain Stop-only. The experiment
+The isolated candidate feeds actual arriving, normalized PCM to the unmodified
+chunker. Every cut records both its audio endpoint and the audio cursor at which
+the decision became available. The oracle independently replays the retained PCM
+in 20 ms blocks after each run and checks the live decisions, allowing only the
+100 ms delivery granularity. Stop-only tails remain Stop-only. The experiment
 preserves our acoustic speaker partitions, model, raw audio and timeline
 projection; it does not replace them with Hex's You/Them presentation.
 
@@ -52,6 +53,15 @@ same timeline, projection, edits, capture and recovery. Late identity updates
 remain metadata-only. Any final remainder Hex's 300 ms tail rule would omit is
 retained and reported explicitly; actual source samples are never fabricated.
 No call-app UI speaker-floor hints or different VAD/gain policy are introduced.
+An isolated dependency compiles Hex's Rust 2024 source while the application
+keeps its existing Rust 2021 edition. No product dependency/default is changed.
+
+An initial control completed, but a new byte-equality audit rejected its PCM:
+the existing capture clock aligner slightly shifts/resamples the input. That
+exploratory run is excluded from paired results. The final trial records input
+WAV and retained PCM hashes separately; normalization is identical code in both
+arms and runs against each capture clock. Crucially, candidate cuts use the
+actual normalized samples, not a plan from the original WAV.
 
 ```sh
 python3 experiments/hex_chunking/build_candidate.py \
@@ -76,7 +86,7 @@ remain in the output directory. Separate speaker work runs after all paced ASR.
 Source/model preflight runs before a trial directory is created, so an unavailable
 cache cannot leave an apparently started timing run behind.
 
-Harness validation: all nine upstream pause tests and 18 benchmark tests pass,
+Harness validation: all nine upstream pause tests and 19 benchmark tests pass,
 including batching/prefix-causality properties and adoption-gate checks. The
 isolated candidate passes 24 meeting schedule/attribution checks, including
 decision-availability, confirmation-cache reuse, Stop-only tails and arrival

@@ -21,6 +21,8 @@ def fingerprint(path):
 def provenance(binary, speaker):
     return dict(source_base_commit=BASE, patch_sha256=fingerprint(HERE / 'candidate.patch'),
                 binary_sha256=fingerprint(binary), speaker_binary_sha256=fingerprint(speaker),
+                adapter_sha256={str(p.relative_to(HERE)): fingerprint(p)
+                                for folder in ('shim', 'native') for p in sorted((HERE / folder).glob('*.rs'))},
                 rustc=subprocess.check_output(['rustc', '--version'], text=True).strip())
 
 
@@ -36,6 +38,8 @@ def main():
     archive = subprocess.check_output(['git', 'archive', BASE], cwd=ROOT)
     with tarfile.open(fileobj=io.BytesIO(archive)) as source:
         source.extractall(args.source_dir, filter='data')
+    for name in ('shim', 'vendor', 'native'):
+        shutil.copytree(HERE / name, args.source_dir / 'experiments/hex_chunking' / name)
     subprocess.run(['git', 'apply', '--unidiff-zero', '--check', str(HERE / 'candidate.patch')], cwd=args.source_dir, check=True)
     subprocess.run(['git', 'apply', '--unidiff-zero', str(HERE / 'candidate.patch')], cwd=args.source_dir, check=True)
     env = dict(os.environ, CARGO_TARGET_DIR=str(args.target_dir.resolve()))

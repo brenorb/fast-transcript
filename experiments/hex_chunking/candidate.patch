@@ -1,38 +1,82 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -17,0 +18 @@
++hex-chunk-cuts-experiment = { path = "experiments/hex_chunking/native" }
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -508,0 +509 @@
++ "hex-chunk-cuts-experiment",
+@@ -711,0 +713,4 @@
++
++[[package]]
++name = "hex-chunk-cuts-experiment"
++version = "0.0.0"
 --- a/src/meetings.rs
 +++ b/src/meetings.rs
+@@ -3 +3 @@
+-use anyhow::{bail, Context, Result};
++use anyhow::{Context, Result, bail};
+@@ -9 +9 @@
+-use std::sync::{mpsc, Arc, Mutex};
++use std::sync::{Arc, Mutex, mpsc};
 @@ -19,0 +20 @@
 +mod hex_experiment;
 @@ -682,0 +684 @@
 +    experiment: Option<hex_experiment::TrackPlan>,
-@@ -695,0 +698 @@
+@@ -688,2 +690,4 @@
+-            Err(std::env::VarError::NotPresent) | Ok("canonical") => {},
+-            Ok("legacy") => bail!("the legacy meeting pipeline was removed; use a preserved baseline binary for comparisons"),
++            Err(std::env::VarError::NotPresent) | Ok("canonical") => {}
++            Ok("legacy") => bail!(
++                "the legacy meeting pipeline was removed; use a preserved baseline binary for comparisons"
++            ),
+@@ -695,0 +700 @@
 +            experiment: hex_experiment::load(track)?,
-@@ -747 +750 @@
+@@ -713,0 +719,3 @@
++        }
++        if let Some(plan) = &mut self.experiment {
++            plan.feed(&samples)?;
+@@ -747 +755 @@
 -        schedule.advance(self.position, stable, turns, finished, |start, end| {
 +        let mut decode = |start, end| {
-@@ -767 +770,13 @@
+@@ -767 +775,20 @@
 -        })
 +        };
-+        if let Some(plan) = &self.experiment {
-+            schedule.advance_chunks(
++        if let Some(plan) = &mut self.experiment {
++            if finished {
++                plan.finish()?;
++            }
++            let changed = schedule.advance_chunks(
 +                self.position,
 +                stable,
 +                turns,
 +                finished,
-+                &plan.cuts,
++                &plan.planner.cuts,
 +                &mut decode,
-+            )
++            )?;
++            plan.planner
++                .cuts
++                .retain(|cut| cut.core_end_frame > schedule.through_frame());
++            Ok(changed)
 +        } else {
 +            schedule.advance(self.position, stable, turns, finished, decode)
 +        }
-@@ -838,0 +854,4 @@
+@@ -838,0 +866,4 @@
 +    if tracks[0].experiment.is_some() {
 +        result.chunk_seconds = Some(14.);
 +        result.chunk_overlap_seconds = 2.;
 +    }
 --- a/src/meetings/schedule.rs
 +++ b/src/meetings/schedule.rs
-@@ -120,0 +121,77 @@
+@@ -7 +7 @@
+-use anyhow::{bail, Context, Result};
++use anyhow::{Context, Result, bail};
+@@ -120,0 +121,81 @@
 +        self.finish_advance(previous, committed_start, previous_draft, available)
++    }
++
++    pub(super) fn through_frame(&self) -> u64 {
++        self.through
 +    }
 +
 +    /// Isolated experiment: complete oracle chunks, no growing-prefix ASR.
@@ -109,7 +153,7 @@
 +        previous_draft: Vec<Record>,
 +        available: u64,
 +    ) -> Result<bool> {
-@@ -158,0 +236,12 @@
+@@ -158,0 +240,12 @@
 +    ) -> Result<Vec<Record>> {
 +        self.partition_input(start, end, timeline_end, turns, CONTEXT, 0)
 +    }
@@ -122,16 +166,16 @@
 +        turns: &[Turn],
 +        context: u64,
 +        input_floor: u64,
-@@ -185 +274,4 @@
+@@ -185 +278,4 @@
 -                record.input_start_frame = first.saturating_sub(CONTEXT).max(region_start);
 +                record.input_start_frame = first
 +                    .saturating_sub(context)
 +                    .max(region_start)
 +                    .max(input_floor);
-@@ -265 +357 @@
+@@ -265 +361 @@
 -        let last = changed.end.saturating_add(LABEL_CONTEXT + CONTEXT);
 +        let last = changed.end.saturating_add(LABEL_CONTEXT + 2 * RATE);
-@@ -358,0 +451,105 @@
+@@ -358,0 +455,105 @@
 +    fn cut(
 +        start: u64,
 +        end: u64,
@@ -239,64 +283,73 @@
 +
 --- /dev/null
 +++ b/src/meetings/hex_experiment.rs
-@@ -0,0 +1,60 @@
-+//! Benchmark-only causal cut plan. This module is applied to an isolated build.
+@@ -0,0 +1,69 @@
++//! Benchmark-only adapter: the pinned Hex chunker receives actual durable PCM.
++pub(super) use hex_chunk_cuts_experiment::Cut;
++use hex_chunk_cuts_experiment::{ChunkCuts, MeetingSource};
 +use crate::meeting_store::Track;
-+use anyhow::{bail, Context, Result};
-+use serde::Deserialize;
-+use std::collections::HashMap;
++use anyhow::{Result, bail};
++use std::io::Write;
++use std::path::PathBuf;
 +
-+#[derive(Clone, Debug, Deserialize)]
-+pub(super) struct Cut {
-+    pub core_start_frame: u64,
-+    pub core_end_frame: u64,
-+    pub input_start_frame: u64,
-+    pub available_at_frame: u64,
-+    pub final_only: bool,
-+}
-+
-+#[derive(Deserialize)]
 +pub(super) struct TrackPlan {
-+    frames: u64,
-+    pub cuts: Vec<Cut>,
++    pub planner: ChunkCuts,
++    source: &'static str,
++    trace: Option<PathBuf>,
 +}
 +
-+#[derive(Deserialize)]
-+struct Plan {
-+    version: u32,
-+    rate: u32,
-+    tracks: HashMap<String, TrackPlan>,
++impl TrackPlan {
++    fn trace_new(&self, previous: usize) -> Result<()> {
++        if let Some(path) = &self.trace {
++            if previous == self.planner.cuts.len() {
++                return Ok(());
++            }
++            let mut file = std::fs::OpenOptions::new()
++                .create(true)
++                .append(true)
++                .open(path)?;
++            for cut in &self.planner.cuts[previous..] {
++                writeln!(
++                    file,
++                    "{}",
++                    serde_json::json!({"source":self.source,
++                    "core_start_frame":cut.core_start_frame,"core_end_frame":cut.core_end_frame,
++                    "input_start_frame":cut.input_start_frame,"available_at_frame":cut.available_at_frame,
++                    "final_only":cut.final_only})
++                )?;
++            }
++        }
++        Ok(())
++    }
++    pub fn feed(&mut self, samples: &[i16]) -> Result<()> {
++        let previous = self.planner.cuts.len();
++        let samples: Vec<_> = samples
++            .iter()
++            .map(|v| *v as f32 / i16::MAX as f32)
++            .collect();
++        self.planner.push(&samples);
++        self.trace_new(previous)
++    }
++    pub fn finish(&mut self) -> Result<()> {
++        let previous = self.planner.cuts.len();
++        self.planner.finish(true);
++        self.trace_new(previous)
++    }
 +}
 +
 +pub(super) fn load(track: Track) -> Result<Option<TrackPlan>> {
-+    let Some(path) = std::env::var_os("FSCRIPT_MEETING_HEX_PLAN") else {
-+        return Ok(None);
++    match std::env::var("FSCRIPT_MEETING_HEX_CHUNKS").as_deref() {
++        Err(std::env::VarError::NotPresent) => return Ok(None),
++        Ok("1") => {}
++        _ => bail!("FSCRIPT_MEETING_HEX_CHUNKS must be 1 when set"),
++    }
++    let (source, kind) = match track {
++        Track::Microphone => ("microphone", MeetingSource::Microphone),
++        Track::System => ("system", MeetingSource::System),
 +    };
-+    let mut plan: Plan = serde_json::from_slice(&std::fs::read(path)?)?;
-+    if plan.version != 1 || plan.rate != crate::SAMPLE_RATE as u32 {
-+        bail!("unsupported Hex benchmark plan");
-+    }
-+    let name = match track {
-+        Track::Microphone => "microphone",
-+        Track::System => "system",
-+    };
-+    let plan = plan.tracks.remove(name).context("missing planned source")?;
-+    let mut through = 0;
-+    for cut in &plan.cuts {
-+        if cut.core_start_frame != through
-+            || cut.input_start_frame > through
-+            || cut.core_end_frame <= through
-+            || cut.core_end_frame > cut.available_at_frame
-+            || cut.available_at_frame > plan.frames
-+            || cut.core_end_frame - through > 14 * crate::SAMPLE_RATE as u64
-+            || through - cut.input_start_frame > 2 * crate::SAMPLE_RATE as u64
-+        {
-+            bail!("invalid or noncausal Hex benchmark cut");
-+        }
-+        through = cut.core_end_frame;
-+    }
-+    if through != plan.frames {
-+        bail!("Hex benchmark plan does not cover retained source audio");
-+    }
-+    Ok(Some(plan))
++    Ok(Some(TrackPlan {
++        planner: ChunkCuts::new(kind),
++        source,
++        trace: std::env::var_os("FSCRIPT_MEETING_HEX_CUT_TRACE").map(PathBuf::from),
++    }))
 +}

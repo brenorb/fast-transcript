@@ -70,7 +70,7 @@ def make_plan(oracle, directory):
     return path
 
 
-def retained_audio_audit(directory, reference):
+def retained_audio_audit(directory, reference, oracle):
     sessions = list((directory / 'sessions').iterdir())
     if len(sessions) != 1:
         raise ValueError('Expected exactly one saved session')
@@ -78,14 +78,31 @@ def retained_audio_audit(directory, reference):
     for source in ('microphone', 'system'):
         expected = (directory / f'{source}.oracle.pcm').read_bytes()
         actual = (sessions[0] / f'{source}.pcm').read_bytes()
-        common = min(len(actual), len(expected))
-        if actual[:common] != expected[:common] or any(actual[common:]) or any(expected[common:]):
-            raise ValueError('Retained PCM differs from the complete reference waveform')
         if abs(len(actual) - len(expected)) > 3200:
             raise ValueError('Paced fixture tail differs by more than 100 ms')
         audit[source] = dict(reference_frames=len(expected) // 2, retained_frames=len(actual) // 2,
+                             reference_pcm_sha256=hashlib.sha256(expected).hexdigest(),
                              pcm_sha256=hashlib.sha256(actual).hexdigest(),
-                             zero_tail_difference_frames=(len(actual) - len(expected)) // 2)
+                             capture_clock_difference_frames=(len(actual) - len(expected)) // 2)
+        trace = directory / 'hex-live-cuts.jsonl'
+        if trace.exists():
+            observed = [json.loads(line) for line in trace.read_text().splitlines()
+                        if json.loads(line)['source'] == source]
+            independent = cuts(oracle, sessions[0] / f'{source}.pcm', source)
+            through = independent[-1]['core_end_frame'] if independent else 0
+            audit[source]['oracle_unemitted_tail_frames'] = len(actual) // 2 - through
+            if through < len(actual) // 2:
+                independent.append(dict(core_start_frame=through, core_end_frame=len(actual) // 2,
+                                        input_start_frame=through, available_at_frame=len(actual) // 2,
+                                        final_only=True))
+            fields = ('core_start_frame', 'core_end_frame', 'input_start_frame', 'final_only')
+            if [[cut[k] for k in fields] for cut in observed] != [[cut[k] for k in fields] for cut in independent]:
+                raise ValueError(f'Live Hex cuts differ from the independent retained-PCM oracle: {source}')
+            for left, right in zip(independent, observed):
+                if not left['available_at_frame'] <= right['available_at_frame'] <= left['available_at_frame'] + 1600:
+                    raise ValueError('Live cut decision escaped the 100-ms source delivery bound')
+            audit[source]['live_cuts_match_independent_oracle'] = True
+            audit[source]['live_cut_count'] = len(observed)
     return audit
 
 
@@ -153,6 +170,14 @@ def main():
                          binary_sha256={k: shared.digest(v) for k, v in binaries.items()},
                          speaker_sha256={k: shared.digest(v.parent / 'FastTranscriptSpeakers') for k, v in binaries.items()},
                          oracle=verify_upstream(), patch_sha256=shared.digest(HERE / 'candidate.patch'))
+    from experiments.hex_chunking.build_candidate import provenance
+    candidate_source = json.loads((binaries['hex'].parent / 'provenance.json').read_text())
+    current_source = provenance(binaries['hex'], binaries['hex'].parent / 'FastTranscriptSpeakers')
+    for key in ('source_base_commit', 'patch_sha256', 'binary_sha256', 'speaker_binary_sha256', 'adapter_sha256'):
+        if candidate_source[key] != current_source[key]:
+            raise ValueError(f'Candidate source fingerprint changed: {key}')
+    configuration['candidate_source'] = candidate_source
+    configuration['measurement_driver_sha256'] = shared.digest(ROOT / 'scripts/benchmark_meeting_pipeline.py')
     if len(set(configuration['speaker_sha256'].values())) != 1:
         raise ValueError('Both arms must use the identical private speaker worker')
     path = output / 'report.json'
@@ -167,6 +192,7 @@ def main():
                       scope='Same Fast Transcript pipeline/model/speakers; isolated causal Hex boundary policy; no devices',
                       timing_scope='Fresh process per arm/case, cached downloads, uncontrolled OS filesystem cache; warm calls retain engine; compilation and preparation excluded',
                       work_scope='Every ASR request including overlaps; adapter IPC included; speaker work measured separately after ASR',
+                      normalization_scope='Identical source WAVs through unchanged capture normalization; each run aligns/resamples against its own capture clock, so retained PCM hashes may differ. Candidate cut traces are checked against an independent oracle on actual retained PCM.',
                       sampling_scope='One observation per arm/case; alternating paired order; not a statistical speedup claim',
                       complete=False, runs=[])
         path.write_text(json.dumps(report, indent=2) + '\n')
@@ -179,11 +205,12 @@ def main():
             reference = shared.prepare_case(directory, case, voices)
             plan = make_plan(oracle, directory)
             print(f'Running {arm}/{case}: {reference["frames"] / 16000:.1f}s', flush=True)
-            extra = {'FSCRIPT_MEETING_HEX_PLAN': str(plan)} if arm == 'hex' else {}
+            extra = {'FSCRIPT_MEETING_HEX_CHUNKS': '1',
+                     'FSCRIPT_MEETING_HEX_CUT_TRACE': str(directory / 'hex-live-cuts.jsonl')} if arm == 'hex' else {}
             metrics = shared.run_case(binaries[arm], directory, reference, args.model,
                                       args.speaker_model_dir.resolve(), extra_environment=extra)
             metrics.update(arm=arm, repetition=1, run_directory=str(directory),
-                           source_audio=retained_audio_audit(directory, reference),
+                           source_audio=retained_audio_audit(directory, reference, oracle),
                            oracle_unemitted_tail_frames={k: t['oracle_unemitted_tail_frames'] for k, t in json.loads(plan.read_text())['tracks'].items()},
                            plan_sha256=shared.digest(plan), reference_sha256=shared.digest(directory / 'reference.json'))
             report['runs'].append(metrics)
