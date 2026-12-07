@@ -83,11 +83,36 @@ and fixture preparation. Arms alternate order between cases. Results are saved
 after every arm; `--resume` requires identical configuration and fingerprints.
 Raw events, request traces, plans, reference hashes, PCM audit and transcripts
 remain in the output directory. Separate speaker work runs after all paced ASR.
-Source/model preflight runs before a trial directory is created, so an unavailable
+Pinned-source/model-cache preflight runs before a trial directory is created, so an unavailable
 cache cannot leave an apparently started timing run behind.
 
 Harness validation: all nine upstream pause tests and 19 benchmark tests pass,
 including batching/prefix-causality properties and adoption-gate checks. The
 isolated candidate passes 24 meeting schedule/attribution checks, including
 decision-availability, confirmation-cache reuse, Stop-only tails and arrival
-fragmentation. Comparative model results remain pending.
+fragmentation. The complete candidate also passes 269 Rust unit tests (one manual
+microphone check ignored), 17 command contracts and 9 CLI I/O checks.
+
+## Completed comparison
+
+[All measurements and decision](../../docs/benchmarks/hex-chunking-comparison-v1.md)
+record six paired paced cases, including the 336-second case and held-out third
+voice, plus twelve separate speaker-work probes. Every live candidate cut passed
+the independent normalized-PCM replay audit. Raw evidence remains in
+`target/hex-chunking/paired-v3`; no device opened.
+
+The candidate reduced ASR calls 46.1%, processed input 23.2%, and request time
+37.9% in these observations. Non-overlap errors fell from 55 to 34, while overlap
+speaker-word errors rose from 44 to 46. First text moved from 5.3–5.7 seconds to
+15.0–15.6 seconds. The candidate failed 25 of 61 predeclared adoption checks.
+Production scheduling remains unchanged. Pause/valley commit hints with early
+drafts are a separate, unmeasured follow-up; these results do not establish a
+hybrid's quality or latency.
+
+Regenerate the portable report from complete raw observations:
+
+```sh
+python3 experiments/hex_chunking/write_report.py \
+  target/hex-chunking/paired-v3/report.json \
+  --output docs/benchmarks/hex-chunking-comparison-v1
+```

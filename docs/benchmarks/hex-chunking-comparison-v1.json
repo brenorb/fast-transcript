@@ -1,0 +1,1500 @@
+{
+  "protocol": "hex-boundary-policy-v1",
+  "configuration": {
+    "model": "parakeet-ultra",
+    "cases": [
+      "alternating",
+      "echo",
+      "overlap",
+      "pauses",
+      "long",
+      "three-voices"
+    ],
+    "binary_sha256": {
+      "control": "3c0679816fdb8fd4c05cee6ae3582a0e4cbbe7f7cd98b2b36532fc16e21c5eb0",
+      "hex": "1e28a212d1e585ba11102ade4ad5d4cee77450092ded7832ca9088865b0ac11c"
+    },
+    "speaker_sha256": {
+      "control": "b7f56b2adaaf83f88696274d5632a5324820e657220d98710fd93ff772ff06ac",
+      "hex": "b7f56b2adaaf83f88696274d5632a5324820e657220d98710fd93ff772ff06ac"
+    },
+    "oracle": {
+      "repository": "https://github.com/anomalyco/hex",
+      "tag": "v3.6.1",
+      "commit": "6ee400d3cdae75778a31822faad5924f88a5efc3",
+      "sha256": {
+        "src/meeting/transcript/chunker.rs": "5e41ee30a725d81bb2c317ba9a099e73d676697b146de750c145aed4fb4348ea",
+        "src/transcription/pause_segmenter.rs": "13c1a356ca5b9a29c54e0d85c7897d2e3c38001a16bb6022709560b7744ea123",
+        "LICENSE": "0c267f186f600c6f4d9d229d1792861361f2c433cfb23054fece61f227006344"
+      },
+      "scope": "Unmodified chunk-boundary code. Harness disables microphone gain and provides no call-app floor hints; VAD and ASR are held fixed outside the chunker."
+    },
+    "patch_sha256": "2be4065fe2797e0d316e16328b80ec262fcfd6e61affb39b3742d10284845c13",
+    "candidate_source": {
+      "source_base_commit": "fe1d0f4a5469b59ec0d0d6f9ec17314e2fa9ca21",
+      "patch_sha256": "2be4065fe2797e0d316e16328b80ec262fcfd6e61affb39b3742d10284845c13",
+      "binary_sha256": "1e28a212d1e585ba11102ade4ad5d4cee77450092ded7832ca9088865b0ac11c",
+      "speaker_binary_sha256": "b7f56b2adaaf83f88696274d5632a5324820e657220d98710fd93ff772ff06ac",
+      "adapter_sha256": {
+        "shim/mod.rs": "cc52ce7249f6dc03eca19bfdd220bb16ef0200db0b2e4228207914c2ed339582",
+        "shim/transcript.rs": "9d6f68fcab941f3350e72dd31a16c2971eaa75d03f012a0ba8f3e0027d014c87",
+        "native/lib.rs": "6739307cd1117d9156b7422130487ed0d485acb9638c6d96058d3d1d85c581c3"
+      },
+      "rustc": "rustc 1.98.1 (48a229cea 2026-09-01) (Homebrew)"
+    },
+    "measurement_driver_sha256": "f4fdb183a8c02bea9e3d52137c836f96671dee165557d77f37ab0c3f558b5cc6"
+  },
+  "machine": "Apple M5 Max",
+  "architecture": "arm64",
+  "macos": "27.0.1",
+  "scope": "Same Fast Transcript pipeline/model/speakers; isolated causal Hex boundary policy; no devices",
+  "timing_scope": "Fresh process per arm/case, cached downloads, uncontrolled OS filesystem cache; warm calls retain engine; compilation and preparation excluded",
+  "work_scope": "Every ASR request including overlaps; adapter IPC included; speaker work measured separately after ASR",
+  "normalization_scope": "Identical source WAVs through unchanged capture normalization; each run aligns/resamples against its own capture clock, so retained PCM hashes may differ. Candidate cut traces are checked against an independent oracle on actual retained PCM.",
+  "sampling_scope": "One observation per arm/case; alternating paired order; not a statistical speedup claim",
+  "complete": true,
+  "runs": [
+    {
+      "case": "alternating",
+      "reference_audio_seconds": 56.0,
+      "captured_audio_seconds": 56.001125,
+      "model": {
+        "device": "mps",
+        "name": "parakeet-ultra",
+        "revision": "510e6f5a1c4619f39c72b083c091476935734e65",
+        "runtime": "photon",
+        "source_url": "https://huggingface.co/moondream/parakeet-ultra"
+      },
+      "cold_process_to_first_text_s": 5.5221662919502705,
+      "model_ready_observed_s": 1.9292561248876154,
+      "reported_asr_load_s": 1.4007259169593453,
+      "first_text_after_capture_s": 5.492255917051807,
+      "first_two_speakers_s": 18.113700958900154,
+      "stop_to_completed_s": 0.39953545783646405,
+      "warm_asr_call_p50_s": 0.2492110205,
+      "warm_asr_call_p95_s": 0.38961739185,
+      "visible_update_gap_p95_s": 3.0515380725846595,
+      "warm_latest_text_age_p95_s": 1.9494290208443996,
+      "update_age_observations": 19,
+      "asr_calls": 53,
+      "asr_input_seconds": 220.558625,
+      "asr_wall_s": 14.009097465,
+      "update_events": 90,
+      "update_bytes": 103145,
+      "reference_words": 118,
+      "word_errors": 6,
+      "wer": 0.05084745762711865,
+      "speaker_word_errors": 6,
+      "cpwer": 0.05084745762711865,
+      "labeled_word_fraction": 1.0,
+      "hypothesis_speakers": 2,
+      "arm": "control",
+      "repetition": 1,
+      "run_directory": "target/hex-chunking/paired-v3/control/alternating-1",
+      "source_audio": {
+        "microphone": {
+          "reference_frames": 896000,
+          "retained_frames": 896018,
+          "reference_pcm_sha256": "d2e5f380c6996a5f0c7b4356e7c109d87617a0ba0c9f0f575e82a8ab64807036",
+          "pcm_sha256": "f1f1f4bb2c2e00a2bd4db369169c8df1639a617969fbc9477c5f6ad00f25ac9b",
+          "capture_clock_difference_frames": 18
+        },
+        "system": {
+          "reference_frames": 896000,
+          "retained_frames": 896018,
+          "reference_pcm_sha256": "ed74411f527a67b0579d71b4029e2c2b85fb070ec366dd2bfd08f364cb63ccc3",
+          "pcm_sha256": "46977bf923d14e09c0a490e0246ee00c49e8cfa5fdfb1d6a107fa2a517eec8fa",
+          "capture_clock_difference_frames": 18
+        }
+      },
+      "oracle_unemitted_tail_frames": {
+        "microphone": 0,
+        "system": 0
+      },
+      "plan_sha256": "170453ca30065b7d6a40c9b5beaa4d33ba9c6afbc2a2300e9b5c3b178a305a67",
+      "reference_sha256": "968db4ebb227e4b437e9fe6ed465b5b798301c76ca6c1db91faa31a8e2669884",
+      "isolated_speaker_work": {
+        "device": "local CoreML CPU (pinned SDK configuration)",
+        "scope": "Isolated worker on exact retained mixed PCM; request JSON encoding and input mixing excluded from request timers; no concurrent ASR",
+        "preparation_seconds": 0.051356958923861384,
+        "source_pcm_sha256": {
+          "microphone.pcm": "f1f1f4bb2c2e00a2bd4db369169c8df1639a617969fbc9477c5f6ad00f25ac9b",
+          "system.pcm": "46977bf923d14e09c0a490e0246ee00c49e8cfa5fdfb1d6a107fa2a517eec8fa"
+        },
+        "setup_seconds": 0.031292041996493936,
+        "max_request_seconds": 0.01383408298715949,
+        "mean_request_seconds": 0.010617931275383422,
+        "audio_requests": 57,
+        "audio_request_wall_seconds": 0.6052220826968551,
+        "finalize_request_wall_seconds": 0.0042958748526871204,
+        "processed_input_seconds": 56.001125,
+        "first_request_seconds": 0.01383408298715949,
+        "warm_mean_request_seconds": 0.010560499994815993
+      }
+    },
+    {
+      "case": "alternating",
+      "reference_audio_seconds": 56.0,
+      "captured_audio_seconds": 56.001125,
+      "model": {
+        "device": "mps",
+        "name": "parakeet-ultra",
+        "revision": "510e6f5a1c4619f39c72b083c091476935734e65",
+        "runtime": "photon",
+        "source_url": "https://huggingface.co/moondream/parakeet-ultra"
+      },
+      "cold_process_to_first_text_s": 15.63552170805633,
+      "model_ready_observed_s": 2.2461043330840766,
+      "reported_asr_load_s": 1.3320844999980181,
+      "first_text_after_capture_s": 15.255985625088215,
+      "first_two_speakers_s": 28.834185833111405,
+      "stop_to_completed_s": 0.9602308329194784,
+      "warm_asr_call_p50_s": 0.351615791,
+      "warm_asr_call_p95_s": 0.6326835493999999,
+      "visible_update_gap_p95_s": 12.129742146120407,
+      "warm_latest_text_age_p95_s": 12.046155187301338,
+      "update_age_observations": 6,
+      "asr_calls": 24,
+      "asr_input_seconds": 155.4,
+      "asr_wall_s": 10.169203872,
+      "update_events": 21,
+      "update_bytes": 32419,
+      "reference_words": 118,
+      "word_errors": 3,
+      "wer": 0.025423728813559324,
+      "speaker_word_errors": 3,
+      "cpwer": 0.025423728813559324,
+      "labeled_word_fraction": 1.0,
+      "hypothesis_speakers": 2,
+      "arm": "hex",
+      "repetition": 1,
+      "run_directory": "target/hex-chunking/paired-v3/hex/alternating-1",
+      "source_audio": {
+        "microphone": {
+          "reference_frames": 896000,
+          "retained_frames": 896018,
+          "reference_pcm_sha256": "d2e5f380c6996a5f0c7b4356e7c109d87617a0ba0c9f0f575e82a8ab64807036",
+          "pcm_sha256": "f1f1f4bb2c2e00a2bd4db369169c8df1639a617969fbc9477c5f6ad00f25ac9b",
+          "capture_clock_difference_frames": 18,
+          "oracle_unemitted_tail_frames": 0,
+          "live_cuts_match_independent_oracle": true,
+          "live_cut_count": 5
+        },
+        "system": {
+          "reference_frames": 896000,
+          "retained_frames": 896018,
+          "reference_pcm_sha256": "ed74411f527a67b0579d71b4029e2c2b85fb070ec366dd2bfd08f364cb63ccc3",
+          "pcm_sha256": "46977bf923d14e09c0a490e0246ee00c49e8cfa5fdfb1d6a107fa2a517eec8fa",
+          "capture_clock_difference_frames": 18,
+          "oracle_unemitted_tail_frames": 0,
+          "live_cuts_match_independent_oracle": true,
+          "live_cut_count": 5
+        }
+      },
+      "oracle_unemitted_tail_frames": {
+        "microphone": 0,
+        "system": 0
+      },
+      "plan_sha256": "170453ca30065b7d6a40c9b5beaa4d33ba9c6afbc2a2300e9b5c3b178a305a67",
+      "reference_sha256": "968db4ebb227e4b437e9fe6ed465b5b798301c76ca6c1db91faa31a8e2669884",
+      "isolated_speaker_work": {
+        "device": "local CoreML CPU (pinned SDK configuration)",
+        "scope": "Isolated worker on exact retained mixed PCM; request JSON encoding and input mixing excluded from request timers; no concurrent ASR",
+        "preparation_seconds": 0.05116849998012185,
+        "source_pcm_sha256": {
+          "microphone.pcm": "f1f1f4bb2c2e00a2bd4db369169c8df1639a617969fbc9477c5f6ad00f25ac9b",
+          "system.pcm": "46977bf923d14e09c0a490e0246ee00c49e8cfa5fdfb1d6a107fa2a517eec8fa"
+        },
+        "setup_seconds": 0.028372291009873152,
+        "max_request_seconds": 0.01370516698807478,
+        "mean_request_seconds": 0.010607154243380615,
+        "audio_requests": 57,
+        "audio_request_wall_seconds": 0.6046077918726951,
+        "finalize_request_wall_seconds": 0.00435237493366003,
+        "processed_input_seconds": 56.001125,
+        "first_request_seconds": 0.01370516698807478,
+        "warm_mean_request_seconds": 0.010551832587225363
+      }
+    },
+    {
+      "case": "echo",
+      "reference_audio_seconds": 56.0,
+      "captured_audio_seconds": 56.0010625,
+      "model": {
+        "device": "mps",
+        "name": "parakeet-ultra",
+        "revision": "510e6f5a1c4619f39c72b083c091476935734e65",
+        "runtime": "photon",
+        "source_url": "https://huggingface.co/moondream/parakeet-ultra"
+      },
+      "cold_process_to_first_text_s": 14.954414792126045,
+      "model_ready_observed_s": 1.9775961670093238,
+      "reported_asr_load_s": 1.4463408328592777,
+      "first_text_after_capture_s": 14.929390541976318,
+      "first_two_speakers_s": 26.965490916976705,
+      "stop_to_completed_s": 2.7784161251038313,
+      "warm_asr_call_p50_s": 0.323131333,
+      "warm_asr_call_p95_s": 0.5952643083999998,
+      "visible_update_gap_p95_s": 12.253536354051903,
+      "warm_latest_text_age_p95_s": 6.844890089647379,
+      "update_age_observations": 4,
+      "asr_calls": 38,
+      "asr_input_seconds": 217.98,
+      "asr_wall_s": 12.741859502,
+      "update_events": 23,
+      "update_bytes": 36752,
+      "reference_words": 118,
+      "word_errors": 3,
+      "wer": 0.025423728813559324,
+      "speaker_word_errors": 3,
+      "cpwer": 0.025423728813559324,
+      "labeled_word_fraction": 1.0,
+      "hypothesis_speakers": 2,
+      "arm": "hex",
+      "repetition": 1,
+      "run_directory": "target/hex-chunking/paired-v3/hex/echo-1",
+      "source_audio": {
+        "microphone": {
+          "reference_frames": 896000,
+          "retained_frames": 896017,
+          "reference_pcm_sha256": "8d8d6ff1d52ddce1defa0fe400c9937304a9d7e874b793a0be4bca10e08bca74",
+          "pcm_sha256": "5995fdaa5bac7e0f1ac8f0cb9a7e240ee45e1392b0c35ebed20d2992c335a4c5",
+          "capture_clock_difference_frames": 17,
+          "oracle_unemitted_tail_frames": 0,
+          "live_cuts_match_independent_oracle": true,
+          "live_cut_count": 7
+        },
+        "system": {
+          "reference_frames": 896000,
+          "retained_frames": 896017,
+          "reference_pcm_sha256": "ed74411f527a67b0579d71b4029e2c2b85fb070ec366dd2bfd08f364cb63ccc3",
+          "pcm_sha256": "23e334e299292c104217686a9141c0ee212ec8b8cef20c87da05d1cd70a58ccb",
+          "capture_clock_difference_frames": 17,
+          "oracle_unemitted_tail_frames": 0,
+          "live_cuts_match_independent_oracle": true,
+          "live_cut_count": 5
+        }
+      },
+      "oracle_unemitted_tail_frames": {
+        "microphone": 0,
+        "system": 0
+      },
+      "plan_sha256": "f477384f758ebe41966c7882e85edfc6ea17c5ef22f37e26a3f578d9a59416c3",
+      "reference_sha256": "4492000a509e483f2f5a878b7ba3c664c7a2763bdb13e8ee3cffc713f0219239",
+      "isolated_speaker_work": {
+        "device": "local CoreML CPU (pinned SDK configuration)",
+        "scope": "Isolated worker on exact retained mixed PCM; request JSON encoding and input mixing excluded from request timers; no concurrent ASR",
+        "preparation_seconds": 0.05174437491223216,
+        "source_pcm_sha256": {
+          "microphone.pcm": "5995fdaa5bac7e0f1ac8f0cb9a7e240ee45e1392b0c35ebed20d2992c335a4c5",
+          "system.pcm": "23e334e299292c104217686a9141c0ee212ec8b8cef20c87da05d1cd70a58ccb"
+        },
+        "setup_seconds": 0.02938091685064137,
+        "max_request_seconds": 0.014012333936989307,
+        "mean_request_seconds": 0.010695638939770952,
+        "audio_requests": 57,
+        "audio_request_wall_seconds": 0.6096514195669442,
+        "finalize_request_wall_seconds": 0.0042612499091774225,
+        "processed_input_seconds": 56.0010625,
+        "first_request_seconds": 0.014012333936989307,
+        "warm_mean_request_seconds": 0.010636412243392053
+      }
+    },
+    {
+      "case": "echo",
+      "reference_audio_seconds": 56.0,
+      "captured_audio_seconds": 56.001125,
+      "model": {
+        "device": "mps",
+        "name": "parakeet-ultra",
+        "revision": "510e6f5a1c4619f39c72b083c091476935734e65",
+        "runtime": "photon",
+        "source_url": "https://huggingface.co/moondream/parakeet-ultra"
+      },
+      "cold_process_to_first_text_s": 5.441377749899402,
+      "model_ready_observed_s": 1.8720023748464882,
+      "reported_asr_load_s": 1.340365707874298,
+      "first_text_after_capture_s": 5.420415083877742,
+      "first_two_speakers_s": 18.09709791583009,
+      "stop_to_completed_s": 0.5627569579519331,
+      "warm_asr_call_p50_s": 0.247080875,
+      "warm_asr_call_p95_s": 0.41416143809999995,
+      "visible_update_gap_p95_s": 2.253961709095165,
+      "warm_latest_text_age_p95_s": 1.796056697575841,
+      "update_age_observations": 24,
+      "asr_calls": 64,
+      "asr_input_seconds": 277.19825,
+      "asr_wall_s": 16.778525837,
+      "update_events": 85,
+      "update_bytes": 102425,
+      "reference_words": 118,
+      "word_errors": 4,
+      "wer": 0.03389830508474576,
+      "speaker_word_errors": 4,
+      "cpwer": 0.03389830508474576,
+      "labeled_word_fraction": 1.0,
+      "hypothesis_speakers": 2,
+      "arm": "control",
+      "repetition": 1,
+      "run_directory": "target/hex-chunking/paired-v3/control/echo-1",
+      "source_audio": {
+        "microphone": {
+          "reference_frames": 896000,
+          "retained_frames": 896018,
+          "reference_pcm_sha256": "8d8d6ff1d52ddce1defa0fe400c9937304a9d7e874b793a0be4bca10e08bca74",
+          "pcm_sha256": "e61a05aa8ff342e6fd4186a657858019174698a9b0c0a6c85bb513caabbfe6b8",
+          "capture_clock_difference_frames": 18
+        },
+        "system": {
+          "reference_frames": 896000,
+          "retained_frames": 896018,
+          "reference_pcm_sha256": "ed74411f527a67b0579d71b4029e2c2b85fb070ec366dd2bfd08f364cb63ccc3",
+          "pcm_sha256": "1ca93c476613d2c98a63ba4f36a5e19e7088d74fb45a182ca0136fa56b3bb94a",
+          "capture_clock_difference_frames": 18
+        }
+      },
+      "oracle_unemitted_tail_frames": {
+        "microphone": 0,
+        "system": 0
+      },
+      "plan_sha256": "f477384f758ebe41966c7882e85edfc6ea17c5ef22f37e26a3f578d9a59416c3",
+      "reference_sha256": "4492000a509e483f2f5a878b7ba3c664c7a2763bdb13e8ee3cffc713f0219239",
+      "isolated_speaker_work": {
+        "device": "local CoreML CPU (pinned SDK configuration)",
+        "scope": "Isolated worker on exact retained mixed PCM; request JSON encoding and input mixing excluded from request timers; no concurrent ASR",
+        "preparation_seconds": 0.051853292156010866,
+        "source_pcm_sha256": {
+          "microphone.pcm": "e61a05aa8ff342e6fd4186a657858019174698a9b0c0a6c85bb513caabbfe6b8",
+          "system.pcm": "1ca93c476613d2c98a63ba4f36a5e19e7088d74fb45a182ca0136fa56b3bb94a"
+        },
+        "setup_seconds": 0.028733582934364676,
+        "max_request_seconds": 0.013851041905581951,
+        "mean_request_seconds": 0.010754198003396914,
+        "audio_requests": 57,
+        "audio_request_wall_seconds": 0.6129892861936241,
+        "finalize_request_wall_seconds": 0.004347416805103421,
+        "processed_input_seconds": 56.001125,
+        "first_request_seconds": 0.013851041905581951,
+        "warm_mean_request_seconds": 0.010698897219429324
+      }
+    },
+    {
+      "case": "overlap",
+      "reference_audio_seconds": 47.0,
+      "captured_audio_seconds": 47.001125,
+      "model": {
+        "device": "mps",
+        "name": "parakeet-ultra",
+        "revision": "510e6f5a1c4619f39c72b083c091476935734e65",
+        "runtime": "photon",
+        "source_url": "https://huggingface.co/moondream/parakeet-ultra"
+      },
+      "cold_process_to_first_text_s": 5.445512333186343,
+      "model_ready_observed_s": 1.8038722081109881,
+      "reported_asr_load_s": 1.2736481667961925,
+      "first_text_after_capture_s": 5.42622512509115,
+      "first_two_speakers_s": 19.025950708193704,
+      "stop_to_completed_s": 0.548390791984275,
+      "warm_asr_call_p50_s": 0.230676563,
+      "warm_asr_call_p95_s": 0.40103710375,
+      "visible_update_gap_p95_s": 2.1994720832211896,
+      "warm_latest_text_age_p95_s": 2.3156713563599625,
+      "update_age_observations": 20,
+      "asr_calls": 57,
+      "asr_input_seconds": 198.989125,
+      "asr_wall_s": 12.699547665999999,
+      "update_events": 70,
+      "update_bytes": 86069,
+      "reference_words": 118,
+      "word_errors": null,
+      "wer": null,
+      "speaker_word_errors": 44,
+      "cpwer": 0.3728813559322034,
+      "labeled_word_fraction": 0.8360655737704918,
+      "hypothesis_speakers": 2,
+      "arm": "control",
+      "repetition": 1,
+      "run_directory": "target/hex-chunking/paired-v3/control/overlap-1",
+      "source_audio": {
+        "microphone": {
+          "reference_frames": 752000,
+          "retained_frames": 752018,
+          "reference_pcm_sha256": "ed022cc8bd7927f93986cc51ff4c612b64aef35f623e046ef815ba60e4007788",
+          "pcm_sha256": "5d4853a101b0cdc28910edf371e4807770ab4a8e43f6eb6f81fcfe5531edcd31",
+          "capture_clock_difference_frames": 18
+        },
+        "system": {
+          "reference_frames": 752000,
+          "retained_frames": 752018,
+          "reference_pcm_sha256": "ed19432747f4e3e1fa71990751675a924e95173190b8bc5e03ddb25f081899e4",
+          "pcm_sha256": "ba3e14f58a66e52b14c9ee8bfb02b6fc6d9230f2a20f65fc65cf9462e3477cd6",
+          "capture_clock_difference_frames": 18
+        }
+      },
+      "oracle_unemitted_tail_frames": {
+        "microphone": 0,
+        "system": 0
+      },
+      "plan_sha256": "6c40ac1a249222f92b68719667f33d58cd4e7770143f00d2d1a0bcccbd026e2e",
+      "reference_sha256": "c67f5b66454664eb9f2d716914ddc8a30945ba77e1d98ac97a018bca594e6dd4",
+      "isolated_speaker_work": {
+        "device": "local CoreML CPU (pinned SDK configuration)",
+        "scope": "Isolated worker on exact retained mixed PCM; request JSON encoding and input mixing excluded from request timers; no concurrent ASR",
+        "preparation_seconds": 0.04333900008350611,
+        "source_pcm_sha256": {
+          "microphone.pcm": "5d4853a101b0cdc28910edf371e4807770ab4a8e43f6eb6f81fcfe5531edcd31",
+          "system.pcm": "ba3e14f58a66e52b14c9ee8bfb02b6fc6d9230f2a20f65fc65cf9462e3477cd6"
+        },
+        "setup_seconds": 0.028447291115298867,
+        "max_request_seconds": 0.013875833014026284,
+        "mean_request_seconds": 0.010815792595773624,
+        "audio_requests": 48,
+        "audio_request_wall_seconds": 0.519158044597134,
+        "finalize_request_wall_seconds": 0.0044036670587956905,
+        "processed_input_seconds": 47.001125,
+        "first_request_seconds": 0.013875833014026284,
+        "warm_mean_request_seconds": 0.010750685352832079
+      }
+    },
+    {
+      "case": "overlap",
+      "reference_audio_seconds": 47.0,
+      "captured_audio_seconds": 47.0010625,
+      "model": {
+        "device": "mps",
+        "name": "parakeet-ultra",
+        "revision": "510e6f5a1c4619f39c72b083c091476935734e65",
+        "runtime": "photon",
+        "source_url": "https://huggingface.co/moondream/parakeet-ultra"
+      },
+      "cold_process_to_first_text_s": 15.260789375053719,
+      "model_ready_observed_s": 1.8828791659325361,
+      "reported_asr_load_s": 1.3409935410600156,
+      "first_text_after_capture_s": 15.238586249994114,
+      "first_two_speakers_s": 25.372062541078776,
+      "stop_to_completed_s": 0.9572321251034737,
+      "warm_asr_call_p50_s": 0.253517875,
+      "warm_asr_call_p95_s": 0.5586169085499999,
+      "visible_update_gap_p95_s": 9.925203958246856,
+      "warm_latest_text_age_p95_s": 8.118247366556897,
+      "update_age_observations": 5,
+      "asr_calls": 29,
+      "asr_input_seconds": 132.28,
+      "asr_wall_s": 8.669421044,
+      "update_events": 19,
+      "update_bytes": 29119,
+      "reference_words": 118,
+      "word_errors": null,
+      "wer": null,
+      "speaker_word_errors": 46,
+      "cpwer": 0.3898305084745763,
+      "labeled_word_fraction": 0.8305084745762712,
+      "hypothesis_speakers": 2,
+      "arm": "hex",
+      "repetition": 1,
+      "run_directory": "target/hex-chunking/paired-v3/hex/overlap-1",
+      "source_audio": {
+        "microphone": {
+          "reference_frames": 752000,
+          "retained_frames": 752017,
+          "reference_pcm_sha256": "ed022cc8bd7927f93986cc51ff4c612b64aef35f623e046ef815ba60e4007788",
+          "pcm_sha256": "e78fd3b0f3c463606385dbfbed28277e871155220722c2e514db1ab56d845012",
+          "capture_clock_difference_frames": 17,
+          "oracle_unemitted_tail_frames": 0,
+          "live_cuts_match_independent_oracle": true,
+          "live_cut_count": 5
+        },
+        "system": {
+          "reference_frames": 752000,
+          "retained_frames": 752017,
+          "reference_pcm_sha256": "ed19432747f4e3e1fa71990751675a924e95173190b8bc5e03ddb25f081899e4",
+          "pcm_sha256": "144e5c6fd6673db354bfb5bd1f47a59146f01eddccf933aaea8f91eeee15c6a3",
+          "capture_clock_difference_frames": 17,
+          "oracle_unemitted_tail_frames": 0,
+          "live_cuts_match_independent_oracle": true,
+          "live_cut_count": 5
+        }
+      },
+      "oracle_unemitted_tail_frames": {
+        "microphone": 0,
+        "system": 0
+      },
+      "plan_sha256": "6c40ac1a249222f92b68719667f33d58cd4e7770143f00d2d1a0bcccbd026e2e",
+      "reference_sha256": "c67f5b66454664eb9f2d716914ddc8a30945ba77e1d98ac97a018bca594e6dd4",
+      "isolated_speaker_work": {
+        "device": "local CoreML CPU (pinned SDK configuration)",
+        "scope": "Isolated worker on exact retained mixed PCM; request JSON encoding and input mixing excluded from request timers; no concurrent ASR",
+        "preparation_seconds": 0.04295725002884865,
+        "source_pcm_sha256": {
+          "microphone.pcm": "e78fd3b0f3c463606385dbfbed28277e871155220722c2e514db1ab56d845012",
+          "system.pcm": "144e5c6fd6673db354bfb5bd1f47a59146f01eddccf933aaea8f91eeee15c6a3"
+        },
+        "setup_seconds": 0.0282493329141289,
+        "max_request_seconds": 0.015950291883200407,
+        "mean_request_seconds": 0.011234743142267689,
+        "audio_requests": 48,
+        "audio_request_wall_seconds": 0.5392676708288491,
+        "finalize_request_wall_seconds": 0.0042345409747213125,
+        "processed_input_seconds": 47.0010625,
+        "first_request_seconds": 0.013983124867081642,
+        "warm_mean_request_seconds": 0.011176266935356755
+      }
+    },
+    {
+      "case": "pauses",
+      "reference_audio_seconds": 65.0,
+      "captured_audio_seconds": 65.0004375,
+      "model": {
+        "device": "mps",
+        "name": "parakeet-ultra",
+        "revision": "510e6f5a1c4619f39c72b083c091476935734e65",
+        "runtime": "photon",
+        "source_url": "https://huggingface.co/moondream/parakeet-ultra"
+      },
+      "cold_process_to_first_text_s": 15.131175874965265,
+      "model_ready_observed_s": 1.823961375048384,
+      "reported_asr_load_s": 1.2974492080975324,
+      "first_text_after_capture_s": 15.109432833036408,
+      "first_two_speakers_s": 28.66341737494804,
+      "stop_to_completed_s": 1.2923180421348661,
+      "warm_asr_call_p50_s": 0.2534840625,
+      "warm_asr_call_p95_s": 0.55779722555,
+      "visible_update_gap_p95_s": 14.325567791471258,
+      "warm_latest_text_age_p95_s": 12.455717237386851,
+      "update_age_observations": 7,
+      "asr_calls": 29,
+      "asr_input_seconds": 148.0,
+      "asr_wall_s": 8.853036503,
+      "update_events": 26,
+      "update_bytes": 36191,
+      "reference_words": 118,
+      "word_errors": 4,
+      "wer": 0.03389830508474576,
+      "speaker_word_errors": 4,
+      "cpwer": 0.03389830508474576,
+      "labeled_word_fraction": 1.0,
+      "hypothesis_speakers": 2,
+      "arm": "hex",
+      "repetition": 1,
+      "run_directory": "target/hex-chunking/paired-v3/hex/pauses-1",
+      "source_audio": {
+        "microphone": {
+          "reference_frames": 1040000,
+          "retained_frames": 1040007,
+          "reference_pcm_sha256": "cafd54c9648957b580cf489475731a0479ffd55f407464ff47d8dccf6e49bc5b",
+          "pcm_sha256": "1402c649cf51c89be73f11a69b9184ce0ca5d4847d0e5a0f05d5e7e877f9d2f6",
+          "capture_clock_difference_frames": 7,
+          "oracle_unemitted_tail_frames": 0,
+          "live_cuts_match_independent_oracle": true,
+          "live_cut_count": 6
+        },
+        "system": {
+          "reference_frames": 1040000,
+          "retained_frames": 1040007,
+          "reference_pcm_sha256": "8d676d69a5adf3500a5c8020340f27272a6f008964c94b877ff7668ae9b021bf",
+          "pcm_sha256": "dac8d099e69ae0c46d5de0bd55dbbc9f94a219ba273c8832cf586afec0ed1196",
+          "capture_clock_difference_frames": 7,
+          "oracle_unemitted_tail_frames": 0,
+          "live_cuts_match_independent_oracle": true,
+          "live_cut_count": 7
+        }
+      },
+      "oracle_unemitted_tail_frames": {
+        "microphone": 0,
+        "system": 0
+      },
+      "plan_sha256": "8b890871ca69ed372f2bc7dc6c726308345a5aa1bba49f8db0205d294faab685",
+      "reference_sha256": "80b15ed49f7234da189eebaee963620788ad23b747010902c2caa40f6fd19603",
+      "isolated_speaker_work": {
+        "device": "local CoreML CPU (pinned SDK configuration)",
+        "scope": "Isolated worker on exact retained mixed PCM; request JSON encoding and input mixing excluded from request timers; no concurrent ASR",
+        "preparation_seconds": 0.058572833891958,
+        "source_pcm_sha256": {
+          "microphone.pcm": "1402c649cf51c89be73f11a69b9184ce0ca5d4847d0e5a0f05d5e7e877f9d2f6",
+          "system.pcm": "dac8d099e69ae0c46d5de0bd55dbbc9f94a219ba273c8832cf586afec0ed1196"
+        },
+        "setup_seconds": 0.02777012507431209,
+        "max_request_seconds": 0.013967375038191676,
+        "mean_request_seconds": 0.010329670427987972,
+        "audio_requests": 66,
+        "audio_request_wall_seconds": 0.6817582482472062,
+        "finalize_request_wall_seconds": 0.0043310001492500305,
+        "processed_input_seconds": 65.0004375,
+        "first_request_seconds": 0.013967375038191676,
+        "warm_mean_request_seconds": 0.010273705741677146
+      }
+    },
+    {
+      "case": "pauses",
+      "reference_audio_seconds": 65.0,
+      "captured_audio_seconds": 65.000375,
+      "model": {
+        "device": "mps",
+        "name": "parakeet-ultra",
+        "revision": "510e6f5a1c4619f39c72b083c091476935734e65",
+        "runtime": "photon",
+        "source_url": "https://huggingface.co/moondream/parakeet-ultra"
+      },
+      "cold_process_to_first_text_s": 5.303213624982163,
+      "model_ready_observed_s": 1.9323159998748451,
+      "reported_asr_load_s": 1.3301165408920497,
+      "first_text_after_capture_s": 5.27839779201895,
+      "first_two_speakers_s": 22.331530290888622,
+      "stop_to_completed_s": 0.4118038748856634,
+      "warm_asr_call_p50_s": 0.266074125,
+      "warm_asr_call_p95_s": 0.4123135790499999,
+      "visible_update_gap_p95_s": 4.238202458480373,
+      "warm_latest_text_age_p95_s": 2.1171325565548607,
+      "update_age_observations": 19,
+      "asr_calls": 55,
+      "asr_input_seconds": 234.462,
+      "asr_wall_s": 14.792644618,
+      "update_events": 91,
+      "update_bytes": 103594,
+      "reference_words": 118,
+      "word_errors": 7,
+      "wer": 0.059322033898305086,
+      "speaker_word_errors": 7,
+      "cpwer": 0.059322033898305086,
+      "labeled_word_fraction": 1.0,
+      "hypothesis_speakers": 2,
+      "arm": "control",
+      "repetition": 1,
+      "run_directory": "target/hex-chunking/paired-v3/control/pauses-1",
+      "source_audio": {
+        "microphone": {
+          "reference_frames": 1040000,
+          "retained_frames": 1040006,
+          "reference_pcm_sha256": "cafd54c9648957b580cf489475731a0479ffd55f407464ff47d8dccf6e49bc5b",
+          "pcm_sha256": "b6d489b40800ff27c9b0af2b1a26124bf75f4535426a337d8493536c2a7199a2",
+          "capture_clock_difference_frames": 6
+        },
+        "system": {
+          "reference_frames": 1040000,
+          "retained_frames": 1040006,
+          "reference_pcm_sha256": "8d676d69a5adf3500a5c8020340f27272a6f008964c94b877ff7668ae9b021bf",
+          "pcm_sha256": "22cf73c211579795eba1c5f586c7416bc953defbd0d3b0aa57acdff95f9a8120",
+          "capture_clock_difference_frames": 6
+        }
+      },
+      "oracle_unemitted_tail_frames": {
+        "microphone": 0,
+        "system": 0
+      },
+      "plan_sha256": "8b890871ca69ed372f2bc7dc6c726308345a5aa1bba49f8db0205d294faab685",
+      "reference_sha256": "80b15ed49f7234da189eebaee963620788ad23b747010902c2caa40f6fd19603",
+      "isolated_speaker_work": {
+        "device": "local CoreML CPU (pinned SDK configuration)",
+        "scope": "Isolated worker on exact retained mixed PCM; request JSON encoding and input mixing excluded from request timers; no concurrent ASR",
+        "preparation_seconds": 0.058971457881852984,
+        "source_pcm_sha256": {
+          "microphone.pcm": "b6d489b40800ff27c9b0af2b1a26124bf75f4535426a337d8493536c2a7199a2",
+          "system.pcm": "22cf73c211579795eba1c5f586c7416bc953defbd0d3b0aa57acdff95f9a8120"
+        },
+        "setup_seconds": 0.028142540948465466,
+        "max_request_seconds": 0.014169375179335475,
+        "mean_request_seconds": 0.011396926767757219,
+        "audio_requests": 66,
+        "audio_request_wall_seconds": 0.7521971666719764,
+        "finalize_request_wall_seconds": 0.004335958044975996,
+        "processed_input_seconds": 65.000375,
+        "first_request_seconds": 0.014126749942079186,
+        "warm_mean_request_seconds": 0.011354929488152265
+      }
+    },
+    {
+      "case": "long",
+      "reference_audio_seconds": 336.0,
+      "captured_audio_seconds": 336.001125,
+      "model": {
+        "device": "mps",
+        "name": "parakeet-ultra",
+        "revision": "510e6f5a1c4619f39c72b083c091476935734e65",
+        "runtime": "photon",
+        "source_url": "https://huggingface.co/moondream/parakeet-ultra"
+      },
+      "cold_process_to_first_text_s": 5.713196249911562,
+      "model_ready_observed_s": 1.8804423748515546,
+      "reported_asr_load_s": 1.3436515831854194,
+      "first_text_after_capture_s": 5.690266042016447,
+      "first_two_speakers_s": 18.124126374954358,
+      "stop_to_completed_s": 0.41983395791612566,
+      "warm_asr_call_p50_s": 0.189662188,
+      "warm_asr_call_p95_s": 0.544946115,
+      "visible_update_gap_p95_s": 4.042069441638887,
+      "warm_latest_text_age_p95_s": 3.254590482590719,
+      "update_age_observations": 130,
+      "asr_calls": 337,
+      "asr_input_seconds": 1204.283125,
+      "asr_wall_s": 79.889572039,
+      "update_events": 527,
+      "update_bytes": 639783,
+      "reference_words": 708,
+      "word_errors": 34,
+      "wer": 0.0480225988700565,
+      "speaker_word_errors": 34,
+      "cpwer": 0.0480225988700565,
+      "labeled_word_fraction": 0.9972602739726028,
+      "hypothesis_speakers": 2,
+      "arm": "control",
+      "repetition": 1,
+      "run_directory": "target/hex-chunking/paired-v3/control/long-1",
+      "source_audio": {
+        "microphone": {
+          "reference_frames": 5376000,
+          "retained_frames": 5376018,
+          "reference_pcm_sha256": "bbb058e49bfc38557f2f698710d177c28d6691d4fd20f59b242bdd76c2a9a7a4",
+          "pcm_sha256": "a21d8b9c6a1aa85750283e3709f6703884c3075ca276296bcf70bb0521077f9a",
+          "capture_clock_difference_frames": 18
+        },
+        "system": {
+          "reference_frames": 5376000,
+          "retained_frames": 5376018,
+          "reference_pcm_sha256": "1f2c9abd635319861709673c566acb6863002aefa160c282bdbdddd05d13e85b",
+          "pcm_sha256": "b2c9c1953fc7d882f178f0be41389a06a4c2073f3de0b6c242ceca8b94dd6a76",
+          "capture_clock_difference_frames": 18
+        }
+      },
+      "oracle_unemitted_tail_frames": {
+        "microphone": 0,
+        "system": 0
+      },
+      "plan_sha256": "56d5ae1a9378cebb4d5a050ec86e86c2a3d0dbb1a26067e5dceced4ae11b1dcb",
+      "reference_sha256": "1bad880cc1315ae08ce6892fcdcf861b605ebc9ddbe6e5865a02381df094cf76",
+      "isolated_speaker_work": {
+        "device": "local CoreML CPU (pinned SDK configuration)",
+        "scope": "Isolated worker on exact retained mixed PCM; request JSON encoding and input mixing excluded from request timers; no concurrent ASR",
+        "preparation_seconds": 0.30273370910435915,
+        "source_pcm_sha256": {
+          "microphone.pcm": "a21d8b9c6a1aa85750283e3709f6703884c3075ca276296bcf70bb0521077f9a",
+          "system.pcm": "b2c9c1953fc7d882f178f0be41389a06a4c2073f3de0b6c242ceca8b94dd6a76"
+        },
+        "setup_seconds": 0.02861750009469688,
+        "max_request_seconds": 0.020561915822327137,
+        "mean_request_seconds": 0.010986694465709148,
+        "audio_requests": 337,
+        "audio_request_wall_seconds": 3.702516034943983,
+        "finalize_request_wall_seconds": 0.0043319580145180225,
+        "processed_input_seconds": 336.001125,
+        "first_request_seconds": 0.013854583958163857,
+        "warm_mean_request_seconds": 0.010978159080314938
+      }
+    },
+    {
+      "case": "long",
+      "reference_audio_seconds": 336.0,
+      "captured_audio_seconds": 336.001125,
+      "model": {
+        "device": "mps",
+        "name": "parakeet-ultra",
+        "revision": "510e6f5a1c4619f39c72b083c091476935734e65",
+        "runtime": "photon",
+        "source_url": "https://huggingface.co/moondream/parakeet-ultra"
+      },
+      "cold_process_to_first_text_s": 15.220323415938765,
+      "model_ready_observed_s": 2.5554485409520566,
+      "reported_asr_load_s": 1.8463177918456495,
+      "first_text_after_capture_s": 15.179949166020378,
+      "first_two_speakers_s": 28.25732049997896,
+      "stop_to_completed_s": 0.5145945409312844,
+      "warm_asr_call_p50_s": 0.225001375,
+      "warm_asr_call_p95_s": 0.45893486459999994,
+      "visible_update_gap_p95_s": 12.897443929221481,
+      "warm_latest_text_age_p95_s": 11.929570442915429,
+      "update_age_observations": 48,
+      "asr_calls": 181,
+      "asr_input_seconds": 942.78,
+      "asr_wall_s": 43.194409211,
+      "update_events": 152,
+      "update_bytes": 226990,
+      "reference_words": 708,
+      "word_errors": 21,
+      "wer": 0.029661016949152543,
+      "speaker_word_errors": 21,
+      "cpwer": 0.029661016949152543,
+      "labeled_word_fraction": 0.997179125528914,
+      "hypothesis_speakers": 2,
+      "arm": "hex",
+      "repetition": 1,
+      "run_directory": "target/hex-chunking/paired-v3/hex/long-1",
+      "source_audio": {
+        "microphone": {
+          "reference_frames": 5376000,
+          "retained_frames": 5376018,
+          "reference_pcm_sha256": "bbb058e49bfc38557f2f698710d177c28d6691d4fd20f59b242bdd76c2a9a7a4",
+          "pcm_sha256": "1910352158c0a39db4edff1165c8a8050f74c98074af897bd727c597e4fdd09f",
+          "capture_clock_difference_frames": 18,
+          "oracle_unemitted_tail_frames": 0,
+          "live_cuts_match_independent_oracle": true,
+          "live_cut_count": 28
+        },
+        "system": {
+          "reference_frames": 5376000,
+          "retained_frames": 5376018,
+          "reference_pcm_sha256": "1f2c9abd635319861709673c566acb6863002aefa160c282bdbdddd05d13e85b",
+          "pcm_sha256": "988f11621602b0c08490c3b0d0577a1cd10e2b850849131b2ae4e8264f51f107",
+          "capture_clock_difference_frames": 18,
+          "oracle_unemitted_tail_frames": 0,
+          "live_cuts_match_independent_oracle": true,
+          "live_cut_count": 30
+        }
+      },
+      "oracle_unemitted_tail_frames": {
+        "microphone": 0,
+        "system": 0
+      },
+      "plan_sha256": "56d5ae1a9378cebb4d5a050ec86e86c2a3d0dbb1a26067e5dceced4ae11b1dcb",
+      "reference_sha256": "1bad880cc1315ae08ce6892fcdcf861b605ebc9ddbe6e5865a02381df094cf76",
+      "isolated_speaker_work": {
+        "device": "local CoreML CPU (pinned SDK configuration)",
+        "scope": "Isolated worker on exact retained mixed PCM; request JSON encoding and input mixing excluded from request timers; no concurrent ASR",
+        "preparation_seconds": 0.30104245780967176,
+        "source_pcm_sha256": {
+          "microphone.pcm": "1910352158c0a39db4edff1165c8a8050f74c98074af897bd727c597e4fdd09f",
+          "system.pcm": "988f11621602b0c08490c3b0d0577a1cd10e2b850849131b2ae4e8264f51f107"
+        },
+        "setup_seconds": 0.028696124907583,
+        "max_request_seconds": 0.01942483289167285,
+        "mean_request_seconds": 0.010962414173879149,
+        "audio_requests": 337,
+        "audio_request_wall_seconds": 3.6943335765972733,
+        "finalize_request_wall_seconds": 0.00440208287909627,
+        "processed_input_seconds": 336.001125,
+        "first_request_seconds": 0.014199458062648773,
+        "warm_mean_request_seconds": 0.010952780114686382
+      }
+    },
+    {
+      "case": "three-voices",
+      "reference_audio_seconds": 71.735,
+      "captured_audio_seconds": 71.7355,
+      "model": {
+        "device": "mps",
+        "name": "parakeet-ultra",
+        "revision": "510e6f5a1c4619f39c72b083c091476935734e65",
+        "runtime": "photon",
+        "source_url": "https://huggingface.co/moondream/parakeet-ultra"
+      },
+      "cold_process_to_first_text_s": 15.157728457823396,
+      "model_ready_observed_s": 1.9385992498137057,
+      "reported_asr_load_s": 1.397182583110407,
+      "first_text_after_capture_s": 15.138029374880716,
+      "first_two_speakers_s": 28.179213374853134,
+      "stop_to_completed_s": 1.2413927498273551,
+      "warm_asr_call_p50_s": 0.31598760400000003,
+      "warm_asr_call_p95_s": 0.57392686255,
+      "visible_update_gap_p95_s": 11.552798889472614,
+      "warm_latest_text_age_p95_s": 8.918579371436492,
+      "update_age_observations": 7,
+      "asr_calls": 39,
+      "asr_input_seconds": 248.59,
+      "asr_wall_s": 12.794598576,
+      "update_events": 36,
+      "update_bytes": 52809,
+      "reference_words": 166,
+      "word_errors": 3,
+      "wer": 0.018072289156626505,
+      "speaker_word_errors": 3,
+      "cpwer": 0.018072289156626505,
+      "labeled_word_fraction": 1.0,
+      "hypothesis_speakers": 3,
+      "arm": "hex",
+      "repetition": 1,
+      "run_directory": "target/hex-chunking/paired-v3/hex/three-voices-1",
+      "source_audio": {
+        "microphone": {
+          "reference_frames": 1147760,
+          "retained_frames": 1147768,
+          "reference_pcm_sha256": "c0d910f39cf5c69e6c282740b4a57e27920da07d47fce49219570d392d317ff8",
+          "pcm_sha256": "874cd9bd107af5a48dab755c8ea6125185adeb5d4764aaeae5d741f332b9dea2",
+          "capture_clock_difference_frames": 8,
+          "oracle_unemitted_tail_frames": 0,
+          "live_cuts_match_independent_oracle": true,
+          "live_cut_count": 6
+        },
+        "system": {
+          "reference_frames": 1147760,
+          "retained_frames": 1147768,
+          "reference_pcm_sha256": "5422ce1e48cb9996e8a7027752d2efc0c16fca7a32bcc04ab3f46f27ddd50db9",
+          "pcm_sha256": "4c577d568db52a3ae4dae9a78be650c2ae08fc2d0e37ddf5fc982eab97bdc082",
+          "capture_clock_difference_frames": 8,
+          "oracle_unemitted_tail_frames": 0,
+          "live_cuts_match_independent_oracle": true,
+          "live_cut_count": 7
+        }
+      },
+      "oracle_unemitted_tail_frames": {
+        "microphone": 0,
+        "system": 0
+      },
+      "plan_sha256": "aca9f54b7f8a56768e1407af137ccf783a606027fac6b796ec0a94be0e0720f1",
+      "reference_sha256": "9ec9b3a2e010e682c01430957bdacbf976380473cfc380071730e262cde429c8",
+      "isolated_speaker_work": {
+        "device": "local CoreML CPU (pinned SDK configuration)",
+        "scope": "Isolated worker on exact retained mixed PCM; request JSON encoding and input mixing excluded from request timers; no concurrent ASR",
+        "preparation_seconds": 0.06372141605243087,
+        "source_pcm_sha256": {
+          "microphone.pcm": "874cd9bd107af5a48dab755c8ea6125185adeb5d4764aaeae5d741f332b9dea2",
+          "system.pcm": "4c577d568db52a3ae4dae9a78be650c2ae08fc2d0e37ddf5fc982eab97bdc082"
+        },
+        "setup_seconds": 0.02874237485229969,
+        "max_request_seconds": 0.013782541966065764,
+        "mean_request_seconds": 0.01075040222106812,
+        "audio_requests": 72,
+        "audio_request_wall_seconds": 0.7740289599169046,
+        "finalize_request_wall_seconds": 0.004253457998856902,
+        "processed_input_seconds": 71.7355,
+        "first_request_seconds": 0.013782541966065764,
+        "warm_mean_request_seconds": 0.010707696027476604
+      }
+    },
+    {
+      "case": "three-voices",
+      "reference_audio_seconds": 71.735,
+      "captured_audio_seconds": 71.736125,
+      "model": {
+        "device": "mps",
+        "name": "parakeet-ultra",
+        "revision": "510e6f5a1c4619f39c72b083c091476935734e65",
+        "runtime": "photon",
+        "source_url": "https://huggingface.co/moondream/parakeet-ultra"
+      },
+      "cold_process_to_first_text_s": 5.306849082931876,
+      "model_ready_observed_s": 1.8716179579496384,
+      "reported_asr_load_s": 1.3468996668234468,
+      "first_text_after_capture_s": 5.288247124990448,
+      "first_two_speakers_s": 18.120346582960337,
+      "stop_to_completed_s": 0.4239076250232756,
+      "warm_asr_call_p50_s": 0.248163521,
+      "warm_asr_call_p95_s": 0.4014952723,
+      "visible_update_gap_p95_s": 4.074676629528404,
+      "warm_latest_text_age_p95_s": 3.463079415867103,
+      "update_age_observations": 25,
+      "asr_calls": 65,
+      "asr_input_seconds": 265.548125,
+      "asr_wall_s": 17.215380036,
+      "update_events": 117,
+      "update_bytes": 132884,
+      "reference_words": 166,
+      "word_errors": 4,
+      "wer": 0.024096385542168676,
+      "speaker_word_errors": 4,
+      "cpwer": 0.024096385542168676,
+      "labeled_word_fraction": 1.0,
+      "hypothesis_speakers": 3,
+      "arm": "control",
+      "repetition": 1,
+      "run_directory": "target/hex-chunking/paired-v3/control/three-voices-1",
+      "source_audio": {
+        "microphone": {
+          "reference_frames": 1147760,
+          "retained_frames": 1147778,
+          "reference_pcm_sha256": "c0d910f39cf5c69e6c282740b4a57e27920da07d47fce49219570d392d317ff8",
+          "pcm_sha256": "a174fb0ab3b52204b3d44d27d6ce1bb94af0f7a8a693c0dee7326d29b92898aa",
+          "capture_clock_difference_frames": 18
+        },
+        "system": {
+          "reference_frames": 1147760,
+          "retained_frames": 1147778,
+          "reference_pcm_sha256": "5422ce1e48cb9996e8a7027752d2efc0c16fca7a32bcc04ab3f46f27ddd50db9",
+          "pcm_sha256": "f1eb3d29e05bb5975788999caf26518e0c2dbccfd62928638664b67556afaab0",
+          "capture_clock_difference_frames": 18
+        }
+      },
+      "oracle_unemitted_tail_frames": {
+        "microphone": 0,
+        "system": 0
+      },
+      "plan_sha256": "aca9f54b7f8a56768e1407af137ccf783a606027fac6b796ec0a94be0e0720f1",
+      "reference_sha256": "9ec9b3a2e010e682c01430957bdacbf976380473cfc380071730e262cde429c8",
+      "isolated_speaker_work": {
+        "device": "local CoreML CPU (pinned SDK configuration)",
+        "scope": "Isolated worker on exact retained mixed PCM; request JSON encoding and input mixing excluded from request timers; no concurrent ASR",
+        "preparation_seconds": 0.06406433414667845,
+        "source_pcm_sha256": {
+          "microphone.pcm": "a174fb0ab3b52204b3d44d27d6ce1bb94af0f7a8a693c0dee7326d29b92898aa",
+          "system.pcm": "f1eb3d29e05bb5975788999caf26518e0c2dbccfd62928638664b67556afaab0"
+        },
+        "setup_seconds": 0.028435457963496447,
+        "max_request_seconds": 0.013899582903832197,
+        "mean_request_seconds": 0.01078843808823472,
+        "audio_requests": 72,
+        "audio_request_wall_seconds": 0.7767675423528999,
+        "finalize_request_wall_seconds": 0.004295082995668054,
+        "processed_input_seconds": 71.736125,
+        "first_request_seconds": 0.013899582903832197,
+        "warm_mean_request_seconds": 0.010744619147169968
+      }
+    }
+  ],
+  "acceptance": {
+    "checks": [
+      {
+        "case": "alternating",
+        "repetition": 1,
+        "check": "word_errors",
+        "passed": true,
+        "control": 6,
+        "candidate": 3
+      },
+      {
+        "case": "alternating",
+        "repetition": 1,
+        "check": "speaker_word_errors",
+        "passed": true,
+        "control": 6,
+        "candidate": 3
+      },
+      {
+        "case": "alternating",
+        "repetition": 1,
+        "check": "labeled_coverage",
+        "passed": true
+      },
+      {
+        "case": "alternating",
+        "repetition": 1,
+        "check": "speaker_count",
+        "passed": true
+      },
+      {
+        "case": "alternating",
+        "repetition": 1,
+        "check": "cold_process_to_first_text_s",
+        "passed": false,
+        "control": 5.5221662919502705,
+        "candidate": 15.63552170805633
+      },
+      {
+        "case": "alternating",
+        "repetition": 1,
+        "check": "first_two_speakers_s",
+        "passed": false,
+        "control": 18.113700958900154,
+        "candidate": 28.834185833111405
+      },
+      {
+        "case": "alternating",
+        "repetition": 1,
+        "check": "warm_latest_text_age_p95_s",
+        "passed": false,
+        "control": 1.9494290208443996,
+        "candidate": 12.046155187301338
+      },
+      {
+        "case": "alternating",
+        "repetition": 1,
+        "check": "stop_to_completed_s",
+        "passed": false,
+        "control": 0.39953545783646405,
+        "candidate": 0.9602308329194784
+      },
+      {
+        "case": "alternating",
+        "repetition": 1,
+        "check": "asr_calls",
+        "passed": true,
+        "ratio": 0.4528301886792453
+      },
+      {
+        "case": "alternating",
+        "repetition": 1,
+        "check": "asr_input_seconds",
+        "passed": false,
+        "ratio": 0.7045745773941056
+      },
+      {
+        "case": "echo",
+        "repetition": 1,
+        "check": "word_errors",
+        "passed": true,
+        "control": 4,
+        "candidate": 3
+      },
+      {
+        "case": "echo",
+        "repetition": 1,
+        "check": "speaker_word_errors",
+        "passed": true,
+        "control": 4,
+        "candidate": 3
+      },
+      {
+        "case": "echo",
+        "repetition": 1,
+        "check": "labeled_coverage",
+        "passed": true
+      },
+      {
+        "case": "echo",
+        "repetition": 1,
+        "check": "speaker_count",
+        "passed": true
+      },
+      {
+        "case": "echo",
+        "repetition": 1,
+        "check": "cold_process_to_first_text_s",
+        "passed": false,
+        "control": 5.441377749899402,
+        "candidate": 14.954414792126045
+      },
+      {
+        "case": "echo",
+        "repetition": 1,
+        "check": "first_two_speakers_s",
+        "passed": false,
+        "control": 18.09709791583009,
+        "candidate": 26.965490916976705
+      },
+      {
+        "case": "echo",
+        "repetition": 1,
+        "check": "warm_latest_text_age_p95_s",
+        "passed": false,
+        "control": 1.796056697575841,
+        "candidate": 6.844890089647379
+      },
+      {
+        "case": "echo",
+        "repetition": 1,
+        "check": "stop_to_completed_s",
+        "passed": false,
+        "control": 0.5627569579519331,
+        "candidate": 2.7784161251038313
+      },
+      {
+        "case": "echo",
+        "repetition": 1,
+        "check": "asr_calls",
+        "passed": true,
+        "ratio": 0.59375
+      },
+      {
+        "case": "echo",
+        "repetition": 1,
+        "check": "asr_input_seconds",
+        "passed": true,
+        "ratio": 0.7863686008118739
+      },
+      {
+        "case": "overlap",
+        "repetition": 1,
+        "check": "speaker_word_errors",
+        "passed": false,
+        "control": 44,
+        "candidate": 46
+      },
+      {
+        "case": "overlap",
+        "repetition": 1,
+        "check": "labeled_coverage",
+        "passed": true
+      },
+      {
+        "case": "overlap",
+        "repetition": 1,
+        "check": "speaker_count",
+        "passed": true
+      },
+      {
+        "case": "overlap",
+        "repetition": 1,
+        "check": "cold_process_to_first_text_s",
+        "passed": false,
+        "control": 5.445512333186343,
+        "candidate": 15.260789375053719
+      },
+      {
+        "case": "overlap",
+        "repetition": 1,
+        "check": "first_two_speakers_s",
+        "passed": false,
+        "control": 19.025950708193704,
+        "candidate": 25.372062541078776
+      },
+      {
+        "case": "overlap",
+        "repetition": 1,
+        "check": "warm_latest_text_age_p95_s",
+        "passed": false,
+        "control": 2.3156713563599625,
+        "candidate": 8.118247366556897
+      },
+      {
+        "case": "overlap",
+        "repetition": 1,
+        "check": "stop_to_completed_s",
+        "passed": true,
+        "control": 0.548390791984275,
+        "candidate": 0.9572321251034737
+      },
+      {
+        "case": "overlap",
+        "repetition": 1,
+        "check": "asr_calls",
+        "passed": true,
+        "ratio": 0.5087719298245614
+      },
+      {
+        "case": "overlap",
+        "repetition": 1,
+        "check": "asr_input_seconds",
+        "passed": true,
+        "ratio": 0.6647599460523282
+      },
+      {
+        "case": "pauses",
+        "repetition": 1,
+        "check": "word_errors",
+        "passed": true,
+        "control": 7,
+        "candidate": 4
+      },
+      {
+        "case": "pauses",
+        "repetition": 1,
+        "check": "speaker_word_errors",
+        "passed": true,
+        "control": 7,
+        "candidate": 4
+      },
+      {
+        "case": "pauses",
+        "repetition": 1,
+        "check": "labeled_coverage",
+        "passed": true
+      },
+      {
+        "case": "pauses",
+        "repetition": 1,
+        "check": "speaker_count",
+        "passed": true
+      },
+      {
+        "case": "pauses",
+        "repetition": 1,
+        "check": "cold_process_to_first_text_s",
+        "passed": false,
+        "control": 5.303213624982163,
+        "candidate": 15.131175874965265
+      },
+      {
+        "case": "pauses",
+        "repetition": 1,
+        "check": "first_two_speakers_s",
+        "passed": false,
+        "control": 22.331530290888622,
+        "candidate": 28.66341737494804
+      },
+      {
+        "case": "pauses",
+        "repetition": 1,
+        "check": "warm_latest_text_age_p95_s",
+        "passed": false,
+        "control": 2.1171325565548607,
+        "candidate": 12.455717237386851
+      },
+      {
+        "case": "pauses",
+        "repetition": 1,
+        "check": "stop_to_completed_s",
+        "passed": false,
+        "control": 0.4118038748856634,
+        "candidate": 1.2923180421348661
+      },
+      {
+        "case": "pauses",
+        "repetition": 1,
+        "check": "asr_calls",
+        "passed": true,
+        "ratio": 0.5272727272727272
+      },
+      {
+        "case": "pauses",
+        "repetition": 1,
+        "check": "asr_input_seconds",
+        "passed": true,
+        "ratio": 0.6312323532171525
+      },
+      {
+        "case": "long",
+        "repetition": 1,
+        "check": "word_errors",
+        "passed": true,
+        "control": 34,
+        "candidate": 21
+      },
+      {
+        "case": "long",
+        "repetition": 1,
+        "check": "speaker_word_errors",
+        "passed": true,
+        "control": 34,
+        "candidate": 21
+      },
+      {
+        "case": "long",
+        "repetition": 1,
+        "check": "labeled_coverage",
+        "passed": true
+      },
+      {
+        "case": "long",
+        "repetition": 1,
+        "check": "speaker_count",
+        "passed": true
+      },
+      {
+        "case": "long",
+        "repetition": 1,
+        "check": "cold_process_to_first_text_s",
+        "passed": false,
+        "control": 5.713196249911562,
+        "candidate": 15.220323415938765
+      },
+      {
+        "case": "long",
+        "repetition": 1,
+        "check": "first_two_speakers_s",
+        "passed": false,
+        "control": 18.124126374954358,
+        "candidate": 28.25732049997896
+      },
+      {
+        "case": "long",
+        "repetition": 1,
+        "check": "warm_latest_text_age_p95_s",
+        "passed": false,
+        "control": 3.254590482590719,
+        "candidate": 11.929570442915429
+      },
+      {
+        "case": "long",
+        "repetition": 1,
+        "check": "stop_to_completed_s",
+        "passed": true,
+        "control": 0.41983395791612566,
+        "candidate": 0.5145945409312844
+      },
+      {
+        "case": "long",
+        "repetition": 1,
+        "check": "asr_calls",
+        "passed": true,
+        "ratio": 0.5370919881305638
+      },
+      {
+        "case": "long",
+        "repetition": 1,
+        "check": "asr_input_seconds",
+        "passed": false,
+        "ratio": 0.7828557757130409
+      },
+      {
+        "case": "three-voices",
+        "repetition": 1,
+        "check": "word_errors",
+        "passed": true,
+        "control": 4,
+        "candidate": 3
+      },
+      {
+        "case": "three-voices",
+        "repetition": 1,
+        "check": "speaker_word_errors",
+        "passed": true,
+        "control": 4,
+        "candidate": 3
+      },
+      {
+        "case": "three-voices",
+        "repetition": 1,
+        "check": "labeled_coverage",
+        "passed": true
+      },
+      {
+        "case": "three-voices",
+        "repetition": 1,
+        "check": "speaker_count",
+        "passed": true
+      },
+      {
+        "case": "three-voices",
+        "repetition": 1,
+        "check": "cold_process_to_first_text_s",
+        "passed": false,
+        "control": 5.306849082931876,
+        "candidate": 15.157728457823396
+      },
+      {
+        "case": "three-voices",
+        "repetition": 1,
+        "check": "first_two_speakers_s",
+        "passed": false,
+        "control": 18.120346582960337,
+        "candidate": 28.179213374853134
+      },
+      {
+        "case": "three-voices",
+        "repetition": 1,
+        "check": "warm_latest_text_age_p95_s",
+        "passed": false,
+        "control": 3.463079415867103,
+        "candidate": 8.918579371436492
+      },
+      {
+        "case": "three-voices",
+        "repetition": 1,
+        "check": "stop_to_completed_s",
+        "passed": false,
+        "control": 0.4239076250232756,
+        "candidate": 1.2413927498273551
+      },
+      {
+        "case": "three-voices",
+        "repetition": 1,
+        "check": "asr_calls",
+        "passed": true,
+        "ratio": 0.6
+      },
+      {
+        "case": "three-voices",
+        "repetition": 1,
+        "check": "asr_input_seconds",
+        "passed": true,
+        "ratio": 0.9361391649818652
+      },
+      {
+        "check": "aggregate_word_errors",
+        "control": 55,
+        "candidate": 34,
+        "passed": true
+      },
+      {
+        "check": "aggregate_speaker_word_errors",
+        "control": 99,
+        "candidate": 80,
+        "passed": true
+      }
+    ],
+    "passed": 36,
+    "failed": 25
+  },
+  "totals": {
+    "control": {
+      "asr_calls": 631,
+      "asr_input_seconds": 2401.03925,
+      "asr_wall_s": 155.384767661,
+      "word_errors": 55,
+      "speaker_word_errors": 99
+    },
+    "hex": {
+      "asr_calls": 340,
+      "asr_input_seconds": 1845.03,
+      "asr_wall_s": 96.422528708,
+      "word_errors": 34,
+      "speaker_word_errors": 80
+    }
+  }
+}
