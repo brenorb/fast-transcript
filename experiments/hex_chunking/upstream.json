@@ -1,0 +1,11 @@
+{
+  "repository": "https://github.com/anomalyco/hex",
+  "tag": "v3.6.1",
+  "commit": "6ee400d3cdae75778a31822faad5924f88a5efc3",
+  "sha256": {
+    "src/meeting/transcript/chunker.rs": "5e41ee30a725d81bb2c317ba9a099e73d676697b146de750c145aed4fb4348ea",
+    "src/transcription/pause_segmenter.rs": "13c1a356ca5b9a29c54e0d85c7897d2e3c38001a16bb6022709560b7744ea123",
+    "LICENSE": "0c267f186f600c6f4d9d229d1792861361f2c433cfb23054fece61f227006344"
+  },
+  "scope": "Unmodified chunk-boundary code. Harness disables microphone gain and provides no call-app floor hints; VAD and ASR are held fixed outside the chunker."
+}

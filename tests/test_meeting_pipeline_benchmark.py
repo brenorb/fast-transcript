@@ -6,11 +6,64 @@ from pathlib import Path
 import random
 import shutil
 import wave
+import subprocess
+import array
 
 import pytest
 
 from scripts import benchmark_meeting_pipeline as benchmark
 from tests.test_inference_accounting import session as accounting_session
+from experiments.hex_chunking import benchmark as hex_benchmark
+
+
+@pytest.fixture(scope='module')
+def hex_oracle(tmp_path_factory):
+    return hex_benchmark.build_oracle(tmp_path_factory.mktemp('hex-oracle') / 'oracle')
+
+
+def test_hex_pinned_source_and_causal_boundary_properties(hex_oracle, tmp_path):
+    randomizer = random.Random(62318)
+    # Piecewise speech/noise/silence, including a final remainder below 300 ms.
+    for index in range(20):
+        samples = array.array('h')
+        for _ in range(20):
+            level = randomizer.choice((0, 20, 1200, 12000))
+            samples.extend(randomizer.randint(-level, level) for _ in range(randomizer.randrange(500, 16000)))
+        pcm = tmp_path / f'{index}.pcm'
+        pcm.write_bytes(samples.tobytes())
+        reference = hex_benchmark.cuts(hex_oracle, pcm, 'system', 320)
+        other = hex_benchmark.cuts(hex_oracle, pcm, 'system', 3200)
+        # Caller batching can delay delivery, never change the actual cuts.
+        assert [(r['core_start_frame'], r['core_end_frame'], r['input_start_frame']) for r in reference] == [
+            (r['core_start_frame'], r['core_end_frame'], r['input_start_frame']) for r in other]
+        through = 0
+        for cut in reference:
+            assert cut['core_start_frame'] == through
+            assert 0 <= cut['input_start_frame'] <= through < cut['core_end_frame'] <= cut['available_at_frame'] <= len(samples)
+            assert cut['core_end_frame'] - through <= 14 * 16000
+            assert through - cut['input_start_frame'] <= 2 * 16000
+            through = cut['core_end_frame']
+        assert len(samples) - through < 4800
+        # Future audio cannot change a decision already emitted by its cursor.
+        for cut in reference:
+            if cut['final_only']:
+                continue
+            prefix = tmp_path / 'prefix.pcm'
+            prefix.write_bytes(samples[:cut['available_at_frame']].tobytes())
+            observed = hex_benchmark.cuts(hex_oracle, prefix, 'system')
+            assert cut in observed
+
+
+def test_hex_plan_retains_every_actual_sample_including_short_stop_tail(hex_oracle, tmp_path):
+    for name in ('microphone', 'system'):
+        with wave.open(str(tmp_path / f'{name}.wav'), 'wb') as output:
+            output.setparams((1, 2, 16000, 0, 'NONE', 'not compressed'))
+            output.writeframes(array.array('h', [100] * 3000).tobytes())
+    plan = json.loads(hex_benchmark.make_plan(hex_oracle, tmp_path).read_text())
+    for track in plan['tracks'].values():
+        assert track['oracle_unemitted_tail_frames'] == 3000
+        assert track['cuts'] == [dict(core_start_frame=0, core_end_frame=3000,
+                                     input_start_frame=0, available_at_frame=3000, final_only=True)]
 
 
 @pytest.fixture(scope="module")
