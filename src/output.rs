@@ -566,7 +566,8 @@ fn require_segments_for_output<'a>(
 mod tests {
     use super::{
         clean_pathological_repeated_words, format_hhmmss, normalize_speaker_label, render_output,
-        render_speaker_lines, repeated_word_threshold,
+        render_speaker_lines, repeated_word_threshold, subtitle_cues, SUBTITLE_CUE_SECONDS,
+        SUBTITLE_LINE_CHARS,
     };
     use crate::types::{
         BenchmarkResult, OutputFormat, SpeakersFormat, SubtitleFormat, TextFormat,
