@@ -13,7 +13,15 @@ final class RecordingStreamTests: XCTestCase {
         var random: UInt64 = 91
         for index in 0..<500 {
             let text = "Dictation \(index): é 🦀 漢 \" \\ \n end"
-            let bytes = try line("ready", 0) + line("recording", 1, id: "cancel") + line("cancelled", 2, id: "cancel") + line("recording", 3, id: "one") + line("processing", 4, id: "one") + line("completed", 5, id: "one", data: ["result": ["text": text], "model_reused": false]) + line("recording", 6, id: "two") + line("processing", 7, id: "two") + line("completed", 8, id: "two", data: ["result": ["text": text], "model_reused": true])
+            var bytes = try line("ready", 0)
+            bytes.append(try line("recording", 1, id: "cancel"))
+            bytes.append(try line("cancelled", 2, id: "cancel"))
+            bytes.append(try line("recording", 3, id: "one"))
+            bytes.append(try line("processing", 4, id: "one"))
+            bytes.append(try line("completed", 5, id: "one", data: ["result": ["text": text], "model_reused": false]))
+            bytes.append(try line("recording", 6, id: "two"))
+            bytes.append(try line("processing", 7, id: "two"))
+            bytes.append(try line("completed", 8, id: "two", data: ["result": ["text": text], "model_reused": true]))
             var decoder = RecordingStreamDecoder()
             var messages: [RecordingEvent] = []
             var offset = 0
@@ -64,7 +72,14 @@ final class RecordingStreamTests: XCTestCase {
 
     func testRecoverableErrorsPreserveOrResetTheCorrectSessionState() throws {
         var decoder = RecordingStreamDecoder()
-        let bytes = try line("ready", 0) + line("error", 1, data: ["message": "cannot open microphone", "fatal": false]) + line("recording", 2, id: "one") + line("error", 3, id: "one", data: ["message": "already recording", "fatal": false]) + line("processing", 4, id: "one") + line("error", 5, id: "one", data: ["message": "inference failed", "fatal": false]) + line("recording", 6, id: "two") + line("cancelled", 7, id: "two")
+        var bytes = try line("ready", 0)
+        bytes.append(try line("error", 1, data: ["message": "cannot open microphone", "fatal": false]))
+        bytes.append(try line("recording", 2, id: "one"))
+        bytes.append(try line("error", 3, id: "one", data: ["message": "already recording", "fatal": false]))
+        bytes.append(try line("processing", 4, id: "one"))
+        bytes.append(try line("error", 5, id: "one", data: ["message": "inference failed", "fatal": false]))
+        bytes.append(try line("recording", 6, id: "two"))
+        bytes.append(try line("cancelled", 7, id: "two"))
         _ = try decoder.append(bytes)
         try decoder.finish(exitStatus: 0)
     }

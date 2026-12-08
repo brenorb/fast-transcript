@@ -116,3 +116,13 @@ macOS 15 speaker job passed real-model acceptance
 Pinning desktop to that
 toolchain avoids relying on the moving `latest` alias. This changes CI host
 selection, not product behavior or benchmark measurements.
+
+Recording-stream fixtures append each serialized event separately. Xcode 26.3
+timed out type-checking the previous eight/nine-event `Data + Data` expressions.
+The construction preserves event bytes and order, all 500 randomized Unicode
+fragmentation cases, lifecycle/error assertions and cancellation checks.
+The full native harness passed all 56 checks locally with Xcode 27.2 and the
+frozen canonical CLI. Select full Xcode through a process-local `DEVELOPER_DIR`
+when the machine's default Command Line Tools selection lacks XCTest; changing
+the system-wide selection is unnecessary. CI also validates the pinned 26.3
+compiler. These checks use prerecorded audio and deterministic workers.
