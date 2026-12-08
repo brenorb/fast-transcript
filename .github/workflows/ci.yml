@@ -109,7 +109,10 @@ jobs:
           if-no-files-found: ignore
 
   desktop:
-    runs-on: macos-latest
+    # Share the versioned Apple Silicon toolchain used by speaker acceptance.
+    runs-on: macos-15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable

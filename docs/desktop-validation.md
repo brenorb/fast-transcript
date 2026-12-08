@@ -100,3 +100,19 @@ audio. [Desktop meetings](desktop-meetings.md) records the actual Record/Stop,
 window-close/reopen, recovery, saved-document and notes checks, plus native
 property/E2E tests and real-model differential results. These fixture-based checks
 do not establish real microphone/system-audio delivery or complete milestone 6.
+
+## CI image and toolchain
+
+Desktop CI uses the versioned Apple Silicon `macos-15` image and explicitly
+selects Xcode 26.3, matching speaker acceptance. The app's deployment minimum
+remains macOS 14.2. All native process, signature, package, wheel and installed
+entrypoint checks run on that image.
+
+On 2026-12-08, two consecutive desktop attempts on `macos-latest` were cancelled
+after 15 minutes without acquiring a runner. GitHub annotated both as hosted
+macOS ARM capacity failures; no desktop step executed. The same run's versioned
+macOS 15 speaker job passed real-model acceptance
+([run and retry](https://github.com/brenorb/fast-transcript/actions/runs/48123473720)).
+Pinning desktop to that
+toolchain avoids relying on the moving `latest` alias. This changes CI host
+selection, not product behavior or benchmark measurements.
