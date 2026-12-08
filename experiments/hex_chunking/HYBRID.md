@@ -54,3 +54,30 @@ schedule copied from the archived commit (its implementation is unmodified),
 not against another entrypoint into the hybrid. Additional properties cover
 early drafts, confirmation-cache reuse, future/obsolete hints, committed-word
 immutability, bounded draft/cache, repeated polling and short Stop tails.
+
+## Reproduce
+
+The control and original Hex payloads are verified against the immutable first
+study's manifest at `7add54d`. Rebuild those from that commit if needed. Build the
+new hybrid from the same canonical base with the new patch:
+
+```sh
+python3 experiments/hex_chunking/build_candidate.py \
+  --patch experiments/hex_chunking/hybrid.patch \
+  --source-dir /tmp/hybrid-clean --target-dir /tmp/hybrid-target \
+  --output-dir target/hex-chunking/hybrid \
+  --speakers-binary /path/to/FastTranscriptSpeakers
+
+python3 experiments/hex_chunking/hybrid_benchmark.py \
+  --control /path/to/frozen-canonical/fscript \
+  --hex /path/to/frozen-hex-style/fscript \
+  --hybrid target/hex-chunking/hybrid/fscript \
+  --speaker-model-dir /path/to/cached/speaker-models \
+  --output-dir target/hex-chunking/three-way
+```
+
+All three payloads need the identical adjacent speaker helper. Model downloads,
+fixture/oracle preparation and builds happen before pacing; cold runtime setup
+is included, and warm requests keep their engine loaded. Raw events, request
+traces, reference hashes, live cut/hint traces and per-arm metrics are retained.
+The driver checkpoints after each arm and `--resume` checks all fingerprints.
