@@ -81,3 +81,48 @@ fixture/oracle preparation and builds happen before pacing; cold runtime setup
 is included, and warm requests keep their engine loaded. Raw events, request
 traces, reference hashes, live cut/hint traces and per-arm metrics are retained.
 The driver checkpoints after each arm and `--resume` checks all fingerprints.
+
+The first primary control showed unusually slow cold readiness (about 5.2 s)
+and first text (12.9 s). That observation is retained, including all its work and
+quality metrics. After the primary suite, repeat the alternating case for all
+three arms as a startup cross-check. Store it separately, do not pool it into
+primary totals, and do not replace the original observation or change gates.
+
+## Completed result
+
+[Full three-way measurements](../../docs/benchmarks/hex-hybrid-comparison-v1.md)
+and [portable JSON](../../docs/benchmarks/hex-hybrid-comparison-v1.json) record
+18 fresh paced sessions, 18 isolated speaker-work measurements, and a separate
+three-arm startup repeat with its own speaker measurements. Raw evidence remains
+in `target/hex-chunking/three-way-v1` and
+`target/hex-chunking/hybrid-startup-repeat-v1`.
+
+On Apple M5 Max / local Parakeet Ultra MPS, canonical / Hex-style / hybrid used
+629 / 340 / 679 ASR calls and 2403.775 / 1858.060 / 2421.173 seconds of processed
+audio. Non-overlap word errors were 55 / 38 / 74; all-case speaker-word errors
+were 99 / 84 / 117. Hybrid preserved early text but regressed on echo duplication
+and third-voice accuracy. It failed 20 of 61 original adoption checks; Hex-style
+failed 24. Keep the canonical live default. This conclusion concerns the exact
+eight-second bounded detector above, not every possible hybrid.
+
+The original control's 12.895-second startup did not recur: the separate repeat
+gave 5.641 / 15.293 / 5.603 seconds. Both original and repeat work/timing/quality
+observations are preserved separately. Every live detector replay audit passed.
+No production default, public CLI, GUI or capture-device behavior was changed.
+
+Validation after all timed inference finished: 23 benchmark tests (including
+the nine upstream pause tests), 271 hybrid-candidate Rust unit tests, 17 command
+contracts and 9 CLI I/O checks passed. One manual microphone test remains
+ignored. Differential checks use the archived canonical implementation;
+properties cover immutable commits, bounded tails/cache, hint causality and
+continued draft-tail coverage while confirmation is pending.
+
+Repeat startup with the same three payload arguments and cached speaker path,
+adding `--case alternating` and a fresh `--output-dir`. Regenerate the report:
+
+```sh
+python3 experiments/hex_chunking/write_hybrid_report.py \
+  target/hex-chunking/three-way-v1/report.json \
+  --startup-repeat target/hex-chunking/hybrid-startup-repeat-v1/report.json \
+  --output docs/benchmarks/hex-hybrid-comparison-v1
+```
