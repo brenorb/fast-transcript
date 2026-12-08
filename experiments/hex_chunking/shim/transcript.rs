@@ -4,6 +4,64 @@ const FRAME: usize = RATE / 50;
 #[path = "../vendor/hex/src/meeting/transcript/chunker.rs"]
 mod chunker;
 
+#[cfg(feature = "hybrid")]
+mod hybrid_chunker {
+    include!(concat!(env!("OUT_DIR"), "/hybrid_chunker.rs"));
+}
+
+#[cfg(feature = "hybrid")]
+#[derive(Clone, Debug, PartialEq)]
+pub struct Hint {
+    pub end_frame: u64,
+    pub available_at_frame: u64,
+}
+
+/// Causal pause/valley hints. Hard cuts advance this detector's bounded state,
+/// but never become hints; Stop/tail ownership belongs to the canonical schedule.
+#[cfg(feature = "hybrid")]
+pub struct HybridHints {
+    chunker: hybrid_chunker::Chunker,
+    available: u64,
+    pub hints: Vec<Hint>,
+}
+
+#[cfg(feature = "hybrid")]
+impl HybridHints {
+    pub fn new(source: MeetingSource) -> Self {
+        Self {
+            chunker: hybrid_chunker::Chunker::new(source),
+            available: 0,
+            hints: Vec::new(),
+        }
+    }
+
+    pub fn push(&mut self, samples: &[f32]) {
+        self.available += samples.len() as u64;
+        for cut in self.chunker.push(samples) {
+            if cut.tail == 0 {
+                self.hints.push(Hint {
+                    end_frame: (cut.start + cut.samples.len()) as u64,
+                    available_at_frame: self.available,
+                });
+            }
+        }
+    }
+}
+
+#[cfg(feature = "hybrid")]
+pub fn plan_hints(samples: &[f32], source: MeetingSource, feed: usize) {
+    let mut detector = HybridHints::new(source);
+    for block in samples.chunks(feed) {
+        detector.push(block);
+    }
+    for hint in detector.hints {
+        println!(
+            "{{\"end_frame\":{},\"available_at_frame\":{}}}",
+            hint.end_frame, hint.available_at_frame
+        );
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cut {
     pub core_start_frame: u64,

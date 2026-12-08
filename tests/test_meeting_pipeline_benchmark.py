@@ -21,6 +21,46 @@ def hex_oracle(tmp_path_factory):
     return hex_benchmark.build_oracle(tmp_path_factory.mktemp('hex-oracle') / 'oracle')
 
 
+@pytest.fixture(scope='module')
+def hybrid_oracle(tmp_path_factory):
+    return hex_benchmark.build_oracle(tmp_path_factory.mktemp('hybrid-oracle') / 'oracle', hybrid=True)
+
+
+def test_hybrid_detector_changes_only_ceiling_and_preserves_upstream(hybrid_oracle):
+    generated = hybrid_oracle.parent / 'oracle-generated/hybrid_chunker.rs'
+    original = (hex_benchmark.HERE / 'vendor/hex/src/meeting/transcript/chunker.rs').read_text()
+    expected = original.replace('const CHUNK_MAX: usize = RATE * 14;', 'const CHUNK_MAX: usize = RATE * 8;')
+    expected = '\n'.join('//' + line[3:] if line.startswith('//!') else line for line in expected.splitlines()) + '\n'
+    assert generated.read_text() == expected
+    hex_benchmark.verify_upstream()
+
+
+def test_hybrid_hints_are_causal_batch_invariant_and_have_no_stop_tail(hybrid_oracle, tmp_path):
+    randomizer = random.Random(81467)
+    for index in range(20):
+        samples = array.array('h')
+        for _ in range(30):
+            level = randomizer.choice((0, 30, 3000, 14000))
+            samples.extend(randomizer.randint(-level, level) for _ in range(randomizer.randrange(1000, 16000)))
+        pcm = tmp_path / f'{index}.pcm'
+        pcm.write_bytes(samples.tobytes())
+        expected = hex_benchmark.cuts(hybrid_oracle, pcm, 'system', 320)
+        batched = hex_benchmark.cuts(hybrid_oracle, pcm, 'system', 1600)
+        assert [h['end_frame'] for h in expected] == [h['end_frame'] for h in batched]
+        for hint in expected:
+            assert 0 < hint['end_frame'] <= hint['available_at_frame'] <= len(samples)
+            prefix = tmp_path / 'prefix.pcm'
+            prefix.write_bytes(samples[:hint['available_at_frame']].tobytes())
+            assert hint in hex_benchmark.cuts(hybrid_oracle, prefix, 'system')
+        assert all(h['available_at_frame'] <= old['available_at_frame'] + 1600
+                   for h, old in zip(batched, expected))
+    tiny = tmp_path / 'tiny.pcm'
+    tiny.write_bytes(array.array('h', [100] * 3000).tobytes())
+    assert not hex_benchmark.cuts(hybrid_oracle, tiny, 'system')
+    tiny.write_bytes(array.array('h', [0] * (32 * 16000)).tobytes())
+    assert not hex_benchmark.cuts(hybrid_oracle, tiny, 'system'), 'hard cuts are not commit hints'
+
+
 def test_hex_pinned_source_and_causal_boundary_properties(hex_oracle, tmp_path):
     randomizer = random.Random(62318)
     # Piecewise speech/noise/silence, including a final remainder below 300 ms.
