@@ -127,6 +127,14 @@ jobs:
         run: 'cargo test --locked shortcut::'
       - name: Native process E2E, protocol properties, and batch differential tests
         run: python3 scripts/test_desktop_client.py
+        env:
+          FSCRIPT_DESKTOP_SCREENSHOTS: ${{ github.workspace }}/target/desktop-ui
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: desktop-ui
+          path: target/desktop-ui/*.png
+          if-no-files-found: ignore
       - name: Build development app bundle
         run: bash scripts/build_macos_app.sh --debug
       - name: Verify app signature and bundled command entrypoint

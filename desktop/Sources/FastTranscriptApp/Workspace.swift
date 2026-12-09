@@ -3,6 +3,7 @@ import FastTranscriptClient
 import Foundation
 import Observation
 import UniformTypeIdentifiers
+import FastTranscriptIntelligence
 
 struct ModelCatalog: Decodable {
     let version: Int
@@ -94,6 +95,24 @@ enum ExportFormat: String, CaseIterable, Identifiable {
 
 @MainActor @Observable
 final class Workspace {
+    var settingsSection = SettingsSection.transcription
+    let assistant: TranscriptAssistant
+    private(set) var documentID = UUID()
+
+    private func resetDocumentTools() { documentID = UUID(); assistant.reset() }
+    var transcriptDocument: TranscriptDocument {
+        guard !meetingParagraphs.isEmpty else { return TranscriptDocument(text: transcript) }
+        var passages: [TranscriptPassage] = []
+        for segment in meetingParagraphs {
+            let seconds = segment.start_s.isFinite ? max(0, min(segment.start_s, 359999)) : 0
+            let time = String(format: "%02d:%02d", Int(seconds) / 60, Int(seconds) % 60)
+            let label = [time, segment.speaker].compactMap { $0 }.joined(separator: " · ")
+            for chunk in TranscriptDocument.chunks(segment.text) {
+                passages.append(TranscriptPassage(id: passages.count, text: chunk, label: label))
+            }
+        }
+        return TranscriptDocument(passages: passages)
+    }
     var calendar: CalendarStatus?
     @ObservationIgnored private var controlJobs: [UUID: (process: CLIProcess, task: Task<Data, Error>)] = [:]
     @ObservationIgnored private let controlEnvironment: [String: String]?
@@ -149,7 +168,8 @@ final class Workspace {
     var displayedText: String { pane == .notes ? notes : transcript }
     var hasMeetingIndicator: Bool { meetingIndicatorVisible && (meeting.isActive || automatic.isRunning || automaticMeetingsEnabled) }
 
-    init(installation: CLIInstallation? = nil, controlEnvironment: [String: String]? = nil) {
+    init(installation: CLIInstallation? = nil, controlEnvironment: [String: String]? = nil, assistant: TranscriptAssistant? = nil) {
+        self.assistant = assistant ?? TranscriptAssistant(preferences: Self.preferences)
         self.installation = installation
         self.controlEnvironment = controlEnvironment
         dictation.onRecording = { [weak self] shortcut in self?.recordingBegan(shortcut: shortcut) }
@@ -282,6 +302,7 @@ final class Workspace {
         guard automaticMeetingsEnabled, !shuttingDown, !busy else { return false }
         guard meeting.beginAutomatic(stop: { [weak self] in self?.automatic.stopCurrent() },
             cancel: { [weak self] in self?.cancelAutomaticMeeting() }) else { return false }
+        resetDocumentTools()
         restoreDictation = dictation.isRunning
         dictation.cancel(); dictation.error = nil
         meetingIndicatorVisible = true
@@ -298,7 +319,7 @@ final class Workspace {
         meeting.cancel()
     }
 
-    func prepareToQuit() { shuttingDown = true; automatic.cancel() }
+    func prepareToQuit() { shuttingDown = true; automatic.cancel(); assistant.cancel() }
 
     func setCalendarNames(_ enabled: Bool) {
         guard !busy, installation != nil else { return }
@@ -398,6 +419,7 @@ final class Workspace {
         if let source { input = source.trimmingCharacters(in: .whitespacesAndNewlines) }
         guard let installation else { pendingInput = input; return }
         guard canTranscribe else { return }
+        resetDocumentTools()
         let source = input.trimmingCharacters(in: .whitespacesAndNewlines)
         meeting.clearPresentation()
         meetingParagraphs = []
@@ -473,6 +495,7 @@ final class Workspace {
 
     func startMeeting(savedDirectory: URL? = nil) {
         guard !busy, let installation else { return }
+        resetDocumentTools()
         automatic.suppress()
         restoreDictation = dictation.isRunning
         dictation.cancel()
@@ -487,6 +510,7 @@ final class Workspace {
 
     func openLastMeeting() {
         guard canStartMeeting, let directory = lastMeetingDirectory, let installation else { return }
+        resetDocumentTools()
         meeting.clearPresentation()
         meeting.directory = directory
         let process = CLIProcess()
@@ -631,6 +655,7 @@ final class Workspace {
 
     private func recordingBegan(shortcut: Bool) {
         guard operation == nil, !meeting.isActive, !shuttingDown else { return }
+        resetDocumentTools()
         meeting.clearPresentation()
         meetingParagraphs = []
         deliveryID = UUID()

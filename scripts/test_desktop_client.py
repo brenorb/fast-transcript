@@ -105,6 +105,8 @@ def main():
         saved_events = fixture.root / 'canonical-saved-meeting-events.jsonl'
         saved_events.write_text(''.join(json.dumps(event, ensure_ascii=False) + '\n' for event in saved))
         environment['FSCRIPT_DESKTOP_TEST_SAVED_MEETING_EVENTS'] = str(saved_events)
+        if screenshots := os.environ.get('FSCRIPT_DESKTOP_SCREENSHOTS'):
+            environment['FSCRIPT_DESKTOP_SCREENSHOTS'] = screenshots
         subprocess.run(['swift', 'test', '--package-path', str(ROOT / 'desktop'),
                         '--scratch-path', str(ROOT / 'target/desktop-build')],
                        env=environment, check=True)

@@ -8,7 +8,6 @@ struct ContentView: View {
     @Bindable var workspace: Workspace
     @State private var advanced = false
     @State private var dropTarget = false
-    @State private var calendarAccounts = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -28,7 +27,6 @@ struct ContentView: View {
         .background(WindowCloseObserver { workspace.dictation.windowClosed(origin: "native-main-window") }.frame(width: 0, height: 0).allowsHitTesting(false))
         .onDisappear { workspace.dictation.windowClosed(origin: "view-disappeared") }
         .onDrop(of: [.fileURL, .url, .plainText], isTargeted: $dropTarget, perform: acceptDrop)
-        .sheet(isPresented: $calendarAccounts) { CalendarAccountsView(workspace: workspace) }
     }
 
     private var inputControls: some View {
@@ -85,48 +83,10 @@ struct ContentView: View {
                             .accessibilityIdentifier("openLastMeeting")
                     }
                     Spacer()
-                    modelMenu
-                    Menu {
-                        if let agents = workspace.agents {
-                            ForEach(agents.agents) { agent in
-                                Button {
-                                    workspace.chooseAgent(agent.name)
-                                } label: {
-                                    if agent.name == agents.default_agent { Label(agent.name, systemImage: "checkmark") }
-                                    else { Text(agent.name) }
-                                }
-                                .disabled(!agent.available)
-                            }
-                        }
-                        Button("Choose automatically") { workspace.chooseAgent("auto") }
-                    } label: {
-                        Label(workspace.agents?.default_agent ?? "Notes agent", systemImage: "sparkles")
-                    }
-                    .menuStyle(.borderlessButton)
-                    .fixedSize()
-                    .help("The selected external agent uses its own login and model provider.")
-                    .accessibilityIdentifier("agentPicker")
                 }
                 .disabled(workspace.busy)
-                Menu {
-                    Toggle("Record calls automatically", isOn: Binding(get: { workspace.automaticMeetingsEnabled }, set: { workspace.setAutomaticMeetings($0) }))
-                        .disabled(workspace.savingPreference || workspace.loading)
-                    Text(workspace.automatic.status)
-                    Divider()
-                    Toggle("Use calendar meeting names", isOn: Binding(get: { workspace.calendar?.name_meetings ?? false }, set: { workspace.setCalendarNames($0) }))
-                        .disabled(workspace.busy || workspace.calendar?.supported == false)
-                    Text("Calendar access: \(workspace.calendar?.authorization.replacingOccurrences(of: "_", with: " ") ?? "unavailable")")
-                    Button("Calendar accounts…") { calendarAccounts = true }
-                        .accessibilityIdentifier("calendarAccounts")
-                    Button("Refresh calendar status") { Task { await workspace.refreshCalendar() } }
-                } label: {
-                    Image(systemName: "gearshape")
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .help("Meeting settings")
-                .accessibilityLabel("Meeting settings")
-                .accessibilityIdentifier("meetingSettings")
+                SettingsLink { Label("Settings", systemImage: "slider.horizontal.3") }
+                    .accessibilityIdentifier("appSettings")
             }
             HStack(spacing: 12) {
                 HoldToTalkButton(title: workspace.dictation.title,
@@ -138,10 +98,6 @@ struct ContentView: View {
                     .frame(width: 260, height: 30)
                 Text(workspace.dictation.shortcutWarning == nil ? "\(workspace.dictation.shortcutLabel) anywhere once prepared" : "Use the hold button").font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Toggle("Paste automatically", isOn: Binding(get: { workspace.pasteAfterDictation }, set: { workspace.setAutomaticPaste($0) }))
-                    .toggleStyle(.checkbox).font(.caption)
-                    .help("After shortcut dictation, paste only when the original app is still active. Requires Accessibility permission. Otherwise the text is copied.")
-                    .disabled(workspace.busy)
             }
             if let warning = workspace.dictation.shortcutWarning { Text(warning).font(.caption).foregroundStyle(.secondary) }
             DisclosureGroup(selectionTitle, isExpanded: $advanced) {
@@ -187,34 +143,6 @@ struct ContentView: View {
         .padding(20)
     }
 
-    private var modelMenu: some View {
-        Menu {
-            if let models = workspace.models {
-                ForEach(models.models) { model in
-                    Button {
-                        workspace.chooseModel(model.name)
-                    } label: {
-                        if model.name == (models.saved_default ?? models.models.first?.name) {
-                            Label(model.name, systemImage: "checkmark")
-                        } else { Text(model.name) }
-                    }
-                    .help(model.advice)
-                }
-                if models.environment_override != nil {
-                    Text("An environment override is active")
-                }
-                Divider()
-            }
-            Button("Reset model preference", action: workspace.resetModel)
-        } label: {
-            Label(workspace.models?.effective_model ?? "Model", systemImage: "cpu")
-                .lineLimit(1)
-        }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-        .accessibilityIdentifier("modelPicker")
-    }
-
     private var selectionTitle: String {
         switch workspace.rangeMode {
         case .all: return "Transcribe part of the recording"
@@ -247,39 +175,46 @@ struct ContentView: View {
                     Text(workspace.meeting.isActive ? "Microphone and system audio are saved locally. Live text appears as it is recognized." : workspace.dictation.isBusy ? "Recognition runs locally. Your transcript appears when recording finishes." : workspace.completedURL != nil ? "No speech was recognized." : "Open a file or paste a video link. Transcription runs locally and appears as it arrives.")
                 }
             } else {
-                TranscriptReader(initiallyFollowing: workspace.pane == .transcript && (workspace.meeting.isActive || workspace.operation == "Transcribing")) {
-                    if workspace.pane == .transcript && !workspace.meetingParagraphs.isEmpty {
-                        LazyVStack(alignment: .leading, spacing: 18) {
-                            ForEach(Array(workspace.meetingParagraphs.enumerated()), id: \.offset) { index, segment in
-                                VStack(alignment: .leading, spacing: 5) {
-                                    if let speaker = segment.speaker {
-                                        Text(speaker).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                                    }
-                                    Text(segment.text).font(.system(size: 17)).lineSpacing(6).textSelection(.enabled)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .accessibilityElement(children: .combine)
-                                .accessibilityIdentifier("meetingParagraph-\(index)")
-                            }
-                        }
-                        .frame(maxWidth: 760, alignment: .leading)
-                        .padding(24)
-                        .frame(maxWidth: .infinity)
-                        .accessibilityIdentifier("meetingTranscript")
-                    } else {
-                        Text(workspace.displayedText)
-                            .font(.system(size: 16))
-                            .lineSpacing(5)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(24)
-                            .accessibilityIdentifier("transcriptText")
-                    }
-                }
-                .id(workspace.pane)
+                if workspace.pane == .transcript {
+                    TranscriptExplorer(workspace: workspace) { transcriptReader }
+                        .id(workspace.documentID)
+                } else { transcriptReader }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var transcriptReader: some View {
+        TranscriptReader(initiallyFollowing: workspace.pane == .transcript && (workspace.meeting.isActive || workspace.operation == "Transcribing")) {
+            if workspace.pane == .transcript && !workspace.meetingParagraphs.isEmpty {
+                LazyVStack(alignment: .leading, spacing: 18) {
+                    ForEach(Array(workspace.meetingParagraphs.enumerated()), id: \.offset) { index, segment in
+                        VStack(alignment: .leading, spacing: 5) {
+                            if let speaker = segment.speaker {
+                                Text(speaker).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            }
+                            Text(segment.text).font(.system(size: 17)).lineSpacing(6).textSelection(.enabled)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("meetingParagraph-\(index)")
+                    }
+                }
+                .frame(maxWidth: 760, alignment: .leading)
+                .padding(24)
+                .frame(maxWidth: .infinity)
+                .accessibilityIdentifier("meetingTranscript")
+            } else {
+                Text(workspace.displayedText)
+                    .font(.system(size: 16))
+                    .lineSpacing(5)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(24)
+                    .accessibilityIdentifier("transcriptText")
+            }
+        }
+        .id(workspace.pane)
     }
 
     private var emptyDocumentTitle: String {

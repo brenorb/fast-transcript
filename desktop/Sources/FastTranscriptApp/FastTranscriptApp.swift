@@ -162,7 +162,7 @@ struct FastTranscriptApp: App {
         WindowGroup("Fast Transcript", id: "main") {
             WorkspaceWindow(workspace: workspace, delegate: delegate)
         }
-        .defaultSize(width: 920, height: 660)
+        .defaultSize(width: 1120, height: 760)
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(replacing: .newItem) {
@@ -185,6 +185,7 @@ struct FastTranscriptApp: App {
                     .disabled(workspace.meeting.isActive || workspace.operation != nil || workspace.loading || workspace.savingPreference || !workspace.dictation.canHold || workspace.dictation.state == .preparing)
             }
         }
+        Settings { AppSettingsView(workspace: workspace) }
         MenuBarExtra(isInserted: Binding(
             get: { workspace.hasMeetingIndicator },
             set: { visible in

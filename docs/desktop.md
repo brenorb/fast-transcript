@@ -9,7 +9,54 @@ the hand at menu-bar size; the app icon retains the emoji's colors.
 Open a file, drop media, paste a link, or enter a path/URL and click Transcribe.
 Text appears incrementally. Copy is one click; Export defaults to timestamped text,
 with plain text, SRT, WebVTT, and JSON available from its menu. Partial selection
-and model/agent choices stay outside the primary path.
+and model/agent choices stay outside the primary path. **Settings** (⌘,) groups
+Transcription, Meetings, and AI model in a sidebar, with explanations next to each
+control. Speech recognition, the external notes agent, and the question-answering
+model are configured separately.
+
+## Search and ask
+
+Open a transcript and use **Search transcript** (⌘F). Search is local, literal,
+and insensitive to case and accents. Matching passages highlight the query;
+the arrows or Return move between passages. Clear search to return to the reader.
+It also works on partial/live text without an AI provider.
+
+**Ask transcript** opens a resizable side panel. Configure a model once in
+**Settings → AI model**: choose OpenAI, Ollama, or an OpenAI-compatible provider,
+enter its API base URL and exact chat model ID, then **Test connection** and
+**Save settings**. The test makes a small completion with that model and sends no
+transcript. It can consume a small amount of provider quota. Questions use only
+saved settings. For example, a local Ollama server uses
+`http://localhost:11434/v1`; pull the chosen model in Ollama before testing.
+Remote addresses require HTTPS. Localhost servers may use HTTP without a key.
+The client uses `/chat/completions`, non-streaming text responses, and
+`max_tokens`; choose a provider/model supporting that OpenAI-compatible contract.
+
+After transcription finishes, type a question or choose a suggested question and
+click **Ask**. Replies cite `[T1]`-style references. Source buttons show the actual
+sent text and reveal that passage in the reader, with speaker/time labels for
+meeting paragraphs. References are checked against the excerpts sent to the model;
+they do not independently verify the answer's accuracy. Model-generated links are
+displayed as text. Cancel stops a request; failures preserve the question for retry.
+Opening a new source or recording clears the conversation and invalidates late
+responses. **Clear conversation** resets the panel. Conversation history is kept
+in memory for this workspace, not written into the transcript or exported notes.
+
+The app sends up to 30,000 characters of transcript excerpts plus the last three
+question/answer pairs to the selected endpoint. Small transcripts fit entirely;
+longer ones use local word-overlap ranking with neighbouring passages. The UI
+labels partial coverage, and the model is instructed to qualify summaries and
+claims that something was absent. This is lexical retrieval, not semantic search
+or a guarantee of exhaustive answers. Text search never makes a model request.
+
+Only the nonsecret provider URL/model selection is saved in app preferences.
+API keys are stored per API address in macOS Keychain. Changing addresses clears
+the key field; **Load saved key** retrieves a key already saved for that address.
+Clearing and saving a local server's key removes its saved key. Remote calls send
+the excerpts and recent questions directly to the configured provider; local
+calls send them to the server on this Mac. Requests reject redirects and use an
+ephemeral session without a disk cache. No connection test or model query runs
+at startup. External **Create notes** keeps using its selected installed agent.
 
 Live text follows the bottom automatically. Scroll up to read earlier text and
 updates leave that position alone; return to the bottom to follow again. Saved
@@ -22,7 +69,9 @@ The bundled capture transport also imports Core Audio tap APIs introduced in
 14.2; the standalone native CLI has the same minimum.
 Rust owns media selection, inference, merging, preferences, rendering, atomic
 transcript delivery, and external notes. The Swift client launches the bundled
-commands and presents their results. It contains no speech model or LLM client.
+commands and presents their results. The separate Foundation-only
+`FastTranscriptIntelligence` target owns excerpt search/context and the optional
+OpenAI-compatible HTTP client; it contains no speech model.
 
 ## Build and run
 
@@ -79,7 +128,7 @@ first transcription when needed, not during application startup or model selecti
 | Last duration | Add `--last 5:00`. |
 | Start/end | Add `--start 10:00 --end 15:00`. |
 | Model picker | `fscript models --json`, `fscript models set NAME`. |
-| Calendar names (gear menu) | `fscript calendar connect` / `disconnect`; refresh uses `calendar status --json`. |
+| Calendar names (Settings → Meetings) | `fscript calendar connect` / `disconnect`; refresh uses `calendar status --json`. |
 | Agent picker | `fscript agents --json`, `fscript agents set NAME`. |
 | Create notes | `fscript notes RESULT.json --output notes.md --json`. |
 | Export transcript | `fscript export RESULT.json --format srt --output transcript.srt`. |
@@ -206,6 +255,20 @@ Paste callbacks and exact inserted text in a disposable receiver.
 FSCRIPT_APP_PREFERENCES_SUITE isolates the small set of presentation preferences
 for local GUI testing. It does not change CLI model or agent settings. See
 [dictation validation](dictation-validation.md) for evidence and remaining gaps.
+
+The portable search/model suite runs with `swift test --package-path desktop`
+on Linux as well as macOS, including an actual local HTTP transport test for
+redirect rejection and cancellation. macOS also tests settings persistence,
+stale-answer rejection, canonical meeting references and native view layout.
+Set `FSCRIPT_DESKTOP_SCREENSHOTS` to a directory to capture review PNGs during
+native tests; desktop CI uploads these as the `desktop-ui` artifact. Native
+compilation/layout and Keychain integration require macOS. Tests inject a key
+store rather than altering the login keychain, and use fixture responses rather
+than a paid provider.
+
+The settings sidebar, separate speech/AI configuration, provider connection test,
+and explicit data destination take design inspiration from
+[SayIt](https://github.com/crosswk/SayIt). The implementation uses native SwiftUI.
 
 ## Build identity and macOS grants
 
