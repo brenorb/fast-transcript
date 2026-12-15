@@ -255,3 +255,5 @@ In a completed transcript or its notes, use Edit → Find (Command-F).
 The macOS find bar searches the full document, including speaker labels.
 Command-G moves forward, Shift-Command-G moves backward and Escape closes the bar.
 During live capture the reader keeps following incoming text.
+
+Create notes is unavailable when the completed transcript has no recognized text.

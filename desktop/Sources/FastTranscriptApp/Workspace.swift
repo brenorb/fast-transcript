@@ -155,6 +155,9 @@ final class Workspace {
     var hasCancellableJob: Bool { operation != nil || dictation.isBusy }
     var busy: Bool { hasCancellableJob || loading || savingPreference || meeting.isActive }
     var canDictate: Bool { !meeting.isActive && operation == nil && !loading && !savingPreference && dictation.canHold }
+    var canGenerateNotes: Bool {
+        !busy && completedURL != nil && !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
     var canCopy: Bool { !busy && !displayedText.isEmpty && (pane == .notes ? notesURL != nil : completedURL != nil) }
     var canStartMeeting: Bool { !busy && installation != nil }
     var canTranscribe: Bool { !busy && installation != nil && !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -733,7 +736,7 @@ final class Workspace {
     #endif
 
     func generateNotes() {
-        guard !busy, let completedURL, let installation else { return }
+        guard canGenerateNotes, let completedURL, let installation else { return }
         let process = CLIProcess()
         activeProcess = process
         operation = "Creating notes"

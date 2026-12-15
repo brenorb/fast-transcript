@@ -155,7 +155,7 @@ struct ContentView: View {
                 ContentUnavailableView {
                     Label(emptyDocumentTitle, systemImage: "waveform")
                 } description: {
-                    Text(workspace.meeting.isActive ? "Microphone and system audio are saved locally. Live text appears as it is recognized." : workspace.dictation.isBusy ? "Recognition runs locally. Your transcript appears when recording finishes." : workspace.completedURL != nil ? "No speech was recognized." : "Open a file, paste a link, or record a meeting. Speech is transcribed on this Mac.")
+                    Text(workspace.meeting.isActive ? "Microphone and system audio are saved locally. Live text appears as it is recognized." : workspace.dictation.isBusy ? "Recognition runs locally. Your transcript appears when recording finishes." : workspace.completedURL != nil ? "Check the audio source or choose another recording." : "Open a file, paste a link, or record a meeting. Speech is transcribed on this Mac.")
                 }
             } else if let url = workspace.completedURL, !workspace.meeting.isActive {
                 SearchableDocument(text: workspace.displayedText,
@@ -232,7 +232,7 @@ struct ContentView: View {
             if !workspace.atHome && workspace.completedURL != nil {
                 NotesAgentMenu(workspace: workspace)
                 Button("Create notes", systemImage: "sparkles", action: workspace.generateNotes)
-                    .disabled(workspace.busy)
+                    .disabled(!workspace.canGenerateNotes)
                     .accessibilityIdentifier("createNotes")
                     .help("Create a summary and action items using your selected external agent.")
                 Button("Copy", systemImage: "doc.on.doc", action: workspace.copy)

@@ -26,6 +26,19 @@ final class WorkspaceLayoutTests: XCTestCase {
         XCTAssertLessThanOrEqual(options.fittingSize.width, 720 - 185 - 56)
     }
 
+    func testEmptySpeechDoesNotLaunchNotesAgent() async {
+        let workspace = Workspace(installation: CLIInstallation(executable: URL(fileURLWithPath: "/unused")))
+        workspace.completedURL = URL(fileURLWithPath: "/fixture/transcript.json")
+        for text in ["", "  \n"] {
+            workspace.transcript = text
+            XCTAssertFalse(workspace.canGenerateNotes)
+            workspace.generateNotes()
+            XCTAssertNil(workspace.operation)
+        }
+        workspace.transcript = "Spoken text"
+        XCTAssertTrue(workspace.canGenerateNotes)
+    }
+
     func testHomePreservesTranscriptAndYieldsToActiveJobs() {
         let workspace = Workspace()
         XCTAssertTrue(workspace.atHome)
