@@ -10,8 +10,6 @@ final class DictationController {
     enum State { case off, preparing, ready, starting, releasedBeforeStart, recording, processing, stopping, failed }
     var state = State.off
     var error: String?
-    var shortcutWarning: String?
-    var shortcutLabel = "Control-Shift-Space"
     @ObservationIgnored var onBegin: ((Bool) -> Void)?
     @ObservationIgnored var onRecording: ((Bool) -> Void)?
     @ObservationIgnored var onCompleted: ((RecordingEvent) -> Void)?

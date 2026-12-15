@@ -10,7 +10,8 @@ distribution and persistent signing remain roadmap milestone 8.
 
 The desktop registers Control-Shift-Space at startup. If occupied, it tries
 Control-Shift-D and Control-Shift-Period in order and displays the active chord.
-The shortcut stays registered when the window closes or a meeting stops the
+The UI reads the chord from the live registration. Retrying setup keeps the
+existing registration, and quitting releases it. The shortcut stays registered when the window closes or a meeting stops the
 recording helper. During a meeting or file job, new holds are ignored.
 
 Each clip has one trigger. Losing focus ends a physical button hold. Closing
@@ -402,5 +403,7 @@ and two full takes of the 11-second public JFK WAV with this opt-in test.
 FSCRIPT_LIVE_DICTATION_CLI="$PWD/target/release/fscript" swift test --package-path desktop --scratch-path target/desktop-build --filter DictationSessionTests
 ```
 
-The check verifies recognition, saved output, workspace text, private clipboard contents, model reuse and shutdown. It
+The check dispatches press and release events through the registered Carbon
+handler inside the test process. It verifies recognition, saved output, workspace
+text, private clipboard contents, model reuse and shutdown. It
 does not open the microphone or use the general clipboard.

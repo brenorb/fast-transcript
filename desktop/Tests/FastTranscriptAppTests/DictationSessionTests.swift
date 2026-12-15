@@ -51,19 +51,22 @@ final class DictationSessionTests: XCTestCase {
         defer { board.releaseGlobally() }
         let paste = DictationPaste(defaults: try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString)),
                                    board: board, captureTarget: { nil })
+        _ = NSApplication.shared
         let workspace = Workspace(paste: paste)
         let controller = workspace.dictation
         controller.configure(executable: URL(fileURLWithPath: binary), directory: root, environment: environment)
-        defer { controller.cancel() }
+        workspace.registerDictationShortcut()
+        XCTAssertNotNil(workspace.shortcutLabel)
+        defer { workspace.prepareToQuit(); controller.cancel() }
         var clips: [RecordingEvent] = []
         let present = try XCTUnwrap(controller.onCompleted)
         controller.onCompleted = { present($0); clips.append($0) }
         for index in 0..<2 {
-            workspace.holdShortcut(true)
+            try sendShortcutEdge(pressed: true)
             try await wait { controller.state == .recording || controller.error != nil }
             if let error = controller.error { return XCTFail(error) }
             try await Task.sleep(for: .milliseconds(11250))
-            workspace.holdShortcut(false)
+            try sendShortcutEdge(pressed: false)
             try await wait { clips.count > index || controller.error != nil }
             if let error = controller.error { return XCTFail(error) }
             let text = try XCTUnwrap(clips[index].data.result?.text)

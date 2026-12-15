@@ -97,7 +97,8 @@ final class Workspace {
     var automaticMeetingsEnabled = false
     var meetingIndicatorVisible = true
     @ObservationIgnored private var shuttingDown = false
-    @ObservationIgnored private var shortcut: DictationShortcut?
+    private var shortcut: DictationShortcut?
+    var shortcutLabel: String? { shortcut?.label }
     var lastMeetingDirectory: URL? = preferences.string(forKey: "lastMeetingDirectory").map { URL(fileURLWithPath: $0) }
     let paste: DictationPaste
     private static var preferences: UserDefaults {
@@ -173,16 +174,7 @@ final class Workspace {
             guard version.hasPrefix("fscript ") else { throw ClientError("The app's command helper is invalid. Reinstall the app.") }
             self.installation = installation
             dictation.configure(executable: installation.executable, directory: jobDirectory())
-            let shortcut = DictationShortcut { [weak self] pressed in
-                self?.holdShortcut(pressed)
-            }
-            if let label = shortcut.register() {
-                self.shortcut = shortcut
-                dictation.shortcutLabel = label
-                dictation.shortcutWarning = nil
-            } else {
-                dictation.shortcutWarning = "Global dictation shortcuts unavailable. Use the hold button."
-            }
+            registerDictationShortcut()
             try await refreshModels()
             await refreshAgents()
             await refreshCalendar()
@@ -458,10 +450,13 @@ final class Workspace {
         }
     }
 
+    func registerDictationShortcut() {
+        guard shortcut == nil, !shuttingDown else { return }
+        shortcut = DictationShortcut { [weak self] pressed in self?.holdShortcut(pressed) }
+    }
+
     func holdShortcut(_ pressed: Bool) {
-        if pressed {
-            guard canDictate, !shuttingDown, !dictation.isBusy else { return }
-        }
+        guard !pressed || (!shuttingDown && canDictate && !dictation.isBusy) else { return }
         dictation.holdShortcut(pressed)
     }
 

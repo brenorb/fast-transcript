@@ -131,19 +131,22 @@ struct ContentView: View {
             HStack(spacing: 12) {
                 HoldToTalkButton(title: workspace.dictation.title,
                     enabled: workspace.canDictate,
-                    shortcutLabel: workspace.dictation.shortcutWarning == nil ? workspace.dictation.shortcutLabel : nil,
+                    shortcutLabel: workspace.shortcutLabel,
                     pressed: workspace.holdDictation,
                     accessiblePress: workspace.toggleDictation)
                     .disabled(!workspace.canDictate)
                     .frame(width: 260, height: 30)
-                Text(workspace.dictation.shortcutWarning == nil ? "\(workspace.dictation.shortcutLabel) anywhere" : "Use the hold button").font(.caption).foregroundStyle(.secondary)
+                if let label = workspace.shortcutLabel {
+                    Text("\(label) anywhere").font(.caption).foregroundStyle(.secondary)
+                } else if workspace.canDictate {
+                    Text("Global shortcut unavailable. Use the hold button.").font(.caption).foregroundStyle(.secondary)
+                }
                 Spacer()
                 Toggle("Paste automatically", isOn: Binding(get: { workspace.paste.enabled }, set: { workspace.paste.setEnabled($0) }))
                     .toggleStyle(.checkbox).font(.caption)
                     .help("After shortcut dictation, paste only when the original app is still active. Requires Accessibility permission. Otherwise the text is copied.")
                     .disabled(workspace.busy)
             }
-            if let warning = workspace.dictation.shortcutWarning { Text(warning).font(.caption).foregroundStyle(.secondary) }
             DisclosureGroup(selectionTitle, isExpanded: $advanced) {
                 HStack {
                     Picker("Selection", selection: $workspace.rangeMode) {

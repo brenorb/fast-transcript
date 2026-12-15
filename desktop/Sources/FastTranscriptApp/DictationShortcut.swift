@@ -9,12 +9,10 @@ final class DictationShortcut {
     private var held = false
     private static let signature: OSType = 0x66736370 // fscp
 
-    init(changed: @escaping (Bool) -> Void) {
-        self.changed = changed
-    }
+    private(set) var label = ""
 
-    func register() -> String? {
-        guard key == nil else { return nil }
+    init?(changed: @escaping (Bool) -> Void) {
+        self.changed = changed
         let target = GetApplicationEventTarget()
         var types = [kEventHotKeyPressed, kEventHotKeyReleased].map {
             EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32($0))
@@ -40,11 +38,10 @@ final class DictationShortcut {
         for (code, label) in [(kVK_Space, "Space"), (kVK_ANSI_D, "D"), (kVK_ANSI_Period, "Period")] {
             if RegisterEventHotKey(UInt32(code), UInt32(controlKey | shiftKey), id, target,
                 OptionBits(kEventHotKeyExclusive), &key) == noErr {
-                return "Control-Shift-\(label)"
+                self.label = "Control-Shift-\(label)"
+                return
             }
         }
-        if let handler { RemoveEventHandler(handler) }
-        handler = nil
         return nil
     }
 
