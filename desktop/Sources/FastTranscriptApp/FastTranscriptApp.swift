@@ -48,6 +48,10 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    func applicationDidBecomeActive(_ notification: Notification) {
+        workspace?.refreshPasteAccess()
+    }
+
     func routeOpenURL(_ url: URL, workspace: Workspace) {
         if startup.decision == true { workspace.open(url) }
         else {

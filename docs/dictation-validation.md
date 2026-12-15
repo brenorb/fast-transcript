@@ -25,7 +25,10 @@ The physical acceptance results below describe the previous helper-owned shortcu
 Enabling **Paste automatically** requests event-posting access through the bundled
 helper. If the helper still reports missing access, the app opens System Settings
 at Privacy & Security → Accessibility. The user controls the grant. The banner
-also gives the manual path if the URL cannot open. Launch checks never open Settings.
+also gives the manual path if the URL cannot open. While automatic paste
+is enabled, launch and app activation silently check the helper’s access. These
+checks never open Settings or request permission. A successful check clears only
+the paste warning, preserving any recording or meeting error.
 
 ## Automated coverage
 

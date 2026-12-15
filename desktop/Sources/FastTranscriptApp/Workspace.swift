@@ -105,6 +105,7 @@ final class Workspace {
     @ObservationIgnored private var shuttingDown = false
     @ObservationIgnored private var shortcut: DictationShortcut?
     var lastMeetingDirectory: URL? = preferences.string(forKey: "lastMeetingDirectory").map { URL(fileURLWithPath: $0) }
+    var pasteAccessWarning: String?
     var pasteAfterDictation = preferences.bool(forKey: "pasteAfterDictation") { didSet { Self.preferences.set(pasteAfterDictation, forKey: "pasteAfterDictation") } }
     private static var preferences: UserDefaults {
         ProcessInfo.processInfo.environment["FSCRIPT_APP_PREFERENCES_SUITE"].flatMap(UserDefaults.init(suiteName:)) ?? .standard
@@ -201,7 +202,7 @@ final class Workspace {
             if automaticMeetingsEnabled { startAutomaticWatcher() }
             status = "Ready"
             error = nil
-            if pasteAfterDictation { checkPasteAccess(request: false) }
+            refreshPasteAccess()
         } catch {
             self.installation = nil
             self.error = error.localizedDescription
@@ -610,11 +611,18 @@ final class Workspace {
 
     func setAutomaticPaste(_ enabled: Bool) {
         pasteAfterDictation = enabled
-        error = nil
+        pasteAccessWarning = nil
         permissionID = UUID()
         permissionProcess?.cancel()
         permissionTask?.cancel()
+        permissionTask = nil
+        permissionProcess = nil
         if enabled { checkPasteAccess(request: true) }
+    }
+
+    func refreshPasteAccess() {
+        guard pasteAfterDictation, !shuttingDown, permissionTask == nil else { return }
+        checkPasteAccess(request: false)
     }
 
     private func checkPasteAccess(request: Bool) {
@@ -633,18 +641,20 @@ final class Workspace {
                 let access = try JSONDecoder().decode(PermissionStatus.self, from: response)
                 guard access.version == 1 else { throw ClientError("Unsupported permission response. Update the app.") }
                 if !access.paste.supported {
-                    error = "Automatic paste is unavailable on this platform. Dictation is copied instead."
+                    pasteAccessWarning = "Automatic paste is unavailable on this platform. Dictation is copied instead."
                 } else if !access.paste.granted {
                     // macOS can decline silently for a previously registered build.
                     // Only an explicit opt-in should navigate away from the app.
                     if request, let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
                         _ = openSettings(url)
                     }
-                    error = "Allow Fast Transcript in System Settings > Privacy & Security > Accessibility (Device Control and Data Access). An enabled entry may belong to an earlier build. Dictation is copied until access is granted."
+                    pasteAccessWarning = "Allow Fast Transcript in System Settings > Privacy & Security > Accessibility (Device Control and Data Access). An enabled entry may belong to an earlier build. Dictation is copied until access is granted."
+                } else {
+                    pasteAccessWarning = nil
                 }
             } catch {
                 guard permissionID == token, !Task.isCancelled else { return }
-                self.error = error.localizedDescription
+                pasteAccessWarning = error.localizedDescription
             }
         }
     }

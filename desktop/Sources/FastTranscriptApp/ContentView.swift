@@ -181,7 +181,11 @@ struct ContentView: View {
                 Text(warning).font(.caption).foregroundStyle(.secondary)
             }
             if let error = workspace.error ?? workspace.meeting.error ?? workspace.dictation.error {
-                errorBanner(error)
+                errorBanner(error) {
+                    workspace.error = nil; workspace.dictation.error = nil; workspace.meeting.error = nil
+                }
+            } else if let warning = workspace.pasteAccessWarning {
+                errorBanner(warning) { workspace.pasteAccessWarning = nil }
             }
         }
         .padding(20)
@@ -326,7 +330,7 @@ struct ContentView: View {
         .padding(16)
     }
 
-    private func errorBanner(_ message: String) -> some View {
+    private func errorBanner(_ message: String, dismiss: @escaping () -> Void) -> some View {
         HStack(alignment: .top) {
             Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red)
             VStack(alignment: .leading, spacing: 6) {
@@ -341,7 +345,7 @@ struct ContentView: View {
                 }
             }
             Spacer()
-            Button { workspace.error = nil; workspace.dictation.error = nil; workspace.meeting.error = nil } label: { Image(systemName: "xmark") }
+            Button(action: dismiss) { Image(systemName: "xmark") }
                 .buttonStyle(.plain).accessibilityLabel("Dismiss error")
         }
         .padding(12)

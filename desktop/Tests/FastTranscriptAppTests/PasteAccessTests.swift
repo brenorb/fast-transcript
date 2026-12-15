@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import XCTest
 @testable import FastTranscriptApp
@@ -43,5 +44,46 @@ final class PasteAccessTests: XCTestCase {
         XCTAssertEqual(opened.first?.absoluteString, "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
         let calls = try String(contentsOf: root.appendingPathComponent("calls"), encoding: .utf8)
         XCTAssertEqual(calls, String(repeating: "permissions --json --quiet --request paste\n", count: 3))
+    }
+
+    func testReturnFromSettingsRechecksWithoutPromptOrClearingOtherErrors() async throws {
+        let (workspace, root) = try fixture()
+        defer { workspace.setAutomaticPaste(false) }
+        var opens = 0
+        workspace.openSettings = { _ in opens += 1; return true }
+        try respond(root, granted: false)
+        workspace.error = "Unrelated error"
+        workspace.setAutomaticPaste(true)
+        workspace.refreshPasteAccess() // Activation during the request must not replace it.
+        await workspace.permissionTask?.value
+        XCTAssertNotNil(workspace.pasteAccessWarning)
+        let delegate = ApplicationDelegate()
+        delegate.attach(workspace)
+        let activation = Notification(name: NSApplication.didBecomeActiveNotification)
+        delegate.applicationDidBecomeActive(activation)
+        await workspace.permissionTask?.value
+        XCTAssertNotNil(workspace.pasteAccessWarning)
+        try respond(root, granted: true)
+        delegate.applicationDidBecomeActive(activation)
+        await workspace.permissionTask?.value
+        XCTAssertNil(workspace.pasteAccessWarning)
+        XCTAssertEqual(workspace.error, "Unrelated error")
+        workspace.setAutomaticPaste(false)
+        delegate.applicationDidBecomeActive(activation)
+        XCTAssertNil(workspace.permissionTask)
+        XCTAssertEqual(opens, 1)
+        let calls = try String(contentsOf: root.appendingPathComponent("calls"), encoding: .utf8)
+        XCTAssertEqual(calls, "permissions --json --quiet --request paste\npermissions --json --quiet\npermissions --json --quiet\n")
+    }
+
+    func testDisablingPasteInvalidatesPendingRequest() async throws {
+        let (workspace, root) = try fixture()
+        try respond(root, granted: false)
+        workspace.openSettings = { _ in XCTFail("Cancelled request opened Settings"); return false }
+        workspace.setAutomaticPaste(true)
+        let pending = workspace.permissionTask
+        workspace.setAutomaticPaste(false)
+        await pending?.value
+        XCTAssertNil(workspace.pasteAccessWarning)
     }
 }
