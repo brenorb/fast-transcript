@@ -213,6 +213,7 @@ private struct MeetingMenu: View {
     var body: some View {
         Text(workspace.meeting.isActive ? workspace.meeting.status : workspace.automatic.status)
         Button("Show transcript") {
+            workspace.showingHome = false
             NSApp.activate(ignoringOtherApps: true)
             delegate.showMainWindow(opener: { openWindow(id: "main") })
         }

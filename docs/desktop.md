@@ -226,3 +226,11 @@ controls available; the app reserves the workspace and stops warm dictation befo
 accepting. The existing meeting decoder and presentation path handle both manual
 and automatic sessions. The ✍️ menu remains while watching or reporting a disarmed
 failure. See [automatic controls and acceptance](automatic-meetings.md#desktop-controls-and-acceptance).
+
+## Workspace navigation
+
+Meetings opens recording and saved audio. Transcribe accepts a file, link or
+time range. Dropping media and File menu commands work from any idle page.
+Settings contains automatic paste, speech model, notes agent and meeting options.
+Home keeps the current document accessible through Return to transcript.
+Recording and reading use the full window.

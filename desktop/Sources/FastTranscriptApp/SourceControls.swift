@@ -1,31 +1,6 @@
 import SwiftUI
 
 @MainActor
-struct SourceActions: View {
-    let workspace: Workspace
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Button("Open file…", systemImage: "folder", action: workspace.openFile)
-                .accessibilityIdentifier("openFile")
-            Button("Paste link", systemImage: "link", action: workspace.pasteLink)
-                .accessibilityIdentifier("pasteLink")
-            Button("Record meeting", systemImage: "record.circle", action: { workspace.startMeeting() })
-                .accessibilityIdentifier("recordMeeting")
-                .disabled(!workspace.canStartMeeting)
-                .help("Record microphone and system audio locally. Click Stop when the meeting ends.")
-            if workspace.lastMeetingDirectory != nil {
-                Button("Open last meeting", systemImage: "clock", action: workspace.openLastMeeting)
-                    .disabled(!workspace.canStartMeeting)
-                    .accessibilityIdentifier("openLastMeeting")
-            }
-        }
-        .fixedSize()
-        .disabled(workspace.busy)
-    }
-}
-
-@MainActor
 struct TranscriptionOptions: View {
     @Bindable var workspace: Workspace
     @Binding var expanded: Bool
@@ -43,8 +18,6 @@ struct TranscriptionOptions: View {
                 .accessibilityValue(expanded ? "Expanded" : "Collapsed")
                 .accessibilityIdentifier("toggleRange")
                 Spacer()
-                modelMenu
-                NotesAgentMenu(workspace: workspace)
             }
             if expanded {
                 HStack {
@@ -66,17 +39,23 @@ struct TranscriptionOptions: View {
                             .accessibilityLabel("End time")
                             .accessibilityIdentifier("rangeEnd")
                     }
-                    Text("Minutes:seconds, or seconds").font(.caption).foregroundStyle(.secondary)
+
                     Spacer()
                 }
                 .textFieldStyle(.roundedBorder)
+                Text("Minutes:seconds, or seconds").font(.caption).foregroundStyle(.secondary)
             }
         }
         .font(.callout)
         .disabled(workspace.busy)
     }
 
-    private var modelMenu: some View {
+}
+
+struct ModelMenu: View {
+    let workspace: Workspace
+
+    var body: some View {
         Menu {
             if let models = workspace.models {
                 ForEach(models.models) { model in
@@ -102,6 +81,7 @@ struct TranscriptionOptions: View {
         .menuStyle(.borderlessButton)
         .fixedSize()
         .accessibilityIdentifier("modelPicker")
+        .disabled(workspace.busy)
     }
 }
 
@@ -144,15 +124,24 @@ struct DictationControls: View {
     let workspace: Workspace
 
     var body: some View {
-        HStack(spacing: 12) {
-            Label(Self.hint(workspace.shortcutLabel), systemImage: "mic")
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("dictationShortcut")
-            Spacer()
-            Toggle("Paste automatically", isOn: Binding(get: { workspace.paste.enabled }, set: { workspace.paste.setEnabled($0) }))
-                .toggleStyle(.checkbox).font(.caption)
-                .help("After shortcut dictation, paste only when the original app is still active. Requires Accessibility permission. Otherwise the text is copied.")
-                .disabled(workspace.busy)
+        VStack(alignment: .leading, spacing: 6) {
+            Label("Dictation", systemImage: "mic").font(.headline)
+            if let shortcut = workspace.shortcutLabel {
+                HStack(spacing: 4) {
+                    Text("Hold").foregroundStyle(.secondary)
+                    ForEach(shortcut.components(separatedBy: "-"), id: \.self) { key in
+                        Text(key == "Control" ? "⌃" : key == "Shift" ? "⇧" : key)
+                            .padding(.horizontal, 5).padding(.vertical, 3)
+                            .background(.background, in: RoundedRectangle(cornerRadius: 4))
+                    }
+                }.font(.callout)
+            } else {
+                Text(Self.hint(nil)).font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Self.hint(workspace.shortcutLabel))
+        .accessibilityIdentifier("dictationShortcut")
     }
 }

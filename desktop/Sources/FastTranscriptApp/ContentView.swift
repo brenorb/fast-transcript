@@ -6,23 +6,43 @@ import UniformTypeIdentifiers
 @MainActor
 struct ContentView: View {
     @Bindable var workspace: Workspace
-    @State private var showInputs = false
     @State private var advanced = false
     @State private var dropTarget = false
     @State private var calendarAccounts = false
 
-    private var savedMeeting: Bool {
-        workspace.completedURL != nil && workspace.meeting.directory != nil && !workspace.meeting.isActive
-    }
-
     var body: some View {
-        VStack(spacing: 0) {
-            inputControls
-            Divider()
-            document
-            if !workspace.meeting.isActive {
-                Divider()
-                footer
+        ZStack {
+            if !workspace.atHome || workspace.hasDocument {
+                VStack(spacing: 0) {
+                    inputControls
+                    Divider()
+                    document
+                    if !workspace.meeting.isActive {
+                        Divider()
+                        footer
+                    }
+                }
+                .opacity(workspace.atHome ? 0 : 1)
+                .disabled(workspace.atHome)
+                .allowsHitTesting(!workspace.atHome)
+                .accessibilityHidden(workspace.atHome)
+            }
+            if workspace.atHome {
+                VStack(spacing: 0) {
+                    notices.padding(.horizontal, 16)
+                    GeometryReader { area in
+                        ScrollView {
+                            WorkspaceHome(workspace: workspace, advanced: $advanced, settings: meetingSettings) {
+                                workspace.showingHome = false
+                            }
+                            .frame(height: max(440, area.size.height))
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
+                    }
+                    if workspace.busy || (workspace.status != "Ready" && !workspace.hasDocument) {
+                        footer
+                    }
+                }
             }
         }
         .frame(minWidth: 720, minHeight: 500)
@@ -33,7 +53,8 @@ struct ContentView: View {
         }
         .background(WindowCloseObserver { workspace.dictation.windowClosed(origin: "native-main-window") }.frame(width: 0, height: 0).allowsHitTesting(false))
         .onDisappear { workspace.dictation.windowClosed(origin: "view-disappeared") }
-        .onChange(of: workspace.completedURL) { showInputs = false }
+        .onChange(of: workspace.completedURL) { workspace.showingHome = false }
+        .onChange(of: workspace.meeting.isActive) { workspace.showingHome = false }
         .onDrop(of: [.fileURL, .url, .plainText], isTargeted: $dropTarget, perform: acceptDrop)
         .sheet(isPresented: $calendarAccounts) { CalendarAccountsView(workspace: workspace) }
     }
@@ -46,58 +67,30 @@ struct ContentView: View {
                     meetingSettings
                 }
             } else {
-                if savedMeeting {
-                    HStack(spacing: 12) {
-                        DocumentTitle(workspace: workspace)
-                        if !showInputs && workspace.hasCancellableJob {
-                            cancelButton
-                        }
-                        Button(showInputs ? "Hide inputs" : "Show inputs",
-                               systemImage: showInputs ? "chevron.up" : "chevron.down") {
-                            showInputs.toggle()
-                        }
+                HStack(spacing: 12) {
+                    Button("Home", systemImage: "sidebar.left") { workspace.showingHome = true }
                         .disabled(workspace.busy)
-                        .help("Show or hide file, meeting and dictation controls.")
-                        .accessibilityIdentifier("toggleInputs")
-                        meetingSettings
-                    }
-                    if !showInputs, let range = workspace.rangeSummary {
-                        Button("File range · \(range)", systemImage: "scissors") {
-                            advanced = true
-                            showInputs = true
-                        }
-                        .buttonStyle(.link)
-                        .disabled(workspace.busy)
-                        .help("This range applies to the next file you open or drop. Click to edit.")
-                        .accessibilityIdentifier("activeFileRange")
-                    }
+                    DocumentTitle(workspace: workspace)
+                    if workspace.hasCancellableJob { cancelButton }
+                    meetingSettings
                 }
-                if !savedMeeting || showInputs {
-                    HStack(spacing: 8) {
-                        TextField("Media URL or file path", text: $workspace.input)
-                            .textFieldStyle(.roundedBorder)
-                            .accessibilityIdentifier("mediaInput")
-                            .onSubmit { workspace.start() }
-                            .disabled(workspace.busy)
-                        if workspace.hasCancellableJob {
-                            cancelButton
-                        } else {
-                            Button("Transcribe", systemImage: "waveform", action: { workspace.start() })
-                                .buttonStyle(.borderedProminent)
-                                .disabled(!workspace.canTranscribe)
-                                .accessibilityIdentifier("transcribe")
-                        }
+                if let range = workspace.rangeSummary {
+                    Button("File range · \(range)", systemImage: "scissors") {
+                        workspace.section = .transcribe
+                        advanced = true
+                        workspace.showingHome = true
                     }
-                    HStack {
-                        SourceActions(workspace: workspace)
-                        Spacer()
-                        if !savedMeeting { meetingSettings }
-                    }
-                    TranscriptionOptions(workspace: workspace, expanded: $advanced)
-                    Divider()
-                    DictationControls(workspace: workspace)
+                    .buttonStyle(.link).disabled(workspace.busy)
+                    .accessibilityIdentifier("activeFileRange")
                 }
             }
+            notices
+        }
+        .padding(.horizontal, 20).padding(.vertical, 12)
+    }
+
+    @ViewBuilder private var notices: some View {
+        Group {
             if workspace.meeting.coverageChanged {
                 Label("Audio coverage may be incomplete. Review the saved meeting for interruptions or device changes.", systemImage: "exclamationmark.circle")
                     .font(.caption).foregroundStyle(.secondary)
@@ -116,8 +109,6 @@ struct ContentView: View {
                 }
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, workspace.meeting.isActive || savedMeeting ? 12 : 20)
     }
 
     private var cancelButton: some View {
@@ -150,10 +141,6 @@ struct ContentView: View {
 
     private var document: some View {
         VStack(spacing: 0) {
-            if !workspace.meeting.isActive && !savedMeeting && (!workspace.transcript.isEmpty || workspace.completedURL != nil) {
-                DocumentTitle(workspace: workspace)
-                    .padding(.horizontal, 24).padding(.vertical, 10)
-            }
             if workspace.displayedText.isEmpty {
                 ContentUnavailableView {
                     Label(emptyDocumentTitle, systemImage: "waveform")
@@ -221,10 +208,8 @@ struct ContentView: View {
                     .disabled(workspace.busy)
                     .accessibilityIdentifier("retryMeeting")
             }
-            if workspace.completedURL != nil {
-                if savedMeeting && !showInputs {
-                    NotesAgentMenu(workspace: workspace)
-                }
+            if !workspace.atHome && workspace.completedURL != nil {
+                NotesAgentMenu(workspace: workspace)
                 Button("Create notes", systemImage: "sparkles", action: workspace.generateNotes)
                     .disabled(workspace.busy)
                     .accessibilityIdentifier("createNotes")

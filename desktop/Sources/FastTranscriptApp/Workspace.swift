@@ -88,6 +88,13 @@ enum ExportFormat: String, CaseIterable, Identifiable {
 
 @MainActor @Observable
 final class Workspace {
+    var section = HomeSection.meetings
+    var hasDocument: Bool { completedURL != nil || !transcript.isEmpty || meeting.directory != nil }
+    var showingHome = false
+    var atHome: Bool {
+        !meeting.isActive && !hasCancellableJob && (showingHome || !hasDocument)
+    }
+
     var calendar: CalendarStatus?
     @ObservationIgnored private var controlJobs: [UUID: (process: CLIProcess, task: Task<Data, Error>)] = [:]
     @ObservationIgnored private let controlEnvironment: [String: String]?
