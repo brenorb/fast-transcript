@@ -234,3 +234,8 @@ time range. Dropping media and File menu commands work from any idle page.
 Settings contains automatic paste, speech model, notes agent and meeting options.
 Home keeps the current document accessible through Return to transcript.
 Recording and reading use the full window.
+
+History lists meetings from the desktop meetings folder by recording date.
+Opening a transcript reads the saved result. Transcribe audio runs recognition
+on the selected folder when only the recording remains. File imports and
+dictation clips are outside this meeting history.

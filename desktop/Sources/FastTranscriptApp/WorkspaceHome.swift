@@ -3,12 +3,14 @@ import SwiftUI
 enum HomeSection: String, CaseIterable {
     case meetings = "Meetings"
     case transcribe = "Transcribe"
+    case history = "History"
     case preferences = "Settings"
 
     var symbol: String {
         switch self {
         case .meetings: "person.2"
         case .transcribe: "doc.badge.plus"
+        case .history: "clock"
         case .preferences: "gearshape"
         }
     }
@@ -65,6 +67,7 @@ struct WorkspaceHome<Settings: View>: View {
                 switch workspace.section {
                 case .meetings: meetings
                 case .transcribe: files
+                case .history: MeetingHistory(workspace: workspace)
                 case .preferences: preferences
                 }
             }

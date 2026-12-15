@@ -284,7 +284,7 @@ final class Workspace {
         guard !shuttingDown, automaticMeetingsEnabled, let installation else { return }
         meetingIndicatorVisible = true
         automatic.start(executable: installation.executable,
-            outputDirectory: dataDirectory().appendingPathComponent("meetings", isDirectory: true), environment: controlEnvironment)
+            outputDirectory: meetingsDirectory, environment: controlEnvironment)
     }
 
     private func cancelAutomaticMeeting() {
@@ -497,13 +497,20 @@ final class Workspace {
         meetingIndicatorVisible = true
         completedURL = nil; notesURL = nil; transcript = ""; notes = ""; meetingParagraphs = []
         pane = .transcript; error = nil; sourceTitle = savedDirectory == nil ? "Meeting" : "Saved meeting"
-        meeting.start(executable: installation.executable, outputDirectory: dataDirectory().appendingPathComponent("meetings", isDirectory: true), savedDirectory: savedDirectory) { [weak self] in
+        meeting.start(executable: installation.executable, outputDirectory: meetingsDirectory, savedDirectory: savedDirectory) { [weak self] in
             await self?.dictation.shutdown()
         }
     }
 
+    var meetingsDirectory: URL { dataDirectory().appendingPathComponent("meetings", isDirectory: true) }
+
     func openLastMeeting() {
-        guard canStartMeeting, let directory = lastMeetingDirectory, let installation else { return }
+        if let lastMeetingDirectory { openMeeting(lastMeetingDirectory) }
+    }
+
+    func openMeeting(_ directory: URL) {
+        guard canStartMeeting, let installation else { return }
+        showingHome = false
         meeting.clearPresentation()
         meeting.directory = directory
         let process = CLIProcess()
@@ -535,13 +542,15 @@ final class Workspace {
         panel.title = "Transcribe saved meeting audio"
         panel.canChooseDirectories = true; panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
-        panel.directoryURL = lastMeetingDirectory?.deletingLastPathComponent() ?? dataDirectory().appendingPathComponent("meetings")
+        panel.directoryURL = lastMeetingDirectory?.deletingLastPathComponent() ?? meetingsDirectory
         panel.begin { response in
             if response == .OK, let url = panel.url { Task { @MainActor in self.startMeeting(savedDirectory: url) } }
         }
     }
 
-    func retrySavedMeeting() { if let lastMeetingDirectory { startMeeting(savedDirectory: lastMeetingDirectory) } }
+    func retrySavedMeeting() {
+        if let directory = meeting.directory { startMeeting(savedDirectory: directory) }
+    }
 
     private func meetingEvent(_ message: MeetingEvent) {
         if let title = message.data.manifest?.calendar_event?.title.nonempty { sourceTitle = title }

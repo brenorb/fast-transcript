@@ -1,0 +1,101 @@
+import FastTranscriptClient
+import SwiftUI
+
+struct SavedMeeting: Identifiable, Sendable {
+    let id: URL
+    let title: String
+    let date: Date
+    let hasTranscript: Bool
+
+    // The CLI can finish a transcript while the history list is visible.
+    var shouldOpen: Bool {
+        hasTranscript || Self.regularFile(id.appendingPathComponent("transcript.json"))
+    }
+
+    private struct Metadata: Decodable {
+        let started_at_unix_ms: UInt64
+        let calendar_event: MeetingManifest.CalendarEvent?
+    }
+
+    static func load(from root: URL) throws -> [SavedMeeting] {
+        let directories: [URL]
+        do {
+            directories = try FileManager.default.contentsOfDirectory(at: root,
+                includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey], options: .skipsHiddenFiles)
+        } catch CocoaError.fileReadNoSuchFile { return [] }
+
+        var items: [SavedMeeting] = []
+        for directory in directories {
+            try Task.checkCancellation()
+            let file = directory.appendingPathComponent("meeting.json")
+            guard let info = try? directory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+                  info.isDirectory == true, info.isSymbolicLink == false,
+                  regularFile(file),
+                  let data = try? Data(contentsOf: file),
+                  let metadata = try? JSONDecoder().decode(Metadata.self, from: data) else { continue }
+            let title = metadata.calendar_event?.title.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            items.append(SavedMeeting(id: directory, title: title.isEmpty ? "Meeting" : title,
+                date: Date(timeIntervalSince1970: Double(metadata.started_at_unix_ms) / 1000),
+                hasTranscript: regularFile(directory.appendingPathComponent("transcript.json"))))
+        }
+        return items.sorted { $0.date > $1.date }
+    }
+
+    private static func regularFile(_ url: URL) -> Bool {
+        let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        return info?.isRegularFile == true && info?.isSymbolicLink == false
+    }
+}
+
+struct MeetingHistory: View {
+    let workspace: Workspace
+    @State private var items: [SavedMeeting]?
+    @State private var failed = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Meeting history").font(.largeTitle.bold())
+            if failed {
+                ContentUnavailableView("Couldn’t read saved meetings", systemImage: "folder.badge.questionmark")
+            } else if let items {
+                if items.isEmpty {
+                    ContentUnavailableView("No meetings yet", systemImage: "clock",
+                        description: Text("Meetings recorded on this Mac will appear here."))
+                } else {
+                    List(items) { item in
+                        Button {
+                            if item.shouldOpen { workspace.openMeeting(item.id) }
+                            else { workspace.startMeeting(savedDirectory: item.id) }
+                        } label: {
+                            HStack(spacing: 14) {
+                                Image(systemName: item.hasTranscript ? "doc.text" : "waveform")
+                                    .foregroundStyle(.tint)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(item.title).font(.headline).lineLimit(1)
+                                    Text(item.date.formatted(date: .abbreviated, time: .shortened))
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Text(item.hasTranscript ? "Open" : "Transcribe audio").foregroundStyle(.tint)
+                            }
+                            .padding(.vertical, 8).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).disabled(!workspace.canStartMeeting)
+                    }
+                    .listStyle(.plain)
+                }
+            } else {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .task {
+            let directory = workspace.meetingsDirectory
+            let scan = Task.detached(priority: .userInitiated) { try SavedMeeting.load(from: directory) }
+            do {
+                items = try await withTaskCancellationHandler { try await scan.value } onCancel: { scan.cancel() }
+            } catch is CancellationError {
+            } catch { failed = true }
+        }
+    }
+}
+
