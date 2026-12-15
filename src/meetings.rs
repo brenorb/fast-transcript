@@ -927,6 +927,8 @@ fn publish(
         None,
         serde_json::json!({
             "provisional": true,
+            "committed_through_s": tracks[0].schedule.committed_seconds()
+                .min(tracks[1].schedule.committed_seconds()),
             "timeline_changes": changes,
             "reading_changes": reading_changes,
             "checkpoint_revision": publication.checkpoint.map(|(_, revision)| revision),

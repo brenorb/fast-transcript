@@ -67,6 +67,12 @@ def test_one_schedule_produces_channel_evidence_reading_export_and_saved_replay(
         assert changes['version'] == 1 and changes['base_revision'] == revision
         assert changes['revision'] == snapshot['revision']
         assert changes['source_frames'] == snapshot['source_frames']
+        through = event['data']['committed_through_s']
+        assert through == min(
+            max((r['core_end_frame'] for r in snapshot['records']
+                 if r['source_id'] == source and r['state'] == 'committed'), default=0)
+            for source in ('microphone', 'system')
+        ) / 16000
         revision = snapshot['revision']
         for record in snapshot['records']:
             old = known.get(record['id'])

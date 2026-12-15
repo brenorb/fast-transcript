@@ -239,6 +239,10 @@ impl Schedule {
         output
     }
 
+    pub fn committed_seconds(&self) -> f64 {
+        self.through as f64 / RATE as f64
+    }
+
     pub fn records(&self) -> impl Iterator<Item = &Record> {
         self.committed.iter().chain(&self.draft)
     }
@@ -367,6 +371,7 @@ mod tests {
         schedule
             .advance(2 * RATE, 0, &[], false, &mut recognize)
             .unwrap();
+        assert_eq!(schedule.committed_seconds(), 0.);
         let turns = [Turn {
             start_s: 0.,
             end_s: 2.,
@@ -375,6 +380,7 @@ mod tests {
         schedule
             .advance(2 * RATE, 2 * RATE, &turns, true, &mut recognize)
             .unwrap();
+        assert_eq!(schedule.committed_seconds(), 2.);
         assert_eq!(requests, vec![(0, 2 * RATE)]);
         assert_eq!(schedule.segments()[0].speaker.as_deref(), Some("Speaker 1"));
         assert!(schedule.cache.is_empty());
