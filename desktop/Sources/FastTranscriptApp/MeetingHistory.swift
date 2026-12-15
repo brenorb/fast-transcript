@@ -121,4 +121,3 @@ struct MeetingHistory: View {
         }
     }
 }
-

@@ -167,4 +167,3 @@ struct WorkspaceHome<Settings: View>: View {
         }
     }
 }
-
