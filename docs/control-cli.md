@@ -111,6 +111,10 @@ Model/device overrides reuse the file-transcription configuration. Help never
 opens the microphone or loads a model. See docs/recording.md for the protocol,
 permissions, platform coverage, and validation.
 
+With --control --defer-model, ready reports a null model and zero load time.
+The first stop loads the model for transcription. Later clips reuse it.
+This mode cannot be combined with --hotkey.
+
 With --hotkey, record stays warm and captures while the selected global shortcut
 is held. Auto chooses the first available exclusive registration: Control-Shift-
 Space, Control-Shift-D, then Control-Shift-Period. The ready event reports

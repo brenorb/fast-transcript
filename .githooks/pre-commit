@@ -1,6 +1,24 @@
 #!/bin/sh
 set -eu
 
+check_manual() {
+  if ! git diff --cached --quiet -- "$@"; then
+    # Check the index so unstaged regeneration cannot hide a stale commit.
+    python3 - "$@" <<'PYTHON'
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+with tempfile.TemporaryDirectory() as directory:
+    subprocess.run(["git", "checkout-index", "--prefix=" + directory + "/", "--", *sys.argv[1:]], check=True)
+    sys.exit(subprocess.call([sys.executable, str(Path(directory) / "scripts/generate_man_page.py"), "--check"]))
+PYTHON
+  fi
+}
+
+check_manual Cargo.toml docs/cli.md docs/control-cli.md docs/fscript.1 scripts/generate_man_page.py
+
 staged_rust_files="$(git diff --cached --name-only --diff-filter=ACMR -- '*.rs' 'build.rs')"
 
 if [ -z "$staged_rust_files" ]; then
