@@ -18,14 +18,24 @@ final class DictationController {
     @ObservationIgnored private var executable: URL?
     @ObservationIgnored private var directory: URL?
     @ObservationIgnored private var process: CLIProcess?
-    @ObservationIgnored private var task: Task<Void, Never>?
+    private var task: Task<Void, Never>?
     private enum Trigger { case button, shortcut, toggle }
     private var trigger: Trigger?
-    @ObservationIgnored private var intentionalStop = false
+    private let authorize: () async -> Bool
+
+    init(authorize: @escaping () async -> Bool = {
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized: return true
+        case .notDetermined: return await AVCaptureDevice.requestAccess(for: .audio)
+        default: return false
+        }
+    }) {
+        self.authorize = authorize
+    }
     @ObservationIgnored private let hud = DictationHUD()
     @ObservationIgnored private let logger = Logger(subsystem: "com.brenorb.fast-transcript", category: "lifecycle")
 
-    var isBusy: Bool { ![.off, .ready, .failed].contains(state) }
+    var isBusy: Bool { state == .failed ? isRunning : ![.off, .ready].contains(state) }
     var isRunning: Bool { task != nil }
     var canHold: Bool { executable != nil && (!isBusy || (trigger != .shortcut && [.starting, .recording].contains(state))) }
     var title: String {
@@ -91,22 +101,12 @@ final class DictationController {
     private func prepare() {
         guard let executable, let directory, task == nil else { return }
         state = .preparing
-        intentionalStop = false
         task = Task {
-            // Authorize only real capture. Explicit WAV fixtures never open a
-            // microphone and must not prompt for an unrelated system grant.
-            // The backend owns capture and inference. The app owns the shortcut.
-            let permitted: Bool
-            if environment["FSCRIPT_CAPTURE_TEST_WAV"] != nil {
-                permitted = true
-            } else {
-                switch AVCaptureDevice.authorizationStatus(for: .audio) {
-                case .authorized: permitted = true
-                case .notDetermined: permitted = await AVCaptureDevice.requestAccess(for: .audio)
-                default: permitted = false
-                }
-            }
-            guard !Task.isCancelled else { task = nil; trigger = nil; state = .off; return }
+            guard !Task.isCancelled else { return }
+            let permitted = environment["FSCRIPT_CAPTURE_TEST_WAV"] != nil ? true : await authorize()
+            // Cancellation detaches a pending permission sheet. A later answer
+            // must never clear a replacement session.
+            guard !Task.isCancelled else { return }
             guard permitted else {
                 error = "Allow Fast Transcript in System Settings > Privacy & Security > Microphone, then hold to try again."
                 state = .failed; trigger = nil; task = nil; return
@@ -124,37 +124,7 @@ final class DictationController {
                     switch event {
                     case .stdout(let bytes):
                         for message in try decoder.append(bytes) {
-                            if intentionalStop { continue }
-                            switch message.type {
-                            case "ready":
-                                state = .ready
-                                if trigger != nil { startClip() }
-                            case "recording":
-                                let released = state == .releasedBeforeStart
-                                state = .recording
-                                error = nil
-                                onRecording?(trigger == .shortcut)
-                                if released { stopClip() }
-                                else if trigger == .shortcut { hud.show("Listening · release to finish", recording: true) }
-                                else if trigger == .toggle { hud.show("Listening · ⌘⇧D to finish", recording: true) }
-                            case "processing":
-                                state = .processing
-                                if trigger == .shortcut || trigger == .toggle { hud.show("Transcribing…", recording: false) }
-                            case "completed", "cancelled":
-                                state = .ready
-                                trigger = nil
-                                hud.hide()
-                                if message.type == "completed" { onCompleted?(message) }
-                            case "error":
-                                error = message.data.message
-                                // A rejected command can leave capture running. Keep its release route.
-                                if message.data.fatal == true || state != .recording {
-                                    trigger = nil
-                                    hud.hide()
-                                    state = message.data.fatal == true ? .failed : .ready
-                                }
-                            default: break
-                            }
+                            if state != .stopping { receive(message) }
                         }
                     case .stderr(let bytes):
                         diagnostics.append(bytes)
@@ -162,12 +132,12 @@ final class DictationController {
                     case .exited(let code): exitStatus = code
                     }
                 }
-                if intentionalStop { state = .off; return }
+                if state == .stopping { state = .off; return }
                 try decoder.finish(exitStatus: exitStatus ?? 1)
                 state = .off
             } catch {
                 process.cancel()
-                if intentionalStop { state = .off }
+                if state == .stopping { state = .off }
                 else {
                     let detail = String(decoding: diagnostics, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
                     self.error = decoder.errorMessage ?? (detail.isEmpty ? error.localizedDescription : detail)
@@ -177,11 +147,48 @@ final class DictationController {
         }
     }
 
+    private func receive(_ message: RecordingEvent) {
+        switch message.type {
+        case "ready":
+            state = .ready
+            if trigger != nil { startClip() }
+        case "recording":
+            let released = state == .releasedBeforeStart
+            state = .recording
+            error = nil
+            onRecording?(trigger == .shortcut)
+            if released { stopClip() }
+            else if trigger == .shortcut { hud.show("Listening · release to finish", recording: true) }
+            else if trigger == .toggle { hud.show("Listening · ⌘⇧D to finish", recording: true) }
+        case "processing":
+            state = .processing
+            if trigger == .shortcut || trigger == .toggle { hud.show("Transcribing…", recording: false) }
+        case "completed", "cancelled":
+            state = .ready
+            trigger = nil
+            hud.hide()
+            if message.type == "completed" { onCompleted?(message) }
+        case "error":
+            error = message.data.message
+            // A rejected command can leave capture running. Keep its release route.
+            if message.data.fatal == true || state != .recording {
+                trigger = nil
+                hud.hide()
+                state = message.data.fatal == true ? .failed : .ready
+            }
+        default: break
+        }
+    }
+
     private func send(_ action: String) {
         guard let process else { return }
         Task {
             do { try await process.writeInput(Data("{\"action\":\"\(action)\"}\n".utf8)) }
-            catch { if !intentionalStop { self.error = error.localizedDescription; cancel() } }
+            catch {
+                guard self.process === process, state != .stopping else { return }
+                self.error = error.localizedDescription
+                cancel()
+            }
         }
     }
 
@@ -192,21 +199,21 @@ final class DictationController {
         send("stop")
     }
 
-    func cancel() {
+    @discardableResult
+    func cancel() -> Task<Void, Never>? {
+        let pending = task
         logger.info("Dictation cancel; state=\(String(describing: self.state), privacy: .public)")
         trigger = nil
-        intentionalStop = true
         hud.hide()
         if process != nil { state = .stopping; process?.cancel() }
-        else { task?.cancel(); state = .off }
+        else { task?.cancel(); task = nil; state = .off }
+        return pending
     }
 
     func shutdown() async {
-        let pending = task
-        let hasProcess = process != nil
-        cancel()
+        let pending = cancel()
         // An outstanding OS permission sheet cannot be awaited on Quit.
-        if hasProcess { await pending?.value }
+        if process != nil { await pending?.value }
     }
 }
 

@@ -383,3 +383,17 @@ action.
 The temporary notes runner was removed from the isolated test configuration, its
 prior agent selection restored, and the prerecorded validation app and native
 receiver were closed. No real-user model or agent preferences were changed.
+
+## Local session checks
+
+Cancellation detaches an outstanding permission prompt immediately. A late
+answer or failed write from an earlier session cannot stop its replacement.
+Run the native controller with the built CLI, a locally configured real model,
+and two full takes of the 11-second public JFK WAV with this opt-in test.
+
+```sh
+FSCRIPT_LIVE_DICTATION_CLI="$PWD/target/release/fscript" swift test --package-path desktop --scratch-path target/desktop-build --filter DictationSessionTests
+```
+
+The check verifies recognition, saved output, model reuse and shutdown. It
+does not open the microphone or use the general clipboard.
