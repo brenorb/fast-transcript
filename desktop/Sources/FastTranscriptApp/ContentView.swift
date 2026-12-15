@@ -15,8 +15,10 @@ struct ContentView: View {
             inputControls
             Divider()
             document
-            Divider()
-            footer
+            if !workspace.meeting.isActive {
+                Divider()
+                footer
+            }
         }
         .frame(minWidth: 720, minHeight: 500)
         .background(Color(nsColor: .windowBackgroundColor))
@@ -33,23 +35,13 @@ struct ContentView: View {
 
     private var inputControls: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                if workspace.meeting.isActive {
-                    Label(workspace.meeting.status, systemImage: workspace.meeting.state == .recording ? "record.circle.fill" : "waveform")
-                        .lineLimit(1)
-                        .accessibilityIdentifier("meetingStatus")
-                    Spacer()
-                    if workspace.meeting.canStop {
-                        Button("Stop meeting", systemImage: "stop.fill", action: workspace.meeting.stop)
-                            .buttonStyle(.borderedProminent)
-                            .tint(.red)
-                            .accessibilityIdentifier("stopMeeting")
-                    } else {
-                        Button("Cancel", systemImage: "xmark", action: workspace.meeting.cancel)
-                            .disabled(workspace.meeting.state == .cancelling)
-                            .accessibilityIdentifier("cancelMeeting")
-                    }
-                } else {
+            if workspace.meeting.isActive {
+                HStack(spacing: 12) {
+                    MeetingHeader(meeting: workspace.meeting, title: workspace.sourceTitle)
+                    meetingSettings
+                }
+            } else {
+                HStack(spacing: 8) {
                     TextField("Video URL or file path", text: $workspace.input)
                         .textFieldStyle(.roundedBorder)
                         .accessibilityIdentifier("mediaInput")
@@ -66,115 +58,95 @@ struct ContentView: View {
                             .accessibilityIdentifier("transcribe")
                     }
                 }
-            }
-            HStack {
-                Group {
-                    Button("Open file…", systemImage: "folder", action: workspace.openFile)
-                        .accessibilityIdentifier("openFile")
-                    Button("Paste link", systemImage: "link", action: workspace.pasteLink)
-                        .accessibilityIdentifier("pasteLink")
-                    if !workspace.meeting.isActive {
+                HStack {
+                    Group {
+                        Button("Open file…", systemImage: "folder", action: workspace.openFile)
+                            .accessibilityIdentifier("openFile")
+                        Button("Paste link", systemImage: "link", action: workspace.pasteLink)
+                            .accessibilityIdentifier("pasteLink")
                         Button("Record meeting", systemImage: "record.circle", action: { workspace.startMeeting() })
                             .accessibilityIdentifier("recordMeeting")
                             .disabled(!workspace.canStartMeeting)
                             .help("Record microphone and system audio locally. Click Stop when the meeting ends.")
-                    }
-                    if workspace.lastMeetingDirectory != nil && !workspace.meeting.isActive {
-                        Button("Open last meeting", systemImage: "clock", action: workspace.openLastMeeting)
-                            .disabled(!workspace.canStartMeeting)
-                            .accessibilityIdentifier("openLastMeeting")
-                    }
-                    Spacer()
-                    modelMenu
-                    Menu {
-                        if let agents = workspace.agents {
-                            ForEach(agents.agents) { agent in
-                                Button {
-                                    workspace.chooseAgent(agent.name)
-                                } label: {
-                                    if agent.name == agents.default_agent { Label(agent.name, systemImage: "checkmark") }
-                                    else { Text(agent.name) }
-                                }
-                                .disabled(!agent.available)
-                            }
+                        if workspace.lastMeetingDirectory != nil {
+                            Button("Open last meeting", systemImage: "clock", action: workspace.openLastMeeting)
+                                .disabled(!workspace.canStartMeeting)
+                                .accessibilityIdentifier("openLastMeeting")
                         }
-                        Button("Choose automatically") { workspace.chooseAgent("auto") }
-                    } label: {
-                        Label(workspace.agents?.default_agent ?? "Notes agent", systemImage: "sparkles")
+                        Spacer()
+                        modelMenu
+                        Menu {
+                            if let agents = workspace.agents {
+                                ForEach(agents.agents) { agent in
+                                    Button {
+                                        workspace.chooseAgent(agent.name)
+                                    } label: {
+                                        if agent.name == agents.default_agent { Label(agent.name, systemImage: "checkmark") }
+                                        else { Text(agent.name) }
+                                    }
+                                    .disabled(!agent.available)
+                                }
+                            }
+                            Button("Choose automatically") { workspace.chooseAgent("auto") }
+                        } label: {
+                            Label(workspace.agents?.default_agent ?? "Notes agent", systemImage: "sparkles")
+                        }
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
+                        .help("The selected external agent uses its own login and model provider.")
+                        .accessibilityIdentifier("agentPicker")
                     }
-                    .menuStyle(.borderlessButton)
-                    .fixedSize()
-                    .help("The selected external agent uses its own login and model provider.")
-                    .accessibilityIdentifier("agentPicker")
-                }
-                .disabled(workspace.busy)
-                Menu {
-                    Toggle("Record calls automatically", isOn: Binding(get: { workspace.automaticMeetingsEnabled }, set: { workspace.setAutomaticMeetings($0) }))
-                        .disabled(workspace.savingPreference || workspace.loading)
-                    Text(workspace.automatic.status)
-                    Divider()
-                    Toggle("Use calendar meeting names", isOn: Binding(get: { workspace.calendar?.name_meetings ?? false }, set: { workspace.setCalendarNames($0) }))
-                        .disabled(workspace.busy || workspace.calendar?.supported == false)
-                    Text("Calendar access: \(workspace.calendar?.authorization.replacingOccurrences(of: "_", with: " ") ?? "unavailable")")
-                    Button("Calendar accounts…") { calendarAccounts = true }
-                        .accessibilityIdentifier("calendarAccounts")
-                    Button("Refresh calendar status") { Task { await workspace.refreshCalendar() } }
-                } label: {
-                    Image(systemName: "gearshape")
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .help("Meeting settings")
-                .accessibilityLabel("Meeting settings")
-                .accessibilityIdentifier("meetingSettings")
-            }
-            HStack(spacing: 12) {
-                HoldToTalkButton(title: workspace.dictation.title,
-                    enabled: workspace.canDictate,
-                    shortcutLabel: workspace.shortcutLabel,
-                    pressed: workspace.holdDictation,
-                    accessiblePress: workspace.toggleDictation)
-                    .disabled(!workspace.canDictate)
-                    .frame(width: 260, height: 30)
-                if let label = workspace.shortcutLabel {
-                    Text("\(label) anywhere").font(.caption).foregroundStyle(.secondary)
-                } else if workspace.canDictate {
-                    Text("Global shortcut unavailable. Use the hold button.").font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Toggle("Paste automatically", isOn: Binding(get: { workspace.paste.enabled }, set: { workspace.paste.setEnabled($0) }))
-                    .toggleStyle(.checkbox).font(.caption)
-                    .help("After shortcut dictation, paste only when the original app is still active. Requires Accessibility permission. Otherwise the text is copied.")
                     .disabled(workspace.busy)
-            }
-            DisclosureGroup(selectionTitle, isExpanded: $advanced) {
-                HStack {
-                    Picker("Selection", selection: $workspace.rangeMode) {
-                        ForEach(RangeMode.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .labelsHidden()
-                    .frame(width: 175)
-                    if workspace.rangeMode == .last {
-                        TextField("Duration", text: $workspace.rangeLast).frame(width: 90)
-                            .accessibilityLabel("Last duration")
-                            .accessibilityIdentifier("rangeLast")
-                    } else if workspace.rangeMode == .interval {
-                        TextField("Start", text: $workspace.rangeStart).frame(width: 90)
-                            .accessibilityLabel("Start time")
-                            .accessibilityIdentifier("rangeStart")
-                        Text("to").foregroundStyle(.secondary)
-                        TextField("End", text: $workspace.rangeEnd).frame(width: 90)
-                            .accessibilityLabel("End time")
-                            .accessibilityIdentifier("rangeEnd")
-                    }
-                    Text("Minutes:seconds, or seconds").font(.caption).foregroundStyle(.secondary)
-                    Spacer()
+                    meetingSettings
                 }
-                .textFieldStyle(.roundedBorder)
-                .padding(.top, 8)
+                HStack(spacing: 12) {
+                    HoldToTalkButton(title: workspace.dictation.title,
+                        enabled: workspace.canDictate,
+                        shortcutLabel: workspace.shortcutLabel,
+                        pressed: workspace.holdDictation,
+                        accessiblePress: workspace.toggleDictation)
+                        .disabled(!workspace.canDictate)
+                        .frame(width: 260, height: 30)
+                    if let label = workspace.shortcutLabel {
+                        Text("\(label) anywhere").font(.caption).foregroundStyle(.secondary)
+                    } else if workspace.canDictate {
+                        Text("Global shortcut unavailable. Use the hold button.").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Toggle("Paste automatically", isOn: Binding(get: { workspace.paste.enabled }, set: { workspace.paste.setEnabled($0) }))
+                        .toggleStyle(.checkbox).font(.caption)
+                        .help("After shortcut dictation, paste only when the original app is still active. Requires Accessibility permission. Otherwise the text is copied.")
+                        .disabled(workspace.busy)
+                }
+                DisclosureGroup(selectionTitle, isExpanded: $advanced) {
+                    HStack {
+                        Picker("Selection", selection: $workspace.rangeMode) {
+                            ForEach(RangeMode.allCases) { Text($0.rawValue).tag($0) }
+                        }
+                        .labelsHidden()
+                        .frame(width: 175)
+                        if workspace.rangeMode == .last {
+                            TextField("Duration", text: $workspace.rangeLast).frame(width: 90)
+                                .accessibilityLabel("Last duration")
+                                .accessibilityIdentifier("rangeLast")
+                        } else if workspace.rangeMode == .interval {
+                            TextField("Start", text: $workspace.rangeStart).frame(width: 90)
+                                .accessibilityLabel("Start time")
+                                .accessibilityIdentifier("rangeStart")
+                            Text("to").foregroundStyle(.secondary)
+                            TextField("End", text: $workspace.rangeEnd).frame(width: 90)
+                                .accessibilityLabel("End time")
+                                .accessibilityIdentifier("rangeEnd")
+                        }
+                        Text("Minutes:seconds, or seconds").font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                    }
+                    .textFieldStyle(.roundedBorder)
+                    .padding(.top, 8)
+                }
+                .font(.callout)
+                .disabled(workspace.busy)
             }
-            .font(.callout)
-            .disabled(workspace.busy)
             if workspace.meeting.coverageChanged {
                 Label("Audio coverage may be incomplete. Review the saved meeting for interruptions or device changes.", systemImage: "exclamationmark.circle")
                     .font(.caption).foregroundStyle(.secondary)
@@ -187,13 +159,36 @@ struct ContentView: View {
                 errorBanner(error) {
                     workspace.error = nil; workspace.dictation.error = nil; workspace.meeting.error = nil
                 }
-            } else if workspace.paste.needsAccess {
+            } else if !workspace.meeting.isActive && workspace.paste.needsAccess {
                 errorBanner("Allow Fast Transcript in System Settings → Privacy & Security → Accessibility. Until then, press ⌘V to paste your dictation.", showSettings: true) {
                     workspace.paste.needsAccess = false
                 }
             }
         }
-        .padding(20)
+        .padding(.horizontal, 20)
+        .padding(.vertical, workspace.meeting.isActive ? 12 : 20)
+    }
+
+    private var meetingSettings: some View {
+        Menu {
+            Toggle("Record calls automatically", isOn: Binding(get: { workspace.automaticMeetingsEnabled }, set: { workspace.setAutomaticMeetings($0) }))
+                .disabled(workspace.savingPreference || workspace.loading)
+            Text(workspace.automatic.status)
+            Divider()
+            Toggle("Use calendar meeting names", isOn: Binding(get: { workspace.calendar?.name_meetings ?? false }, set: { workspace.setCalendarNames($0) }))
+                .disabled(workspace.busy || workspace.calendar?.supported == false)
+            Text("Calendar access: \(workspace.calendar?.authorization.replacingOccurrences(of: "_", with: " ") ?? "unavailable")")
+            Button("Calendar accounts…") { calendarAccounts = true }
+                .accessibilityIdentifier("calendarAccounts")
+            Button("Refresh calendar status") { Task { await workspace.refreshCalendar() } }
+        } label: {
+            Image(systemName: "gearshape")
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help("Meeting settings")
+        .accessibilityLabel("Meeting settings")
+        .accessibilityIdentifier("meetingSettings")
     }
 
     private var modelMenu: some View {
@@ -234,7 +229,7 @@ struct ContentView: View {
 
     private var document: some View {
         VStack(spacing: 0) {
-            if !workspace.transcript.isEmpty || workspace.completedURL != nil {
+            if !workspace.meeting.isActive && (!workspace.transcript.isEmpty || workspace.completedURL != nil) {
                 HStack {
                     Text(workspace.sourceTitle).lineLimit(1).foregroundStyle(.secondary)
                     Spacer()
@@ -298,7 +293,8 @@ struct ContentView: View {
     }
 
     private var emptyDocumentTitle: String {
-        if workspace.meeting.isActive { return workspace.meeting.status }
+        if workspace.meeting.state == .recording { return "Listening for speech" }
+        if workspace.meeting.isActive { return "Preparing your transcript" }
         if workspace.dictation.isBusy { return workspace.dictation.title }
         if workspace.completedURL != nil { return "No speech recognized" }
         return workspace.operation == nil ? "Drop audio or video" : "Preparing your transcript"
@@ -307,7 +303,7 @@ struct ContentView: View {
     private var footer: some View {
         HStack(spacing: 12) {
             if workspace.busy { ProgressView().controlSize(.small) }
-            Text(workspace.meeting.isActive ? workspace.meeting.status : workspace.dictation.isBusy ? workspace.dictation.title : workspace.status).font(.callout).foregroundStyle(.secondary)
+            Text(workspace.dictation.isBusy ? workspace.dictation.title : workspace.status).font(.callout).foregroundStyle(.secondary)
                 .lineLimit(1).accessibilityIdentifier("jobStatus")
             Spacer()
             if workspace.completedURL == nil, workspace.meeting.directory != nil, !workspace.meeting.isActive {

@@ -8,6 +8,7 @@ import Observation
 final class MeetingController {
     enum State { case off, starting, recording, finishing, replaying, cancelling, completed, cancelled, failed }
     var state = State.off
+    private(set) var recordingStartedAt: Date?
     var error: String?
     var status = "Ready"
     var directory: URL?
@@ -111,6 +112,7 @@ final class MeetingController {
 
     private func resetSession(savedDirectory: URL?) {
         session = UUID()
+        recordingStartedAt = nil
         savedMode = savedDirectory != nil
         state = savedMode ? .replaying : .starting
         status = savedMode ? "Transcribing saved meeting…" : "Preparing meeting…"
@@ -168,6 +170,7 @@ final class MeetingController {
             directory = message.data.directory.map { URL(fileURLWithPath: $0) }
             if !savedMode { status = stopRequested ? "Stopping capture…" : "Opening microphone and system audio…" }
         case "recording":
+            recordingStartedAt = Date()
             state = stopRequested ? .finishing : .recording
             status = stopRequested ? "Stopping capture…" : "Recording meeting · microphone and system audio"
         case "source_status":

@@ -64,7 +64,9 @@ final class LiveMeetingDraftTests: XCTestCase {
             let json = #"{"version":1,"sequence":1,"type":"\#(type)","data":\#(payload)}"#
             meeting.receiveAutomatic(try JSONDecoder().decode(MeetingEvent.self, from: Data(json.utf8)))
         }
+        XCTAssertNil(meeting.recordingStartedAt)
         try send("recording", "{}")
+        let start = try XCTUnwrap(meeting.recordingStartedAt)
         let one = #"{"text":"One","start_s":0,"end_s":2}"#
         let two = #"{"text":"two","start_s":2,"end_s":4}"#
         let split = #"{"committed_through_s":0,"text":"One two","segments":[\#(one),\#(two)]}"#
@@ -78,9 +80,13 @@ final class LiveMeetingDraftTests: XCTestCase {
         XCTAssertEqual(workspace.meetingParagraphs.map(\.text), ["One two three"])
         XCTAssertEqual(workspace.meetingDraft.grayByParagraph, [0: [true]])
         try send("update", split)
+        XCTAssertEqual(meeting.recordingStartedAt, start)
         try send("completed", #"{"result":{"text":"Final","segments":[]}}"#)
         try await Task.sleep(for: .milliseconds(500))
         XCTAssertEqual(workspace.transcript, "Final")
         XCTAssertTrue(workspace.meetingParagraphs.isEmpty)
+        meeting.finishAutomatic()
+        XCTAssertTrue(meeting.beginAutomatic(stop: {}, cancel: {}))
+        XCTAssertNil(meeting.recordingStartedAt)
     }
 }

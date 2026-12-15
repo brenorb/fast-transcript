@@ -171,3 +171,10 @@ hypotheses with longer audio returns to normal contrast. Changes to speaker
 labels or paragraph breaks alone do not confirm words. Committed audio progress
 can clear the hint during silence. Corrections always win, and final documents,
 clipboard text and export use the engine's text without any presentation markup.
+
+## Meeting workspace
+
+During capture the header keeps the meeting name, capture status, elapsed
+time, Stop and settings together. The timer starts on the recording event
+and survives window dismissal. Coverage and recognition warnings remain
+visible. File, dictation and export controls return when the meeting ends.
