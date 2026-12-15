@@ -256,7 +256,10 @@ struct ContentView: View {
                     Text(workspace.meeting.isActive ? "Microphone and system audio are saved locally. Live text appears as it is recognized." : workspace.dictation.isBusy ? "Recognition runs locally. Your transcript appears when recording finishes." : workspace.completedURL != nil ? "No speech was recognized." : "Open a file or paste a video link. Transcription runs locally and appears as it arrives.")
                 }
             } else {
-                TranscriptReader(initiallyFollowing: workspace.pane == .transcript && (workspace.meeting.isActive || workspace.operation == "Transcribing")) {
+                TranscriptReader(
+                    initiallyFollowing: workspace.pane == .transcript && (workspace.meeting.isActive || workspace.operation == "Transcribing"),
+                    reserveSpace: workspace.pane == .transcript && workspace.meeting.isActive
+                ) {
                     if workspace.pane == .transcript && !workspace.meetingParagraphs.isEmpty {
                         LazyVStack(alignment: .leading, spacing: 18) {
                             ForEach(Array(workspace.meetingParagraphs.enumerated()), id: \.offset) { index, segment in

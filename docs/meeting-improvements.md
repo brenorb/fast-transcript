@@ -82,6 +82,11 @@ and the isolated Rust suite (236 library checks plus 26 CLI checks) passed.
 
 ## Follow the live transcript
 
+During a live meeting the reader retains the greatest laid-out height at the
+current window width. A shorter correction leaves space below the last line,
+which subsequent words fill before scrolling resumes. Finishing the meeting
+releases that space. The native viewport test exercises shrink, refill and release.
+
 The native reader starts following live file/meeting text at the bottom. Scrolling
 up detaches, including when growth arrives during that scroll; subsequent updates
 preserve the earlier viewport. Reaching the bottom reattaches automatically. A

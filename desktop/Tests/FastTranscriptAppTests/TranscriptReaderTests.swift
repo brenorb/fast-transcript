@@ -8,16 +8,18 @@ import XCTest
 final class TranscriptReaderTests: XCTestCase {
     private final class Fixture: ObservableObject {
         @Published var rows = 100
+        @Published var live = true
+        @Published var width: CGFloat = 500
     }
 
     private struct HostedReader: View {
         @ObservedObject var fixture: Fixture
         var body: some View {
-            TranscriptReader(initiallyFollowing: true) {
+            TranscriptReader(initiallyFollowing: true, reserveSpace: fixture.live) {
                 Text((0..<fixture.rows).map { "Transcript line \($0)" }.joined(separator: "\n"))
                     .frame(maxWidth: .infinity, alignment: .leading).padding(12)
             }
-            .frame(width: 500, height: 240)
+            .frame(width: fixture.width, height: 240)
         }
     }
 
@@ -47,6 +49,14 @@ final class TranscriptReaderTests: XCTestCase {
         func height() -> CGFloat { scroll.documentView?.frame.height ?? 0 }
         func atBottom() -> Bool { height() > 300 && scroll.contentView.bounds.maxY >= height() - 12 }
         try await wait { atBottom() }
+        fixture.width = 480
+        try await Task.sleep(for: .milliseconds(100))
+        let original = scroll.contentView.bounds.origin.y
+        for rows in [97, 99, 96, 100] {
+            fixture.rows = rows
+            try await Task.sleep(for: .milliseconds(100))
+            XCTAssertEqual(scroll.contentView.bounds.origin.y, original, accuracy: 1)
+        }
         scroll.contentView.scroll(to: NSPoint(x: 0, y: 100)); scroll.reflectScrolledClipView(scroll.contentView)
         try await Task.sleep(for: .milliseconds(100))
         let earlier = scroll.contentView.bounds.origin.y
@@ -60,6 +70,9 @@ final class TranscriptReaderTests: XCTestCase {
         let beforeGrowth = height()
         fixture.rows += 20
         try await wait { height() > beforeGrowth && atBottom() }
+        fixture.live = false
+        fixture.rows = 100
+        try await wait { height() < beforeGrowth }
     }
 
     func testNewTextFollowsUntilScrolledUpAndReattachesAtBottom() {

@@ -4,6 +4,7 @@ struct TranscriptScrollMetrics: Equatable {
     var originY: CGFloat
     var contentHeight: CGFloat
     var viewportHeight: CGFloat
+    var viewportWidth: CGFloat = 0
 }
 
 /// Presentation state only; transcript content and paragraph policy stay in Rust.
@@ -38,12 +39,16 @@ private struct TranscriptScrollPreference: PreferenceKey {
 
 struct TranscriptReader<Content: View>: View {
     private let content: Content
+    private let reserveSpace: Bool
+    @State private var retainedHeight: CGFloat = 0
+    @State private var measuredWidth: CGFloat = 0
     @State private var position: TranscriptScrollState
     @State private var coordinateSpace = UUID()
     private let bottom = "transcript-bottom"
 
-    init(initiallyFollowing: Bool, @ViewBuilder content: () -> Content) {
+    init(initiallyFollowing: Bool, reserveSpace: Bool = false, @ViewBuilder content: () -> Content) {
         self.content = content()
+        self.reserveSpace = reserveSpace
         _position = State(initialValue: TranscriptScrollState(following: initiallyFollowing))
     }
 
@@ -55,13 +60,18 @@ struct TranscriptReader<Content: View>: View {
                         content
                         Color.clear.frame(height: 1).id(bottom)
                     }
+                    // A shorter draft must not force NSClipView to clamp the
+                    // offset upward. New text fills the blank space first.
+                    .frame(minHeight: reserveSpace && measuredWidth == viewport.size.width
+                           ? retainedHeight : 0, alignment: .top)
                     .background {
                         GeometryReader { geometry in
                             Color.clear.preference(key: TranscriptScrollPreference.self,
                                 value: TranscriptScrollMetrics(
                                     originY: geometry.frame(in: .named(coordinateSpace)).minY,
                                     contentHeight: geometry.size.height,
-                                    viewportHeight: viewport.size.height))
+                                    viewportHeight: viewport.size.height,
+                                    viewportWidth: viewport.size.width))
                         }
                     }
                 }
@@ -70,7 +80,12 @@ struct TranscriptReader<Content: View>: View {
                 .accessibilityValue(position.following ? "Following transcript" : "Reading earlier text")
                 .help("New text follows automatically. Scroll up to read earlier text; return to the bottom to follow again.")
                 .onPreferenceChange(TranscriptScrollPreference.self) { metrics in
-                    guard let metrics, position.observe(metrics) else { return }
+                    guard let metrics else { return }
+                    if reserveSpace && (measuredWidth != metrics.viewportWidth || metrics.contentHeight > retainedHeight) {
+                        measuredWidth = metrics.viewportWidth
+                        retainedHeight = metrics.contentHeight
+                    }
+                    guard position.observe(metrics) else { return }
                     DispatchQueue.main.async {
                         // A user scroll can arrive between layout and this turn.
                         guard position.following else { return }
