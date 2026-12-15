@@ -182,3 +182,10 @@ visible. File, dictation and export controls return when the meeting ends.
 When you scroll up during a meeting, **Jump to live** appears in the reader.
 It returns to the latest line and resumes following. Scrolling back to the
 bottom also resumes following. Saved documents have no live button.
+
+## Choosing a source
+
+At the minimum window width, file and meeting actions occupy their own row.
+Expand the selection beside the model and notes agent to edit the range.
+Dictation has a separate row. Copy, export and notes appear once a completed
+document is available. Recovery remains available for interrupted meetings.
