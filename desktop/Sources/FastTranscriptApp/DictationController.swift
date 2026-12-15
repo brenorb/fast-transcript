@@ -7,7 +7,7 @@ import OSLog
 
 @MainActor @Observable
 final class DictationController {
-    enum State { case off, preparing, ready, starting, recording, processing, stopping, failed }
+    enum State { case off, preparing, ready, starting, releasedBeforeStart, recording, processing, stopping, failed }
     var state = State.off
     var error: String?
     var shortcutWarning: String?
@@ -19,23 +19,22 @@ final class DictationController {
     @ObservationIgnored private var directory: URL?
     @ObservationIgnored private var process: CLIProcess?
     @ObservationIgnored private var task: Task<Void, Never>?
-    @ObservationIgnored private var held = false
-    @ObservationIgnored private var latched = false
+    private enum Trigger { case button, shortcut, toggle }
+    private var trigger: Trigger?
     @ObservationIgnored private var intentionalStop = false
-    @ObservationIgnored private var shortcutClip = false
     @ObservationIgnored private let hud = DictationHUD()
     @ObservationIgnored private let logger = Logger(subsystem: "com.brenorb.fast-transcript", category: "lifecycle")
 
-    var isBusy: Bool { [.preparing, .starting, .recording, .processing, .stopping].contains(state) }
+    var isBusy: Bool { ![.off, .ready, .failed].contains(state) }
     var isRunning: Bool { task != nil }
-    var canHold: Bool { ![.processing, .stopping].contains(state) && executable != nil }
+    var canHold: Bool { executable != nil && (!isBusy || (trigger != .shortcut && [.starting, .recording].contains(state))) }
     var title: String {
         switch state {
         case .off, .ready: return "Hold to dictate"
         case .preparing: return "Preparing dictation…"
         case .starting: return "Opening microphone…"
-        case .recording: return latched ? "Listening · click to finish" : "Listening · release to finish"
-        case .processing: return "Transcribing dictation…"
+        case .recording: return trigger == .toggle ? "Listening · click to finish" : "Listening · release to finish"
+        case .releasedBeforeStart, .processing: return "Transcribing dictation…"
         case .stopping: return "Stopping dictation…"
         case .failed: return "Hold to retry dictation"
         }
@@ -47,53 +46,46 @@ final class DictationController {
         self.directory = directory
     }
 
-    func hold(_ pressed: Bool) {
-        if shortcutClip && isBusy { return }
-        if pressed { latched = false; shortcutClip = false }
-        setHeld(pressed)
-    }
-
-    private func setHeld(_ pressed: Bool) {
-        if !pressed {
-            held = false
-            if state == .recording { stopClip() }
-            return
-        }
-        guard canHold, !held else { return }
-        held = true
+    private func begin(_ source: Trigger) {
+        guard canHold, !isBusy, trigger == nil else { return }
+        trigger = source
         error = nil
         if state == .ready { startClip() }
-        else if state == .off || state == .failed { prepare() }
+        else { prepare() }
+    }
+
+    private func end(_ source: Trigger) {
+        guard trigger == source else { return }
+        switch state {
+        case .preparing: trigger = nil
+        case .starting: state = .releasedBeforeStart
+        case .recording: stopClip()
+        default: break
+        }
+    }
+
+    func hold(_ pressed: Bool) {
+        if pressed && trigger == .toggle { end(.toggle) }
+        else if pressed { begin(.button) }
+        else { end(.button) }
     }
 
     func holdShortcut(_ pressed: Bool) {
-        if pressed {
-            guard !isBusy, canHold else { return }
-            shortcutClip = true
-            latched = false
-        } else if !shortcutClip { return }
-        setHeld(pressed)
+        if pressed { begin(.shortcut) }
+        else { end(.shortcut) }
     }
 
     func accessiblePress() {
-        if shortcutClip && isBusy { return }
-        shortcutClip = false
-        if state == .recording { latched = false; held = false; stopClip() }
-        else if state == .starting { latched = false; setHeld(false) }
-        else { latched = true; setHeld(true) }
+        if trigger == .toggle { end(.toggle) }
+        else if trigger == .button { end(.button) }
+        else { begin(.toggle) }
     }
 
-    func releasePhysicalHold() {
-        logger.info("App deactivated; toggle=\(self.latched), state=\(String(describing: self.state), privacy: .public)")
-        if !latched && !shortcutClip { setHeld(false) }
-    }
+    func releasePhysicalHold() { end(.button) }
 
     func windowClosed(origin: String) {
         logger.info("Window finish intent; origin=\(origin, privacy: .public), state=\(String(describing: self.state), privacy: .public)")
-        if !shortcutClip {
-            latched = false
-            setHeld(false)
-        }
+        if let trigger, trigger != .shortcut { end(trigger) }
     }
 
     private func prepare() {
@@ -114,17 +106,17 @@ final class DictationController {
                 default: permitted = false
                 }
             }
-            guard !Task.isCancelled else { task = nil; state = .off; return }
+            guard !Task.isCancelled else { task = nil; trigger = nil; state = .off; return }
             guard permitted else {
                 error = "Allow Fast Transcript in System Settings > Privacy & Security > Microphone, then hold to try again."
-                state = .failed; held = false; task = nil; return
+                state = .failed; trigger = nil; task = nil; return
             }
             let process = CLIProcess()
             self.process = process
             var decoder = RecordingStreamDecoder()
             var diagnostics = Data()
             var exitStatus: Int32?
-            defer { self.process = nil; task = nil; held = false; latched = false; hud.hide() }
+            defer { self.process = nil; task = nil; trigger = nil; hud.hide() }
             do {
                 for try await event in process.events(executable: executable,
                     arguments: ["record", "--control", "--defer-model", "--output-dir", directory.path, "--quiet"],
@@ -136,31 +128,31 @@ final class DictationController {
                             switch message.type {
                             case "ready":
                                 state = .ready
-                                if held { startClip() }
+                                if trigger != nil { startClip() }
                             case "recording":
+                                let released = state == .releasedBeforeStart
                                 state = .recording
                                 error = nil
-                                onRecording?(shortcutClip)
-                                if !held { stopClip() }
-                                else if shortcutClip { hud.show("Listening · release to finish", recording: true) }
-                                else if latched { hud.show("Listening · ⌘⇧D to finish", recording: true) }
+                                onRecording?(trigger == .shortcut)
+                                if released { stopClip() }
+                                else if trigger == .shortcut { hud.show("Listening · release to finish", recording: true) }
+                                else if trigger == .toggle { hud.show("Listening · ⌘⇧D to finish", recording: true) }
                             case "processing":
                                 state = .processing
-                                if shortcutClip || latched || hud.isVisible { hud.show("Transcribing…", recording: false) }
-                            case "completed":
+                                if trigger == .shortcut || trigger == .toggle { hud.show("Transcribing…", recording: false) }
+                            case "completed", "cancelled":
                                 state = .ready
-                                held = false
-                                latched = false
+                                trigger = nil
                                 hud.hide()
-                                onCompleted?(message)
-                            case "cancelled": state = .ready; held = false; latched = false; hud.hide()
+                                if message.type == "completed" { onCompleted?(message) }
                             case "error":
                                 error = message.data.message
-                                held = false
-                                latched = false
-                                hud.hide()
-                                if message.data.fatal == true { state = .failed }
-                                else if state != .recording { state = .ready }
+                                // A rejected command can leave capture running. Keep its release route.
+                                if message.data.fatal == true || state != .recording {
+                                    trigger = nil
+                                    hud.hide()
+                                    state = message.data.fatal == true ? .failed : .ready
+                                }
                             default: break
                             }
                         }
@@ -202,8 +194,7 @@ final class DictationController {
 
     func cancel() {
         logger.info("Dictation cancel; state=\(String(describing: self.state), privacy: .public)")
-        held = false
-        latched = false
+        trigger = nil
         intentionalStop = true
         hud.hide()
         if process != nil { state = .stopping; process?.cancel() }

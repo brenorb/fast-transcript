@@ -31,8 +31,9 @@ interrupt stops before opening the microphone once loading returns. SIGTERM and
 SIGHUP always cancel with status 130, stopping owned helpers and removing scratch.
 Status messages go to stderr; --quiet suppresses those messages.
 
-The model loads before the microphone opens. Capture starts only after the
-recording event/status, so speech spoken during model loading is not recorded.
+By default the model loads before the microphone opens. The desktop uses
+`--control --defer-model` to load it after the first clip stops. In either
+mode, wait for the recording indicator before speaking.
 A duration measures microphone capture time, excluding model loading and inference.
 It must be positive finite seconds. Without a terminal, use duration or control;
 no-input bare record fails before loading a model. --model, --model-dir, and
@@ -81,7 +82,7 @@ protocol, distinct from the single-media --stream lifecycle:
 
 | Type | Data | Meaning |
 | --- | --- | --- |
-| ready | model, load_seconds | One model is loaded; idle, with no microphone capture. |
+| ready | model, load_seconds | Idle. With `--defer-model`, model is null and load_seconds is zero. |
 | recording | source (microphone) | A fresh unique session_id identifies active capture. |
 | processing | empty object | Capture has ended; finalization/inference is running. |
 | completed | result, output_path, model_reused | Finished shared transcript; ready for another start. |

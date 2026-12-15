@@ -13,6 +13,11 @@ Control-Shift-D and Control-Shift-Period in order and displays the active chord.
 The shortcut stays registered when the window closes or a meeting stops the
 recording helper. During a meeting or file job, new holds are ignored.
 
+Each clip has one trigger. Losing focus ends a physical button hold. Closing
+the window also ends a toggle recording. Global holds end on shortcut release.
+A release before the recorder is ready cancels the hold. A release while the
+microphone opens stops the clip as soon as capture is acknowledged.
+
 The first press starts capture after microphone approval. Release finishes capture
 before the helper loads the model. Later clips reuse it until the helper stops.
 The desktop uses `record --control --defer-model`. In this mode `ready` means ready to capture, with a null model

@@ -73,6 +73,9 @@ final class MeetingControllerTests: XCTestCase {
             try await wait { controller.state == .recording || controller.error != nil }
             XCTAssertNil(controller.error)
             XCTAssertEqual(sources, Array(repeating: true, count: index + 1))
+            controller.hold(true)
+            controller.hold(false)
+            controller.accessiblePress()
             controller.releasePhysicalHold()
             controller.windowClosed(origin: "test")
             XCTAssertEqual(controller.state, .recording)
@@ -85,6 +88,37 @@ final class MeetingControllerTests: XCTestCase {
             await controller.shutdown()
             XCTAssertFalse(controller.isRunning)
         }
+    }
+
+    func testReleaseDuringStartupAndOverlappingInputs() async throws {
+        let (binary, root, environment) = try await fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let controller = DictationController()
+        controller.configure(executable: binary, directory: root, environment: environment)
+        defer { controller.cancel() }
+        var sources: [Bool] = []
+        controller.onRecording = { sources.append($0) }
+
+        controller.holdShortcut(true)
+        controller.holdShortcut(false)
+        try await wait { controller.state == .ready }
+        XCTAssertTrue(sources.isEmpty)
+
+        controller.accessiblePress()
+        try await wait { controller.state == .recording }
+        controller.holdShortcut(true)
+        controller.holdShortcut(false)
+        controller.releasePhysicalHold()
+        XCTAssertEqual(controller.state, .recording)
+        controller.windowClosed(origin: "test")
+        try await wait { controller.state == .ready }
+
+        controller.holdShortcut(true)
+        XCTAssertEqual(controller.state, .starting)
+        controller.holdShortcut(false)
+        try await wait { controller.state == .ready }
+        XCTAssertEqual(sources, [false, true])
+        await controller.shutdown()
     }
 
     func testRealControllerUpdatesBeforeStopThenReplaysTheSameSavedResult() async throws {
