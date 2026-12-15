@@ -141,7 +141,15 @@ struct ContentView: View {
 
     private var document: some View {
         VStack(spacing: 0) {
-            if workspace.displayedText.isEmpty {
+            if workspace.awaitingSavedTranscription {
+                ContentUnavailableView {
+                    Label("Saved recording", systemImage: "waveform")
+                } description: {
+                    Text("No transcript is available. You can transcribe the saved audio on this Mac.")
+                } actions: {
+                    retryMeetingButton.buttonStyle(.borderedProminent)
+                }
+            } else if workspace.displayedText.isEmpty {
                 ContentUnavailableView {
                     Label(emptyDocumentTitle, systemImage: "waveform")
                 } description: {
@@ -197,16 +205,21 @@ struct ContentView: View {
         return workspace.operation == nil ? "Drop audio or video" : "Preparing your transcript"
     }
 
+    private var retryMeetingButton: some View {
+        Button("Transcribe saved audio", action: workspace.retrySavedMeeting)
+            .disabled(workspace.busy)
+            .accessibilityIdentifier("retryMeeting")
+    }
+
     private var footer: some View {
         HStack(spacing: 12) {
             if workspace.busy { ProgressView().controlSize(.small) }
             Text(workspace.dictation.isBusy ? workspace.dictation.title : workspace.status).font(.callout).foregroundStyle(.secondary)
                 .lineLimit(1).accessibilityIdentifier("jobStatus")
             Spacer()
-            if workspace.completedURL == nil, workspace.meeting.directory != nil, !workspace.meeting.isActive {
-                Button("Transcribe saved audio", action: workspace.retrySavedMeeting)
-                    .disabled(workspace.busy)
-                    .accessibilityIdentifier("retryMeeting")
+            if workspace.completedURL == nil, workspace.meeting.directory != nil,
+               !workspace.busy, !workspace.awaitingSavedTranscription, !workspace.atHome {
+                retryMeetingButton
             }
             if !workspace.atHome && workspace.completedURL != nil {
                 NotesAgentMenu(workspace: workspace)

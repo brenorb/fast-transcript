@@ -2,6 +2,29 @@ import XCTest
 @testable import FastTranscriptApp
 
 final class MeetingHistoryTests: XCTestCase {
+    @MainActor
+    func testOpenLastMeetingOffersTranscriptionWithoutRunningTheCLI() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let workspace = Workspace(installation: CLIInstallation(executable: root.appendingPathComponent("unused")))
+        workspace.lastMeetingDirectory = root
+        workspace.transcript = "Previous document"
+        workspace.showingHome = true
+        workspace.openLastMeeting()
+        XCTAssertNotNil(workspace.error)
+        XCTAssertEqual(workspace.transcript, "Previous document")
+        try Data("{}".utf8).write(to: root.appendingPathComponent("meeting.json"))
+        try Data([1, 2]).write(to: root.appendingPathComponent("microphone.pcm"))
+        workspace.openLastMeeting()
+        XCTAssertNil(workspace.error)
+        XCTAssertFalse(workspace.atHome)
+        XCTAssertTrue(workspace.awaitingSavedTranscription)
+        XCTAssertEqual(workspace.meeting.directory, root)
+        XCTAssertFalse(workspace.busy)
+        XCTAssertNil(workspace.completedURL)
+    }
+
     func testLocalHistoryUsesRecordingDatesAndDistinguishesSavedAudio() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

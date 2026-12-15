@@ -41,7 +41,15 @@ struct SavedMeeting: Identifiable, Sendable {
         return items.sorted { $0.date > $1.date }
     }
 
-    private static func regularFile(_ url: URL) -> Bool {
+    static func hasSavedAudio(in directory: URL) -> Bool {
+        regularFile(directory.appendingPathComponent("meeting.json")) &&
+            ["microphone.pcm", "system.pcm"].contains { name in
+                let track = directory.appendingPathComponent(name)
+                return regularFile(track) && ((try? track.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > 0
+            }
+    }
+
+    static func regularFile(_ url: URL) -> Bool {
         let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
         return info?.isRegularFile == true && info?.isSymbolicLink == false
     }

@@ -239,3 +239,7 @@ History lists meetings from the desktop meetings folder by recording date.
 Opening a transcript reads the saved result. Transcribe audio runs recognition
 on the selected folder when only the recording remains. File imports and
 dictation clips are outside this meeting history.
+
+Open last meeting opens the saved transcript when available. For an audio-only
+meeting it offers Transcribe saved audio and waits for your choice. If both
+are missing, the current document stays open.

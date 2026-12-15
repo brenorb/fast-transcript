@@ -508,20 +508,35 @@ final class Workspace {
         if let lastMeetingDirectory { openMeeting(lastMeetingDirectory) }
     }
 
+    var awaitingSavedTranscription: Bool {
+        meeting.directory != nil && !meeting.isActive && !hasCancellableJob &&
+            completedURL == nil && displayedText.isEmpty
+    }
+
     func openMeeting(_ directory: URL) {
         guard canStartMeeting, let installation else { return }
+        let document = directory.appendingPathComponent("transcript.json")
+        let hasTranscript = SavedMeeting.regularFile(document)
+        guard hasTranscript || SavedMeeting.hasSavedAudio(in: directory) else {
+            error = "This meeting has no available transcript or audio. Choose another meeting in History."
+            return
+        }
         showingHome = false
         meeting.clearPresentation()
         meeting.directory = directory
+        completedURL = nil; notesURL = nil; transcript = ""; notes = ""; meetingParagraphs = []; pane = .transcript
+        sourceTitle = "Saved meeting"; error = nil
+        guard hasTranscript else {
+            status = "Recording saved on this Mac"
+            return
+        }
         let process = CLIProcess()
         activeProcess = process; operation = "Opening meeting"; cancelRequested = false
-        completedURL = nil; notesURL = nil; transcript = ""; notes = ""; meetingParagraphs = []; pane = .transcript
-        sourceTitle = "Saved meeting"; error = nil; status = "Opening saved meeting…"
+        status = "Opening saved meeting…"
         jobTask = Task {
             defer { finishOperation() }
             do {
                 await dictation.shutdown()
-                let document = directory.appendingPathComponent("transcript.json")
                 let data = try await process.output(executable: installation.executable, arguments: ["export", document.path, "--format", "json", "--stdout", "--quiet"])
                 guard !cancelRequested else { status = "Cancelled"; return }
                 let result = try JSONDecoder().decode(TranscriptSnapshot.self, from: data)
