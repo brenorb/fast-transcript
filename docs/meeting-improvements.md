@@ -160,6 +160,11 @@ Simply opening an existing completed transcript does not rerun recognition.
 
 ## Inline draft
 
+During recording the first text appears immediately. A change in paragraph
+count or the last speaker opens a 400 ms window. The latest reading at the
+deadline replaces the previous one, so a quickly retracted break never causes a
+scroll. Further updates do not extend the deadline. Completion bypasses the wait.
+
 The macOS reader uses the system secondary label color for provisional words
 inside the same selectable paragraph. A shared word prefix across successive
 hypotheses with longer audio returns to normal contrast. Changes to speaker

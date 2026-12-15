@@ -112,6 +112,13 @@ final class Workspace {
     var pane = DocumentPane.transcript
     var transcript = ""
     private(set) var meetingDraft = LiveMeetingDraft()
+    private struct MeetingLayout {
+        var text: String
+        var paragraphs: [TranscriptSegment]
+        var draft: LiveMeetingDraft
+    }
+    @ObservationIgnored private var pendingLayout: MeetingLayout?
+    @ObservationIgnored private var layoutTask: Task<Void, Never>?
     var meetingParagraphs: [TranscriptSegment] = []
     var notes = ""
     var status = "Preparing…"
@@ -150,6 +157,7 @@ final class Workspace {
         meeting.onCompleted = { [weak self] message in self?.meetingCompleted(message) }
         meeting.onFinished = { [weak self] in
             guard let self else { return }
+            flushMeetingLayout()
             status = meeting.status
         }
         meeting.onManualEndRequested = { [weak self] in self?.automatic.suppress() }
@@ -534,16 +542,43 @@ final class Workspace {
             Self.preferences.set(path, forKey: "lastMeetingDirectory")
         }
         if message.type == "update" {
-            transcript = message.data.conversation?.text ?? message.data.text ?? transcript
-            meetingParagraphs = message.data.conversation?.readingParagraphs ?? message.data.segments ?? []
-            meetingDraft.update(segments: message.data.conversation?.segments ?? meetingParagraphs,
-                                paragraphs: meetingParagraphs, through: message.data.committed_through_s)
+            let next = message.data.conversation?.readingParagraphs ?? message.data.segments ?? []
+            var draft = pendingLayout?.draft ?? meetingDraft
+            draft.update(segments: message.data.conversation?.segments ?? next,
+                         paragraphs: next, through: message.data.committed_through_s)
+            pendingLayout = MeetingLayout(text: message.data.conversation?.text ?? message.data.text ?? transcript,
+                                          paragraphs: next, draft: draft)
+            let reflows = next.count != meetingParagraphs.count || next.last?.speaker != meetingParagraphs.last?.speaker
+            // A speaker update often retracts a new break within a few frames.
+            // Hold only layout changes, with a fixed deadline even under load.
+            if layoutTask != nil || (meeting.state == .recording && !meetingParagraphs.isEmpty && reflows) {
+                if layoutTask == nil {
+                    layoutTask = Task { [weak self] in
+                        do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
+                        self?.flushMeetingLayout()
+                    }
+                }
+            } else {
+                flushMeetingLayout()
+            }
         }
         if message.type == "completed" {
+            pendingLayout = nil
+            flushMeetingLayout()
             meetingDraft = LiveMeetingDraft()
             transcript = message.data.result?.readingText ?? transcript
             meetingParagraphs = message.data.result?.readingParagraphs ?? []
         }
+    }
+
+    private func flushMeetingLayout() {
+        layoutTask?.cancel()
+        layoutTask = nil
+        guard let next = pendingLayout else { return }
+        pendingLayout = nil
+        transcript = next.text
+        meetingParagraphs = next.paragraphs
+        meetingDraft = next.draft
     }
 
     private func meetingCompleted(_ message: MeetingEvent) {
