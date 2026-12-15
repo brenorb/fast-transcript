@@ -93,7 +93,7 @@ final class Workspace {
     var hasDocument: Bool { completedURL != nil || !transcript.isEmpty || meeting.directory != nil }
     var showingHome = false
     var atHome: Bool {
-        !meeting.isActive && !hasCancellableJob && (showingHome || !hasDocument)
+        !meeting.isActive && operation == nil && (showingHome || !hasDocument)
     }
 
     var calendar: CalendarStatus?
@@ -170,7 +170,6 @@ final class Workspace {
         self.installation = installation
         self.controlEnvironment = controlEnvironment
         dictation.onBegin = { [weak self] shortcut in self?.paste.beginClip(shortcut: shortcut) }
-        dictation.onRecording = { [weak self] _ in self?.recordingBegan() }
         dictation.onCompleted = { [weak self] message in self?.dictationCompleted(message) }
         meeting.onEvent = { [weak self] message in self?.meetingEvent(message) }
         meeting.onCompleted = { [weak self] message in self?.meetingCompleted(message) }
@@ -536,7 +535,7 @@ final class Workspace {
     }
 
     var awaitingSavedTranscription: Bool {
-        meeting.directory != nil && !meeting.isActive && !hasCancellableJob &&
+        meeting.directory != nil && !meeting.isActive && operation == nil &&
             completedURL == nil && displayedText.isEmpty
     }
 
@@ -660,8 +659,8 @@ final class Workspace {
     func cancel() {
         if meeting.isActive { meeting.cancel(); return }
         if dictation.isBusy {
-            status = "Stopping dictation…"
-            Task { await dictation.shutdown(); status = "Dictation cancelled" }
+            paste.cancel()
+            dictation.cancel()
             return
         }
         if activeProcess == nil { jobTask?.cancel() }
@@ -682,29 +681,17 @@ final class Workspace {
         for job in pendingControls { _ = try? await job.task.value }
     }
 
-    private func recordingBegan() {
-        guard operation == nil, !meeting.isActive, !shuttingDown else { return }
-        meeting.clearPresentation()
-        meetingParagraphs = []
-        cancelRequested = false
-        error = nil
-        status = "Listening · release to finish"
-    }
-
     private func dictationCompleted(_ event: RecordingEvent) {
         guard operation == nil, !meeting.isActive, !shuttingDown else { return }
-        meeting.clearPresentation()
-        meetingParagraphs = []
-        guard let result = event.data.result else { return }
-        completedURL = event.data.output_path.map { URL(fileURLWithPath: $0) }
-        transcript = result.text
-        notes = ""; notesURL = nil; pane = .transcript; sourceTitle = "Dictation"
-        status = result.text.isEmpty ? "No speech recognized" : "Dictation complete"
-        guard !result.text.isEmpty else { return }
-        let copied = paste.deliver(result.text) { [weak self] in
-            self?.status = "Dictation copied and sent to the original app"
+        guard let text = event.data.result?.text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            paste.cancel()
+            dictation.error = "No speech recognized during dictation."
+            return
         }
-        status = copied ? "Dictation copied" : "Dictation saved · copy needs attention"
+        if !paste.deliver(text) {
+            let recovery = event.data.output_path.map { "\nSaved dictation: \($0)" } ?? ""
+            dictation.error = "Could not copy the dictation to the clipboard." + recovery
+        }
     }
 
     private func finishOperation() { activeProcess = nil; jobTask = nil; operation = nil }

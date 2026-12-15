@@ -179,19 +179,13 @@ hosting window only: closing a menu or another panel must not finish recording.
 This uses a primary window group and an explicit reopen action; a primary
 [single Window scene normally quits when closed](https://developer.apple.com/documentation/swiftui/window).
 
-Paste automatically is off by default. Shortcut dictation can optionally paste
-into the originally active app when it is still active, otherwise the result is
-copied. The shared CLI checks actual event-posting permission; Settings appearing
-enabled is not by itself proof that this build/process has that permission.
-Turning on Paste automatically explicitly requests access through the bundled
-`fscript permissions --request paste --json` action. Startup only inspects with
-`fscript permissions --json` and never prompts for paste access. The GUI reports
-an absent effective grant immediately, rather than waiting for a failed paste.
-The request uses macOS's normal event-posting API and never resets an enabled
-Settings entry. Quit owns and cancels the permission helper as well.
-Failures preserve the transcript and attempt clipboard delivery. Copy/export/notes
-use the same existing completed-transcript commands. Cancel stops the owned
-recording/model process; Quit also waits for an idle warm helper to exit.
+Dictation leaves the current meeting, file, notes and Home selection intact.
+It copies the text to the clipboard without opening a document in the reader.
+Enable **Settings → Paste automatically** to send shortcut dictation to the
+focused field in the original app. Keep that app in front until processing
+finishes. If focus moves to another app or permission is missing, use ⌘V.
+File → Start dictation only copies. The desktop app checks event-posting
+access itself and requests it when you enable automatic paste.
 The shared macOS paste function stays alive for 100 ms after posting the complete
 chord so a short-lived CLI cannot exit before queued events are delivered. Copy
 alone has no such wait. A sent status describes posting events, not readback from

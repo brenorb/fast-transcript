@@ -101,10 +101,12 @@ struct ContentView: View {
             if let warning = workspace.meeting.recognitionWarning {
                 Text(warning).font(.caption).foregroundStyle(.secondary)
             }
-            if let error = workspace.error ?? workspace.meeting.error ?? workspace.dictation.error {
-                errorBanner(error) {
-                    workspace.error = nil; workspace.dictation.error = nil; workspace.meeting.error = nil
-                }
+            if let error = workspace.dictation.error {
+                errorBanner(error) { workspace.dictation.error = nil }
+            } else if let error = workspace.error {
+                errorBanner(error) { workspace.error = nil }
+            } else if let error = workspace.meeting.error {
+                errorBanner(error) { workspace.meeting.error = nil }
             } else if !workspace.meeting.isActive && workspace.paste.needsAccess {
                 errorBanner("Allow Fast Transcript in System Settings → Privacy & Security → Accessibility. Until then, press ⌘V to paste your dictation.", showSettings: true) {
                     workspace.paste.needsAccess = false
@@ -155,7 +157,7 @@ struct ContentView: View {
                 ContentUnavailableView {
                     Label(emptyDocumentTitle, systemImage: "waveform")
                 } description: {
-                    Text(workspace.meeting.isActive ? "Microphone and system audio are saved locally. Live text appears as it is recognized." : workspace.dictation.isBusy ? "Recognition runs locally. Your transcript appears when recording finishes." : workspace.completedURL != nil ? "Check the audio source or choose another recording." : "Open a file, paste a link, or record a meeting. Speech is transcribed on this Mac.")
+                    Text(workspace.meeting.isActive ? "Microphone and system audio are saved locally. Live text appears as it is recognized." : workspace.completedURL != nil ? "Check the audio source or choose another recording." : "Open a file, paste a link, or record a meeting. Speech is transcribed on this Mac.")
                 }
             } else if let url = workspace.completedURL, !workspace.meeting.isActive {
                 SearchableDocument(text: workspace.displayedText,
@@ -208,7 +210,6 @@ struct ContentView: View {
     private var emptyDocumentTitle: String {
         if workspace.meeting.state == .recording { return "Listening for speech" }
         if workspace.meeting.isActive { return "Preparing your transcript" }
-        if workspace.dictation.isBusy { return workspace.dictation.title }
         if workspace.completedURL != nil { return "No speech recognized" }
         return workspace.operation == nil ? "Drop audio or video" : "Preparing your transcript"
     }
@@ -225,6 +226,7 @@ struct ContentView: View {
             Text(workspace.dictation.isBusy ? workspace.dictation.title : workspace.status).font(.callout).foregroundStyle(.secondary)
                 .lineLimit(1).accessibilityIdentifier("jobStatus")
             Spacer()
+            if workspace.atHome && workspace.dictation.isBusy { cancelButton }
             if workspace.completedURL == nil, workspace.meeting.directory != nil,
                !workspace.busy, !workspace.awaitingSavedTranscription, !workspace.atHome {
                 retryMeetingButton

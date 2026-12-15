@@ -68,7 +68,7 @@ final class DictationPaste {
     func deliver(_ text: String,
                  modifiers: @escaping () -> CGEventFlags = { CGEventSource.flagsState(.combinedSessionState) },
                  post: @escaping (pid_t) -> Bool = DictationPaste.postCommandV,
-                 onSent: @escaping () -> Void) -> Bool {
+                 onSent: @escaping () -> Void = {}) -> Bool {
         let destination = target
         cancel()
         guard let revision = copy(text) else { return false }

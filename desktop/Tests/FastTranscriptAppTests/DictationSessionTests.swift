@@ -37,6 +37,49 @@ final class DictationSessionTests: XCTestCase {
         XCTAssertNotNil(controller.error)
     }
 
+    func testDictationCancellationPreservesSavedAudioRecovery() {
+        let workspace = Workspace()
+        workspace.meeting.directory = URL(fileURLWithPath: "/tmp/saved-audio")
+        workspace.status = "Audio saved"
+        workspace.dictation.state = .preparing
+        XCTAssertTrue(workspace.awaitingSavedTranscription)
+        workspace.cancel()
+        XCTAssertFalse(workspace.dictation.isBusy)
+        XCTAssertTrue(workspace.awaitingSavedTranscription)
+        XCTAssertEqual(workspace.status, "Audio saved")
+    }
+
+    func testShortcutLeavesMeetingAndNotesIntactEvenWhenOnlyCopied() throws {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let paste = DictationPaste(defaults: try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString)),
+                                   board: board, captureTarget: { nil })
+        let workspace = Workspace(paste: paste)
+        let meeting = URL(fileURLWithPath: "/tmp/saved-meeting")
+        workspace.meeting.directory = meeting
+        workspace.completedURL = meeting.appendingPathComponent("transcript.json")
+        workspace.sourceTitle = "Saved meeting"
+        workspace.transcript = "Meeting text"
+        workspace.notes = "Meeting notes"
+        workspace.notesURL = meeting.appendingPathComponent("notes.md")
+        workspace.pane = .notes
+        workspace.status = "Saved meeting opened"
+        let message = #"{"version":1,"sequence":3,"type":"completed","data":{"result":{"text":"Private dictation"},"output_path":"/tmp/clip.json"}}"#
+        let event = try JSONDecoder().decode(RecordingEvent.self, from: Data(message.utf8))
+        workspace.dictation.onBegin?(true)
+        workspace.dictation.onRecording?(true)
+        XCTAssertEqual(workspace.meeting.directory, meeting)
+        try XCTUnwrap(workspace.dictation.onCompleted)(event)
+        XCTAssertEqual(board.string(forType: .string), "Private dictation")
+        XCTAssertEqual(workspace.meeting.directory, meeting)
+        XCTAssertEqual(workspace.completedURL, meeting.appendingPathComponent("transcript.json"))
+        XCTAssertEqual(workspace.sourceTitle, "Saved meeting")
+        XCTAssertEqual(workspace.transcript, "Meeting text")
+        XCTAssertEqual(workspace.notesURL, meeting.appendingPathComponent("notes.md"))
+        XCTAssertEqual(workspace.displayedText, "Meeting notes")
+        XCTAssertEqual(workspace.status, "Saved meeting opened")
+    }
+
     func testLiveColdAndWarmDictation() async throws {
         var environment = CLIProcess.inheritedEnvironment()
         guard let binary = environment["FSCRIPT_LIVE_DICTATION_CLI"] else {
@@ -65,12 +108,15 @@ final class DictationSessionTests: XCTestCase {
             try sendShortcutEdge(pressed: true)
             try await wait { controller.state == .recording || controller.error != nil }
             if let error = controller.error { return XCTFail(error) }
+            XCTAssertTrue(workspace.atHome)
             try await Task.sleep(for: .milliseconds(11250))
             try sendShortcutEdge(pressed: false)
             try await wait { clips.count > index || controller.error != nil }
             if let error = controller.error { return XCTFail(error) }
             let text = try XCTUnwrap(clips[index].data.result?.text)
-            XCTAssertEqual(workspace.transcript, text)
+            XCTAssertTrue(workspace.atHome)
+            XCTAssertFalse(workspace.hasDocument)
+            XCTAssertTrue(workspace.transcript.isEmpty)
             XCTAssertEqual(board.string(forType: .string), text.trimmingCharacters(in: .whitespacesAndNewlines)
                 .replacingOccurrences(of: "\n", with: " "))
             XCTAssertTrue(text.localizedCaseInsensitiveContains("country"), text)
