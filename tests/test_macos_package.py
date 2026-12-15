@@ -21,6 +21,35 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 from package_macos_app import main, notarize
 
 
+@unittest.skipUnless(platform.system() == 'Darwin', 'macOS build script')
+class LocalSigningContract(unittest.TestCase):
+    def test_invalid_local_pin_cannot_silently_produce_an_ad_hoc_update(self):
+        with tempfile.TemporaryDirectory() as home:
+            pin = Path(home) / 'Library/Application Support/fast-transcript/local-signing-identity'
+            pin.parent.mkdir(parents=True)
+            env = dict(os.environ, HOME=home)
+            env.pop('FSCRIPT_SIGNING_IDENTITY', None)
+            command = ['bash', ROOT / 'scripts/build_macos_app.sh', '--output', Path(home) / 'Test.app']
+            def rejected(reason, *args):
+                result = subprocess.run([*command, *args], env=env, capture_output=True, text=True, timeout=5)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(reason, result.stderr)
+
+            rejected('nonempty identity', '--sign-identity', '')
+            pin.symlink_to(Path(home) / 'missing')
+            rejected('regular file')
+            pin.unlink()
+            if os.geteuid() != 0:
+                pin.parent.chmod(0o000)
+                try:
+                    rejected('PermissionError')
+                finally:
+                    pin.parent.chmod(0o700)
+            for invalid in ('', '-', 'not a fingerprint', 'x' * 40):
+                pin.write_text(invalid)
+                rejected('certificate fingerprint')
+
+
 class NotaryContract(unittest.TestCase):
     def test_property_only_accepted_receipts_with_ids_can_be_stapled(self):
         for index in range(128):

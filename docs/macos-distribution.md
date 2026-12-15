@@ -38,6 +38,25 @@ archives under `dist/` and the `.wheel-smoke/` test environment are ignored buil
 outputs; edited tracked files and other untracked files still mark a checkout
 dirty. Local developer packaging retains that dirty state rather than hiding it.
 
+## Keeping a local app identity across rebuilds
+
+For direct builds with `scripts/build_macos_app.sh`, place the 40-character
+SHA-1 fingerprint of an existing Keychain code-signing certificate in
+`~/Library/Application Support/fast-transcript/local-signing-identity`.
+This file contains only a public identifier. Keep the private key in Keychain.
+The builder signs the app and both helpers with that certificate, enables
+hardened runtime, omits network timestamps and verifies the leaf certificate.
+A malformed pin or unavailable identity fails the build.
+
+An explicit `--sign-identity` or `FSCRIPT_SIGNING_IDENTITY` overrides the pin.
+Without a pin or override, direct builds remain ad hoc. The packaging command
+always supplies its own signing identity and does not use the local pin.
+
+Moving from an ad-hoc build to this certificate may require reauthorizing
+the installed app once. Keep the same signing certificate and bundle identifier
+on subsequent local builds. A local signature is for testing on your Mac.
+Public distribution still requires Developer ID and notarization.
+
 ## Developer ID and notarization
 
 For public distribution, supply an existing Developer ID Application identity
