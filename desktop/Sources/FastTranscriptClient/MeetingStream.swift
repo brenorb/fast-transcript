@@ -2,6 +2,7 @@ import Foundation
 
 /// Presentation metadata only. Capture/recovery policy remains in fscript.
 public struct MeetingManifest: Decodable, Equatable, Sendable {
+    public let started_at_unix_ms: UInt64?
     public let state: String
     public let track_frames: [UInt64]
     public let route_interruptions: [RouteInterruption]?

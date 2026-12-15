@@ -243,3 +243,8 @@ dictation clips are outside this meeting history.
 Open last meeting opens the saved transcript when available. For an audio-only
 meeting it offers Transcribe saved audio and waits for your choice. If both
 are missing, the current document stays open.
+
+Meeting exports suggest the recording start in local time, the calendar title
+(or Meeting), Transcript or Notes, and a short ID derived from the session folder.
+The same meeting keeps its ID on reopening. The save panel adds the format
+extension. Review the calendar title before sharing an exported file.

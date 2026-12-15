@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import FastTranscriptClient
 import Foundation
 import Observation
@@ -754,6 +755,35 @@ final class Workspace {
         }
     }
 
+    var exportName: String {
+        let kind = pane == .notes ? "Notes" : "Transcript"
+        guard let directory = meeting.directory else { return kind }
+
+        // The session folder survives reopening and re-running recognition.
+        let digest = SHA256.hash(data: Data(directory.lastPathComponent.utf8))
+        let identifier = digest.prefix(4).map { String(format: "%02x", $0) }.joined()
+        var parts: [String] = []
+        if let millis = meeting.manifest?.started_at_unix_ms {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.dateFormat = "yyyy-MM-dd HH-mm-ss"
+            parts.append(formatter.string(from: Date(timeIntervalSince1970: Double(millis) / 1000)))
+        }
+        let title = meeting.manifest?.calendar_event?.title ?? ""
+        let separators = CharacterSet.controlCharacters.union(.whitespacesAndNewlines)
+            .union(CharacterSet(charactersIn: "/:\\"))
+        let cleaned = title.components(separatedBy: separators).filter { !$0.isEmpty }.joined(separator: " ")
+        var shortTitle = ""
+        for character in cleaned {
+            guard shortTitle.utf8.count + character.utf8.count <= 140 else { break }
+            shortTitle.append(character)
+        }
+        parts.append(shortTitle.isEmpty ? "Meeting" : shortTitle)
+        parts.append(kind)
+        parts.append(identifier)
+        return parts.joined(separator: " - ")
+    }
+
     func export(_ format: ExportFormat = .text) {
         guard !busy, let completedURL, let installation else { return }
         let panel = NSSavePanel()
@@ -763,7 +793,7 @@ final class Workspace {
         panel.allowedContentTypes = [UTType(filenameExtension: ext) ?? .plainText]
         // AppKit supplies the selected type's suffix; supplying it twice can
         // produce names such as Transcript.srt.srt for dynamic UTTypes.
-        panel.nameFieldStringValue = exportingNotes ? "Notes" : "Transcript"
+        panel.nameFieldStringValue = exportName
         panel.canCreateDirectories = true
         panel.begin { response in
             guard response == .OK, let target = panel.url else { return }
