@@ -6,9 +6,14 @@ import UniformTypeIdentifiers
 @MainActor
 struct ContentView: View {
     @Bindable var workspace: Workspace
+    @State private var showInputs = false
     @State private var advanced = false
     @State private var dropTarget = false
     @State private var calendarAccounts = false
+
+    private var savedMeeting: Bool {
+        workspace.completedURL != nil && workspace.meeting.directory != nil && !workspace.meeting.isActive
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -29,6 +34,7 @@ struct ContentView: View {
         }
         .background(WindowCloseObserver { workspace.dictation.windowClosed(origin: "native-main-window") }.frame(width: 0, height: 0).allowsHitTesting(false))
         .onDisappear { workspace.dictation.windowClosed(origin: "view-disappeared") }
+        .onChange(of: workspace.completedURL) { showInputs = false }
         .onDrop(of: [.fileURL, .url, .plainText], isTargeted: $dropTarget, perform: acceptDrop)
         .sheet(isPresented: $calendarAccounts) { CalendarAccountsView(workspace: workspace) }
     }
@@ -41,31 +47,57 @@ struct ContentView: View {
                     meetingSettings
                 }
             } else {
-                HStack(spacing: 8) {
-                    TextField("Media URL or file path", text: $workspace.input)
-                        .textFieldStyle(.roundedBorder)
-                        .accessibilityIdentifier("mediaInput")
-                        .onSubmit { workspace.start() }
+                if savedMeeting {
+                    HStack(spacing: 12) {
+                        DocumentTitle(workspace: workspace)
+                        if !showInputs && workspace.hasCancellableJob {
+                            cancelButton
+                        }
+                        Button(showInputs ? "Hide inputs" : "Show inputs",
+                               systemImage: showInputs ? "chevron.up" : "chevron.down") {
+                            showInputs.toggle()
+                        }
                         .disabled(workspace.busy)
-                    if workspace.operation != nil || workspace.dictation.isBusy {
-                        Button("Cancel", systemImage: "stop.fill", action: workspace.cancel)
-                            .disabled((workspace.operation != nil && workspace.cancelRequested) || workspace.dictation.state == .stopping)
-                            .accessibilityIdentifier("cancelJob")
-                    } else {
-                        Button("Transcribe", systemImage: "waveform", action: { workspace.start() })
-                            .buttonStyle(.borderedProminent)
-                            .disabled(!workspace.canTranscribe)
-                            .accessibilityIdentifier("transcribe")
+                        .help("Show or hide file, meeting and dictation controls.")
+                        .accessibilityIdentifier("toggleInputs")
+                        meetingSettings
+                    }
+                    if !showInputs, let range = workspace.rangeSummary {
+                        Button("File range · \(range)", systemImage: "scissors") {
+                            advanced = true
+                            showInputs = true
+                        }
+                        .buttonStyle(.link)
+                        .disabled(workspace.busy)
+                        .help("This range applies to the next file you open or drop. Click to edit.")
+                        .accessibilityIdentifier("activeFileRange")
                     }
                 }
-                HStack {
-                    SourceActions(workspace: workspace)
-                    Spacer()
-                    meetingSettings
+                if !savedMeeting || showInputs {
+                    HStack(spacing: 8) {
+                        TextField("Media URL or file path", text: $workspace.input)
+                            .textFieldStyle(.roundedBorder)
+                            .accessibilityIdentifier("mediaInput")
+                            .onSubmit { workspace.start() }
+                            .disabled(workspace.busy)
+                        if workspace.hasCancellableJob {
+                            cancelButton
+                        } else {
+                            Button("Transcribe", systemImage: "waveform", action: { workspace.start() })
+                                .buttonStyle(.borderedProminent)
+                                .disabled(!workspace.canTranscribe)
+                                .accessibilityIdentifier("transcribe")
+                        }
+                    }
+                    HStack {
+                        SourceActions(workspace: workspace)
+                        Spacer()
+                        if !savedMeeting { meetingSettings }
+                    }
+                    TranscriptionOptions(workspace: workspace, expanded: $advanced)
+                    Divider()
+                    DictationControls(workspace: workspace)
                 }
-                TranscriptionOptions(workspace: workspace, expanded: $advanced)
-                Divider()
-                DictationControls(workspace: workspace)
             }
             if workspace.meeting.coverageChanged {
                 Label("Audio coverage may be incomplete. Review the saved meeting for interruptions or device changes.", systemImage: "exclamationmark.circle")
@@ -86,7 +118,13 @@ struct ContentView: View {
             }
         }
         .padding(.horizontal, 20)
-        .padding(.vertical, workspace.meeting.isActive ? 12 : 20)
+        .padding(.vertical, workspace.meeting.isActive || savedMeeting ? 12 : 20)
+    }
+
+    private var cancelButton: some View {
+        Button("Cancel", systemImage: "stop.fill", action: workspace.cancel)
+            .disabled((workspace.operation != nil && workspace.cancelRequested) || workspace.dictation.state == .stopping)
+            .accessibilityIdentifier("cancelJob")
     }
 
     private var meetingSettings: some View {
@@ -113,20 +151,9 @@ struct ContentView: View {
 
     private var document: some View {
         VStack(spacing: 0) {
-            if !workspace.meeting.isActive && (!workspace.transcript.isEmpty || workspace.completedURL != nil) {
-                HStack {
-                    Text(workspace.sourceTitle).lineLimit(1).foregroundStyle(.secondary)
-                    Spacer()
-                    if !workspace.notes.isEmpty {
-                        Picker("Document", selection: $workspace.pane) {
-                            ForEach(DocumentPane.allCases) { Text($0.rawValue).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
-                        .frame(width: 210)
-                        .accessibilityIdentifier("documentPicker")
-                    }
-                }
-                .padding(.horizontal, 24).padding(.top, 16)
+            if !workspace.meeting.isActive && !savedMeeting && (!workspace.transcript.isEmpty || workspace.completedURL != nil) {
+                DocumentTitle(workspace: workspace)
+                    .padding(.horizontal, 24).padding(.vertical, 10)
             }
             if workspace.displayedText.isEmpty {
                 ContentUnavailableView {
@@ -196,6 +223,9 @@ struct ContentView: View {
                     .accessibilityIdentifier("retryMeeting")
             }
             if workspace.completedURL != nil {
+                if savedMeeting && !showInputs {
+                    NotesAgentMenu(workspace: workspace)
+                }
                 Button("Create notes", systemImage: "sparkles", action: workspace.generateNotes)
                     .disabled(workspace.busy)
                     .accessibilityIdentifier("createNotes")
@@ -264,6 +294,29 @@ struct ContentView: View {
             return true
         }
         return false
+    }
+}
+
+@MainActor
+private struct DocumentTitle: View {
+    @Bindable var workspace: Workspace
+
+    var body: some View {
+        HStack {
+            Text(workspace.sourceTitle)
+                .font(.headline).lineLimit(1).truncationMode(.middle)
+                .help(workspace.sourceTitle)
+            Spacer()
+            if !workspace.notes.isEmpty {
+                Picker("Document", selection: $workspace.pane) {
+                    ForEach(DocumentPane.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .frame(width: 190)
+                .accessibilityIdentifier("documentPicker")
+            }
+        }
     }
 }
 

@@ -189,3 +189,10 @@ At the minimum window width, file and meeting actions occupy their own row.
 Expand the selection beside the model and notes agent to edit the range.
 Dictation has a separate row. Copy, export and notes appear once a completed
 document is available. Recovery remains available for interrupted meetings.
+
+After a meeting finishes or a saved meeting opens, the document stays in
+focus. The notes agent is beside Create notes. **Show inputs** reveals the
+file, meeting, range and dictation controls without closing the transcript.
+Keyboard dictation and file drops remain available while inputs are hidden.
+If a partial range is selected, a visible File range button opens its editor
+before another file is dropped. Meeting capture ignores file ranges.

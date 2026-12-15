@@ -30,21 +30,13 @@ struct TranscriptionOptions: View {
     @Bindable var workspace: Workspace
     @Binding var expanded: Bool
 
-    private var selectionTitle: String {
-        switch workspace.rangeMode {
-        case .all: return "Transcribe part of the recording"
-        case .last: return "Selection: last \(workspace.rangeLast)"
-        case .interval: return "Selection: \(workspace.rangeStart.isEmpty ? "beginning" : workspace.rangeStart) to \(workspace.rangeEnd.isEmpty ? "end" : workspace.rangeEnd)"
-        }
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 16) {
                 Button {
                     expanded.toggle()
                 } label: {
-                    Label(selectionTitle, systemImage: expanded ? "chevron.down" : "chevron.right")
+                    Label(workspace.rangeSummary ?? "Transcribe part of the recording", systemImage: expanded ? "chevron.down" : "chevron.right")
                         .lineLimit(1)
                 }
                 .buttonStyle(.plain)
@@ -52,7 +44,7 @@ struct TranscriptionOptions: View {
                 .accessibilityIdentifier("toggleRange")
                 Spacer()
                 modelMenu
-                agentMenu
+                NotesAgentMenu(workspace: workspace)
             }
             if expanded {
                 HStack {
@@ -111,8 +103,13 @@ struct TranscriptionOptions: View {
         .fixedSize()
         .accessibilityIdentifier("modelPicker")
     }
+}
 
-    private var agentMenu: some View {
+@MainActor
+struct NotesAgentMenu: View {
+    let workspace: Workspace
+
+    var body: some View {
         Menu {
             if let agents = workspace.agents {
                 ForEach(agents.agents) { agent in
@@ -133,6 +130,7 @@ struct TranscriptionOptions: View {
         .fixedSize()
         .help("The selected external agent uses its own login and model provider.")
         .accessibilityIdentifier("agentPicker")
+        .disabled(workspace.busy)
     }
 }
 

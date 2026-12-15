@@ -108,6 +108,13 @@ final class Workspace {
     var rangeMode = RangeMode.all
     var rangeStart = ""
     var rangeEnd = ""
+    var rangeSummary: String? {
+        switch rangeMode {
+        case .all: return nil
+        case .last: return "Last \(rangeLast)"
+        case .interval: return "\(rangeStart.isEmpty ? "Beginning" : rangeStart) to \(rangeEnd.isEmpty ? "end" : rangeEnd)"
+        }
+    }
     var rangeLast = "5:00"
     var pane = DocumentPane.transcript
     var transcript = ""
@@ -137,7 +144,8 @@ final class Workspace {
     @ObservationIgnored private var jobTask: Task<Void, Never>?
     @ObservationIgnored private var pendingInput: String?
 
-    var busy: Bool { operation != nil || loading || savingPreference || dictation.isBusy || meeting.isActive }
+    var hasCancellableJob: Bool { operation != nil || dictation.isBusy }
+    var busy: Bool { hasCancellableJob || loading || savingPreference || meeting.isActive }
     var canDictate: Bool { !meeting.isActive && operation == nil && !loading && !savingPreference && dictation.canHold }
     var canCopy: Bool { !busy && !displayedText.isEmpty && (pane == .notes ? notesURL != nil : completedURL != nil) }
     var canStartMeeting: Bool { !busy && installation != nil }
