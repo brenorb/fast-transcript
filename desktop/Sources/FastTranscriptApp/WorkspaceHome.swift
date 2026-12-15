@@ -102,10 +102,9 @@ struct WorkspaceHome<Settings: View>: View {
             Spacer()
             Divider()
             HStack {
-                if workspace.lastMeetingDirectory != nil {
-                    Button("Open last meeting", systemImage: "clock", action: workspace.openLastMeeting)
-                        .accessibilityIdentifier("openLastMeeting")
-                }
+                Button("Open last meeting", systemImage: "clock", action: workspace.openLastMeeting)
+                    .help("Open the most recent completed meeting with recognized speech.")
+                    .accessibilityIdentifier("openLastMeeting")
                 Spacer()
                 Button("Open saved audio…", systemImage: "folder", action: workspace.openSavedMeeting)
                     .help("Transcribe a saved meeting folder.")

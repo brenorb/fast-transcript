@@ -6,6 +6,7 @@ struct SavedMeeting: Identifiable, Sendable {
     let title: String
     let date: Date
     let hasTranscript: Bool
+    private let state: String?
 
     // The CLI can finish a transcript while the history list is visible.
     var shouldOpen: Bool {
@@ -14,6 +15,7 @@ struct SavedMeeting: Identifiable, Sendable {
 
     private struct Metadata: Decodable {
         let started_at_unix_ms: UInt64
+        let state: String?
         let calendar_event: MeetingManifest.CalendarEvent?
     }
 
@@ -36,9 +38,22 @@ struct SavedMeeting: Identifiable, Sendable {
             let title = metadata.calendar_event?.title.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             items.append(SavedMeeting(id: directory, title: title.isEmpty ? "Meeting" : title,
                 date: Date(timeIntervalSince1970: Double(metadata.started_at_unix_ms) / 1000),
-                hasTranscript: regularFile(directory.appendingPathComponent("transcript.json"))))
+                hasTranscript: regularFile(directory.appendingPathComponent("transcript.json")), state: metadata.state))
         }
         return items.sorted { $0.date > $1.date }
+    }
+
+    static func latestWithSpeech(in root: URL) throws -> URL? {
+        for item in try load(from: root) where item.hasTranscript && item.state == "stopped" {
+            try Task.checkCancellation()
+            let file = item.id.appendingPathComponent("transcript.json")
+            guard let data = try? Data(contentsOf: file),
+                  let snapshot = try? JSONDecoder().decode(TranscriptSnapshot.self, from: data),
+                  snapshot.meeting?.state != "interrupted",
+                  !snapshot.readingText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+            return item.id
+        }
+        return nil
     }
 
     static func hasSavedAudio(in directory: URL) -> Bool {

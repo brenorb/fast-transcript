@@ -180,7 +180,7 @@ struct FastTranscriptApp: App {
                     .keyboardShortcut("r", modifiers: [.command, .shift])
                     .disabled(!workspace.canStartMeeting)
                 Button("Open last meeting", action: workspace.openLastMeeting)
-                    .disabled(!workspace.canStartMeeting || workspace.lastMeetingDirectory == nil)
+                    .disabled(!workspace.canStartMeeting)
                 Button("Transcribe saved meeting audio…", action: workspace.openSavedMeeting)
                     .disabled(!workspace.canStartMeeting)
                 Divider()

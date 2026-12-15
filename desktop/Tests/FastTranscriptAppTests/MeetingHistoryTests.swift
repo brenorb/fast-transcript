@@ -3,26 +3,47 @@ import XCTest
 
 final class MeetingHistoryTests: XCTestCase {
     @MainActor
-    func testOpenLastMeetingOffersTranscriptionWithoutRunningTheCLI() async throws {
+    func testOpenSpecificMeetingOffersTranscriptionWithoutRunningTheCLI() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let workspace = Workspace(installation: CLIInstallation(executable: root.appendingPathComponent("unused")))
-        workspace.lastMeetingDirectory = root
         workspace.transcript = "Previous document"
         workspace.showingHome = true
-        workspace.openLastMeeting()
+        workspace.openMeeting(root)
         XCTAssertNotNil(workspace.error)
         XCTAssertEqual(workspace.transcript, "Previous document")
         try Data("{}".utf8).write(to: root.appendingPathComponent("meeting.json"))
         try Data([1, 2]).write(to: root.appendingPathComponent("microphone.pcm"))
-        workspace.openLastMeeting()
+        workspace.openMeeting(root)
         XCTAssertNil(workspace.error)
         XCTAssertFalse(workspace.atHome)
         XCTAssertTrue(workspace.awaitingSavedTranscription)
         XCTAssertEqual(workspace.meeting.directory, root)
         XCTAssertFalse(workspace.busy)
         XCTAssertNil(workspace.completedURL)
+    }
+
+    func testLastMeetingUsesRecordingDateAndOnlyCompletedSpeech() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        func add(_ time: Int, _ state: String, _ transcript: String?) throws {
+            let directory = root.appendingPathComponent(String(time))
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let manifest = #"{"started_at_unix_ms":\#(time),"state":"\#(state)"}"#
+            try Data(manifest.utf8).write(to: directory.appendingPathComponent("meeting.json"))
+            try transcript.map { try Data($0.utf8).write(to: directory.appendingPathComponent("transcript.json")) }
+        }
+        try add(900, "stopped", #"{"text":" \n "}"#)
+        try add(800, "interrupted", #"{"text":"Partial"}"#)
+        try add(700, "recording", #"{"text":"Live"}"#)
+        try add(600, "stopped", nil)
+        try add(500, "stopped", "{")
+        XCTAssertNil(try SavedMeeting.latestWithSpeech(in: root))
+        try add(400, "stopped", #"{"text":"Hello"}"#)
+        try add(300, "stopped", #"{"text":"Older meeting"}"#)
+        XCTAssertEqual(try SavedMeeting.latestWithSpeech(in: root)?.lastPathComponent, "400")
+        XCTAssertEqual(try SavedMeeting.load(from: root).count, 7)
     }
 
     func testLocalHistoryUsesRecordingDatesAndDistinguishesSavedAudio() throws {

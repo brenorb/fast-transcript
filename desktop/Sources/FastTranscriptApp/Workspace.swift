@@ -107,7 +107,6 @@ final class Workspace {
     @ObservationIgnored private var shuttingDown = false
     private var shortcut: DictationShortcut?
     var shortcutLabel: String? { shortcut?.label }
-    var lastMeetingDirectory: URL? = preferences.string(forKey: "lastMeetingDirectory").map { URL(fileURLWithPath: $0) }
     let paste: DictationPaste
     private static var preferences: UserDefaults {
         ProcessInfo.processInfo.environment["FSCRIPT_APP_PREFERENCES_SUITE"].flatMap(UserDefaults.init(suiteName:)) ?? .standard
@@ -506,7 +505,30 @@ final class Workspace {
     var meetingsDirectory: URL { dataDirectory().appendingPathComponent("meetings", isDirectory: true) }
 
     func openLastMeeting() {
-        if let lastMeetingDirectory { openMeeting(lastMeetingDirectory) }
+        guard canStartMeeting else { return }
+        let root = meetingsDirectory
+        let previousStatus = status
+        operation = "Finding meeting"
+        cancelRequested = false
+        status = "Finding last meeting…"
+        error = nil
+        jobTask = Task {
+            let scan = Task.detached(priority: .userInitiated) { try SavedMeeting.latestWithSpeech(in: root) }
+            let result = await withTaskCancellationHandler { await scan.result } onCancel: { scan.cancel() }
+            finishOperation()
+            status = previousStatus
+            guard !cancelRequested, !shuttingDown else { return }
+            switch result {
+            case .success(let directory?):
+                openMeeting(directory)
+            case .success(nil):
+                section = .history
+                showingHome = true
+                status = "No completed meetings with recognized speech yet."
+            case .failure(let failure):
+                error = failure.localizedDescription
+            }
+        }
     }
 
     var awaitingSavedTranscription: Bool {
@@ -558,7 +580,7 @@ final class Workspace {
         panel.title = "Transcribe saved meeting audio"
         panel.canChooseDirectories = true; panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
-        panel.directoryURL = lastMeetingDirectory?.deletingLastPathComponent() ?? meetingsDirectory
+        panel.directoryURL = meetingsDirectory
         panel.begin { response in
             if response == .OK, let url = panel.url { Task { @MainActor in self.startMeeting(savedDirectory: url) } }
         }
@@ -571,11 +593,6 @@ final class Workspace {
     private func meetingEvent(_ message: MeetingEvent) {
         if let title = message.data.manifest?.calendar_event?.title.nonempty { sourceTitle = title }
         if message.type == "started" { meetingDraft = LiveMeetingDraft() }
-        if message.type == "started", let path = message.data.directory {
-            let directory = URL(fileURLWithPath: path)
-            lastMeetingDirectory = directory
-            Self.preferences.set(path, forKey: "lastMeetingDirectory")
-        }
         if message.type == "update" {
             let next = message.data.conversation?.readingParagraphs ?? message.data.segments ?? []
             var draft = pendingLayout?.draft ?? meetingDraft
@@ -643,6 +660,7 @@ final class Workspace {
             Task { await dictation.shutdown(); status = "Dictation cancelled" }
             return
         }
+        if activeProcess == nil { jobTask?.cancel() }
         cancelRequested = true; status = "Stopping…"; activeProcess?.cancel()
     }
 

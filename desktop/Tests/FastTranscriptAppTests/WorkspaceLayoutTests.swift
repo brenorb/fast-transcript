@@ -13,7 +13,6 @@ final class WorkspaceLayoutTests: XCTestCase {
     func testExpandedIntervalFitsBesideSidebar() async {
         NSApplication.shared.setActivationPolicy(.prohibited)
         let workspace = Workspace()
-        workspace.lastMeetingDirectory = URL(fileURLWithPath: "/fixture")
         XCTAssertNil(workspace.rangeSummary)
         workspace.rangeMode = .last
         XCTAssertEqual(workspace.rangeSummary, "Last 5:00")
