@@ -107,6 +107,7 @@ final class Workspace {
     @ObservationIgnored private var shuttingDown = false
     private var shortcut: DictationShortcut?
     var shortcutLabel: String? { shortcut?.label }
+    let find = DocumentFind()
     let paste: DictationPaste
     private static var preferences: UserDefaults {
         ProcessInfo.processInfo.environment["FSCRIPT_APP_PREFERENCES_SUITE"].flatMap(UserDefaults.init(suiteName:)) ?? .standard

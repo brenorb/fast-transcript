@@ -248,3 +248,10 @@ Meeting exports suggest the recording start in local time, the calendar title
 (or Meeting), Transcript or Notes, and a short ID derived from the session folder.
 The same meeting keeps its ID on reopening. The save panel adds the format
 extension. Review the calendar title before sharing an exported file.
+
+## Find text
+
+In a completed transcript or its notes, use Edit → Find (Command-F).
+The macOS find bar searches the full document, including speaker labels.
+Command-G moves forward, Shift-Command-G moves backward and Escape closes the bar.
+During live capture the reader keeps following incoming text.

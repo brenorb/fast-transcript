@@ -46,6 +46,8 @@ struct ContentView: View {
             }
         }
         .frame(minWidth: 720, minHeight: 500)
+        .onChange(of: !workspace.atHome && workspace.completedURL != nil && !workspace.displayedText.isEmpty,
+                  initial: true) { _, visible in workspace.find.available = visible }
         .background(Color(nsColor: .windowBackgroundColor))
         .overlay { if dropTarget { RoundedRectangle(cornerRadius: 12).stroke(.tint, lineWidth: 3).padding(8).allowsHitTesting(false) } }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -155,6 +157,12 @@ struct ContentView: View {
                 } description: {
                     Text(workspace.meeting.isActive ? "Microphone and system audio are saved locally. Live text appears as it is recognized." : workspace.dictation.isBusy ? "Recognition runs locally. Your transcript appears when recording finishes." : workspace.completedURL != nil ? "No speech was recognized." : "Open a file, paste a link, or record a meeting. Speech is transcribed on this Mac.")
                 }
+            } else if let url = workspace.completedURL, !workspace.meeting.isActive {
+                SearchableDocument(text: workspace.displayedText,
+                                   paragraphs: workspace.pane == .transcript ? workspace.meetingParagraphs : [],
+                                   find: workspace.find)
+                    .id(url)
+                    .id(workspace.pane)
             } else {
                 TranscriptReader(
                     initiallyFollowing: workspace.pane == .transcript && (workspace.meeting.isActive || workspace.operation == "Transcribing"),

@@ -169,6 +169,7 @@ struct FastTranscriptApp: App {
         .defaultSize(width: 920, height: 660)
         .windowResizability(.contentMinSize)
         .commands {
+            DocumentFindCommands(find: workspace.find)
             CommandGroup(replacing: .newItem) {
                 Button("Open audio or video…", action: workspace.openFile)
                     .keyboardShortcut("o")
