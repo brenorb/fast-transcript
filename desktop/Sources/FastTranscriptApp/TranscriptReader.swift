@@ -4,7 +4,6 @@ struct TranscriptScrollMetrics: Equatable {
     var originY: CGFloat
     var contentHeight: CGFloat
     var viewportHeight: CGFloat
-    var viewportWidth: CGFloat = 0
 }
 
 /// Presentation state only; transcript content and paragraph policy stay in Rust.
@@ -37,18 +36,43 @@ private struct TranscriptScrollPreference: PreferenceKey {
     }
 }
 
+private struct JumpToLiveButton: NSViewRepresentable {
+    let action: () -> Void
+
+    final class Control: NSButton {
+        var resume: (() -> Void)?
+        @objc func jump() { resume?() }
+    }
+
+    func makeNSView(context: Context) -> Control {
+        let button = Control(title: "Jump to live", target: nil, action: #selector(Control.jump))
+        button.target = button
+        button.image = NSImage(systemSymbolName: "arrow.down.circle.fill", accessibilityDescription: nil)
+        button.imagePosition = .imageLeading
+        button.bezelStyle = .rounded
+        button.controlSize = .large
+        button.setAccessibilityIdentifier("jumpToLive")
+        button.toolTip = "Return to the newest words and follow new speech."
+        return button
+    }
+
+    func updateNSView(_ button: Control, context: Context) {
+        button.resume = action
+    }
+}
+
 struct TranscriptReader<Content: View>: View {
     private let content: Content
-    private let reserveSpace: Bool
+    private let liveMeeting: Bool
     @State private var retainedHeight: CGFloat = 0
-    @State private var measuredWidth: CGFloat = 0
+    @State private var measuredSize: CGSize = .zero
     @State private var position: TranscriptScrollState
     @State private var coordinateSpace = UUID()
     private let bottom = "transcript-bottom"
 
-    init(initiallyFollowing: Bool, reserveSpace: Bool = false, @ViewBuilder content: () -> Content) {
+    init(initiallyFollowing: Bool, liveMeeting: Bool = false, @ViewBuilder content: () -> Content) {
         self.content = content()
-        self.reserveSpace = reserveSpace
+        self.liveMeeting = liveMeeting
         _position = State(initialValue: TranscriptScrollState(following: initiallyFollowing))
     }
 
@@ -60,18 +84,21 @@ struct TranscriptReader<Content: View>: View {
                         content
                         Color.clear.frame(height: 1).id(bottom)
                     }
-                    // A shorter draft must not force NSClipView to clamp the
-                    // offset upward. New text fills the blank space first.
-                    .frame(minHeight: reserveSpace && measuredWidth == viewport.size.width
-                           ? retainedHeight : 0, alignment: .top)
+                    .onGeometryChange(for: CGSize.self, of: { $0.size }) { size in
+                        guard liveMeeting else { return }
+                        retainedHeight = size.width == measuredSize.width
+                            ? max(retainedHeight, size.height) : size.height
+                        measuredSize = size
+                    }
+                    // Passive corrections leave space until the next words arrive.
+                    .frame(minHeight: liveMeeting ? retainedHeight : 0, alignment: .top)
                     .background {
                         GeometryReader { geometry in
                             Color.clear.preference(key: TranscriptScrollPreference.self,
                                 value: TranscriptScrollMetrics(
                                     originY: geometry.frame(in: .named(coordinateSpace)).minY,
                                     contentHeight: geometry.size.height,
-                                    viewportHeight: viewport.size.height,
-                                    viewportWidth: viewport.size.width))
+                                    viewportHeight: viewport.size.height))
                         }
                     }
                 }
@@ -79,13 +106,25 @@ struct TranscriptReader<Content: View>: View {
                 .accessibilityIdentifier("transcriptReader")
                 .accessibilityValue(position.following ? "Following transcript" : "Reading earlier text")
                 .help("New text follows automatically. Scroll up to read earlier text; return to the bottom to follow again.")
-                .onPreferenceChange(TranscriptScrollPreference.self) { metrics in
-                    guard let metrics else { return }
-                    if reserveSpace && (measuredWidth != metrics.viewportWidth || metrics.contentHeight > retainedHeight) {
-                        measuredWidth = metrics.viewportWidth
-                        retainedHeight = metrics.contentHeight
+                .overlay(alignment: .bottomTrailing) {
+                    if liveMeeting && !position.following {
+                        JumpToLiveButton {
+                            // Explicit navigation targets the real last line.
+                            // Discard both the blank space and its old scroll offset.
+                            retainedHeight = measuredSize.height
+                            position = TranscriptScrollState(following: true)
+                            DispatchQueue.main.async {
+                                guard position.following else { return }
+                                proxy.scrollTo(bottom, anchor: .bottom)
+                            }
+                        }
+                        .fixedSize()
+                        .shadow(color: .black.opacity(0.12), radius: 4, y: 2)
+                        .padding(16)
                     }
-                    guard position.observe(metrics) else { return }
+                }
+                .onPreferenceChange(TranscriptScrollPreference.self) { metrics in
+                    guard let metrics, position.observe(metrics) else { return }
                     DispatchQueue.main.async {
                         // A user scroll can arrive between layout and this turn.
                         guard position.following else { return }

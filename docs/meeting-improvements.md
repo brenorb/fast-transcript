@@ -178,3 +178,7 @@ During capture the header keeps the meeting name, capture status, elapsed
 time, Stop and settings together. The timer starts on the recording event
 and survives window dismissal. Coverage and recognition warnings remain
 visible. File, dictation and export controls return when the meeting ends.
+
+When you scroll up during a meeting, **Jump to live** appears in the reader.
+It returns to the latest line and resumes following. Scrolling back to the
+bottom also resumes following. Saved documents have no live button.

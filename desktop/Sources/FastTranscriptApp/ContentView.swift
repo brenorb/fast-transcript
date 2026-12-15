@@ -253,7 +253,7 @@ struct ContentView: View {
             } else {
                 TranscriptReader(
                     initiallyFollowing: workspace.pane == .transcript && (workspace.meeting.isActive || workspace.operation == "Transcribing"),
-                    reserveSpace: workspace.pane == .transcript && workspace.meeting.isActive
+                    liveMeeting: workspace.pane == .transcript && workspace.meeting.isActive
                 ) {
                     if workspace.pane == .transcript && !workspace.meetingParagraphs.isEmpty {
                         LazyVStack(alignment: .leading, spacing: 18) {

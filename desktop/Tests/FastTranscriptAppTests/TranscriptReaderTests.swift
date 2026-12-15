@@ -15,7 +15,7 @@ final class TranscriptReaderTests: XCTestCase {
     private struct HostedReader: View {
         @ObservedObject var fixture: Fixture
         var body: some View {
-            TranscriptReader(initiallyFollowing: true, reserveSpace: fixture.live) {
+            TranscriptReader(initiallyFollowing: true, liveMeeting: fixture.live) {
                 Text((0..<fixture.rows).map { "Transcript line \($0)" }.joined(separator: "\n"))
                     .frame(maxWidth: .infinity, alignment: .leading).padding(12)
             }
@@ -35,11 +35,11 @@ final class TranscriptReaderTests: XCTestCase {
             if let scroll = view as? NSScrollView { return scroll }
             return view.subviews.lazy.compactMap(findScroll).first
         }
-        func wait(_ condition: () -> Bool) async throws {
+        func wait(line: UInt = #line, _ condition: () -> Bool) async throws {
             let deadline = Date().addingTimeInterval(5)
             while !condition() {
                 host.layoutSubtreeIfNeeded()
-                guard Date() < deadline else { throw ClientError("Native reader did not reach its expected scroll position.") }
+                guard Date() < deadline else { XCTFail("Reader did not reach expected position", line: line); return }
                 try await Task.sleep(for: .milliseconds(10))
             }
         }
@@ -49,6 +49,7 @@ final class TranscriptReaderTests: XCTestCase {
         func height() -> CGFloat { scroll.documentView?.frame.height ?? 0 }
         func atBottom() -> Bool { height() > 300 && scroll.contentView.bounds.maxY >= height() - 12 }
         try await wait { atBottom() }
+        scroll.scrollerStyle = .legacy
         fixture.width = 480
         try await Task.sleep(for: .milliseconds(100))
         let original = scroll.contentView.bounds.origin.y
@@ -70,6 +71,35 @@ final class TranscriptReaderTests: XCTestCase {
         let beforeGrowth = height()
         fixture.rows += 20
         try await wait { height() > beforeGrowth && atBottom() }
+        func jumpButton(_ view: NSView) -> NSButton? {
+            if let button = view as? NSButton, button.accessibilityIdentifier() == "jumpToLive" { return button }
+            return view.subviews.lazy.compactMap(jumpButton).first
+        }
+        XCTAssertNil(jumpButton(host))
+        let retained = height()
+        fixture.rows -= 5
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(atBottom())
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: scroll.contentView.bounds.minY - 36))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        try await wait { jumpButton(host) != nil }
+        XCTAssertFalse(atBottom())
+        try XCTUnwrap(jumpButton(host)).performClick(nil)
+        try await wait { atBottom() && jumpButton(host) == nil }
+        XCTAssertLessThan(height(), retained)
+        let resumedHeight = height()
+        fixture.rows += 10
+        try await wait { height() > resumedHeight && atBottom() }
+        let beforeLargeCorrection = height()
+        fixture.rows -= 25
+        try await Task.sleep(for: .milliseconds(100))
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 100))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        try await wait { jumpButton(host) != nil }
+        try XCTUnwrap(jumpButton(host)).performClick(nil)
+        try await wait { atBottom() && height() < beforeLargeCorrection - scroll.contentView.bounds.height }
+        fixture.rows += 25
+        try await wait { atBottom() && height() > resumedHeight }
         fixture.live = false
         fixture.rows = 100
         try await wait { height() < beforeGrowth }
