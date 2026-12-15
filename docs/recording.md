@@ -106,7 +106,7 @@ before loading a model unless an explicit selection overrides them.
 
 The desktop registers its own global shortcut at launch. Hold Control-Shift-Space
 and speak when the listening indicator appears. Release to finish recording and
-load the model for the first transcription. The app uses `record --control`
+load the model for the first transcription. The app uses `record --control --defer-model`
 and keeps the model warm across subsequent clips. See the
 [desktop shortcut lifecycle](dictation-validation.md#desktop-shortcut-lifecycle).
 

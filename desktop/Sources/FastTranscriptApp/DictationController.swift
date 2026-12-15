@@ -43,7 +43,6 @@ final class DictationController {
 
     func configure(executable: URL, directory: URL, environment: [String: String] = CLIProcess.inheritedEnvironment()) {
         self.environment = environment
-        self.environment["FSCRIPT_DEFER_DICTATION_MODEL"] = "1"
         self.executable = executable
         self.directory = directory
     }
@@ -128,7 +127,7 @@ final class DictationController {
             defer { self.process = nil; task = nil; held = false; latched = false; hud.hide() }
             do {
                 for try await event in process.events(executable: executable,
-                    arguments: ["record", "--control", "--output-dir", directory.path, "--quiet"],
+                    arguments: ["record", "--control", "--defer-model", "--output-dir", directory.path, "--quiet"],
                     environment: environment, controlInput: true) {
                     switch event {
                     case .stdout(let bytes):

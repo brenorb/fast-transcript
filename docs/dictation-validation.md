@@ -15,8 +15,7 @@ recording helper. During a meeting or file job, new holds are ignored.
 
 The first press starts capture after microphone approval. Release finishes capture
 before the helper loads the model. Later clips reuse it until the helper stops.
-The desktop sets `FSCRIPT_DEFER_DICTATION_MODEL=1` for its controlled session
-without `--hotkey`. In this mode `ready` means ready to capture, with a null model
+The desktop uses `record --control --defer-model`. In this mode `ready` means ready to capture, with a null model
 and zero load time. Standalone CLI sessions retain their existing behavior.
 The physical acceptance results below describe the previous helper-owned shortcut.
 

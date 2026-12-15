@@ -22,6 +22,7 @@ extern "C" fn stop(_: std::ffi::c_int) {
 pub(crate) struct Options {
     pub(crate) args: CliArgs,
     pub(crate) control: bool,
+    pub(crate) defer_model: bool,
     pub(crate) hotkey: Option<String>,
     pub(crate) json: bool,
     pub(crate) duration: Option<Duration>,
@@ -130,12 +131,7 @@ fn input(control: bool) -> mpsc::Receiver<Input> {
 
 fn run_session(options: &Options, events: &mut Events) -> Result<()> {
     let input = input(options.control);
-    // The desktop owns the hotkey. Capture the first utterance before paying
-    // for model startup, and keep the engine for subsequent clips.
-    let deferred = options.control
-        && options.hotkey.is_none()
-        && std::env::var_os("FSCRIPT_DEFER_DICTATION_MODEL").as_deref() == Some("1".as_ref());
-    let mut loaded = if deferred {
+    let mut loaded = if options.defer_model {
         None
     } else {
         eprintln!("loading dictation model...");
@@ -157,7 +153,13 @@ fn run_session(options: &Options, events: &mut Events) -> Result<()> {
     events.send(
         "ready",
         None,
-        serde_json::json!({"model":loaded.as_ref().map(|engine| &engine.metadata),"load_seconds":loaded.as_ref().map_or(0.0, |engine| engine.load_seconds),"shortcut_available":shortcut.is_some(),"shortcut_error":shortcut_error,"shortcut_label":shortcut.as_ref().map(crate::shortcut::Shortcut::label)}),
+        serde_json::json!({
+            "model": loaded.as_ref().map(|engine| &engine.metadata),
+            "load_seconds": loaded.as_ref().map_or(0.0, |engine| engine.load_seconds),
+            "shortcut_available": shortcut.is_some(),
+            "shortcut_error": shortcut_error,
+            "shortcut_label": shortcut.as_ref().map(crate::shortcut::Shortcut::label),
+        }),
     )?;
     if !events.json {
         if let Some(shortcut) = &shortcut {

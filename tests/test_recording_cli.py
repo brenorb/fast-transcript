@@ -90,13 +90,15 @@ class RecordingCLI(unittest.TestCase):
         self.check_control_session(deferred=False)
 
     def test_desktop_defers_model_until_first_stop_then_reuses_it(self):
-        self.env["FSCRIPT_DEFER_DICTATION_MODEL"] = "1"
         self.check_control_session(deferred=True)
 
     def check_control_session(self, deferred):
         directory = self.root / 'saved'
-        process = self.spawn('--control', '--output-dir', directory, stdin=subprocess.PIPE)
-        self.assertEqual(self.event(process)['type'], 'ready')
+        flags = ['--defer-model'] if deferred else []
+        process = self.spawn('--control', *flags, '--output-dir', directory, stdin=subprocess.PIPE)
+        ready = self.event(process)
+        self.assertEqual(ready['type'], 'ready')
+        self.assertEqual(ready['data']['model'] is None, deferred)
         self.request(process, 'start')
         first_id = self.event(process)['session_id']
         self.request(process, 'cancel')
@@ -180,7 +182,7 @@ class RecordingCLI(unittest.TestCase):
     def test_validation_precedes_model_loading(self):
         for args in [[], ['--duration', '0'], ['--duration', 'nan'], ['--duration', '-1'],
                      ['--duration', '1', '--control'], ['--duration', '1', '--hotkey'],
-                     ['--hotkey', 'unknown']]:
+                     ['--defer-model'], ['--control', '--hotkey', '--defer-model'], ['--hotkey', 'unknown']]:
             result = subprocess.run(self.command(*args), stdin=subprocess.DEVNULL,
                 capture_output=True, env=self.env, timeout=5)
             self.assertNotEqual(result.returncode, 0)
