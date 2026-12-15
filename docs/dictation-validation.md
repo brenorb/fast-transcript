@@ -17,16 +17,16 @@ The first press starts capture after microphone approval. Release finishes captu
 before the helper loads the model. Later clips reuse it until the helper stops.
 The desktop uses `record --control --defer-model`. In this mode `ready` means ready to capture, with a null model
 and zero load time. Standalone CLI sessions retain their existing behavior.
-The physical acceptance results below describe the previous helper-owned shortcut.
+The physical acceptance results below describe the previous helper-owned shortcut and delivery path.
 
 ## Automatic paste setup
 
-Enabling **Paste automatically** requests event-posting access through the bundled
-helper. If the helper still reports missing access, the app opens System Settings
+Enabling **Paste automatically** requests event-posting access in the app itself.
+If the app still reports missing access, the app opens System Settings
 at Privacy & Security → Accessibility. The user controls the grant. The warning
 includes **Open Accessibility Settings** for a saved preference that still lacks
 access, plus the manual path if the URL cannot open. While automatic paste
-is enabled, launch and app activation silently check the helper’s access. These
+is enabled, launch and app activation silently check the app’s access. These
 checks never open Settings or request permission. A successful check clears only
 the paste warning, preserving any recording or meeting error.
 

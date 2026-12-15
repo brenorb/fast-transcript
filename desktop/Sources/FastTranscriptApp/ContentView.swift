@@ -138,7 +138,7 @@ struct ContentView: View {
                     .frame(width: 260, height: 30)
                 Text(workspace.dictation.shortcutWarning == nil ? "\(workspace.dictation.shortcutLabel) anywhere" : "Use the hold button").font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Toggle("Paste automatically", isOn: Binding(get: { workspace.pasteAfterDictation }, set: { workspace.setAutomaticPaste($0) }))
+                Toggle("Paste automatically", isOn: Binding(get: { workspace.paste.enabled }, set: { workspace.paste.setEnabled($0) }))
                     .toggleStyle(.checkbox).font(.caption)
                     .help("After shortcut dictation, paste only when the original app is still active. Requires Accessibility permission. Otherwise the text is copied.")
                     .disabled(workspace.busy)
@@ -184,8 +184,10 @@ struct ContentView: View {
                 errorBanner(error) {
                     workspace.error = nil; workspace.dictation.error = nil; workspace.meeting.error = nil
                 }
-            } else if let warning = workspace.pasteAccessWarning {
-                errorBanner(warning.message, showSettings: warning == .denied) { workspace.pasteAccessWarning = nil }
+            } else if workspace.paste.needsAccess {
+                errorBanner("Allow Fast Transcript in System Settings → Privacy & Security → Accessibility. Until then, press ⌘V to paste your dictation.", showSettings: true) {
+                    workspace.paste.needsAccess = false
+                }
             }
         }
         .padding(20)
@@ -337,7 +339,7 @@ struct ContentView: View {
                 Text(message.components(separatedBy: "\n").first ?? message)
                     .font(.callout).textSelection(.enabled)
                 if showSettings {
-                    Button("Open Accessibility Settings", action: workspace.openPasteSettings)
+                    Button("Open Accessibility Settings", action: workspace.paste.showSettings)
                         .accessibilityIdentifier("openPasteSettings")
                 }
                 if message.contains("\n") {

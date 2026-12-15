@@ -47,12 +47,6 @@ struct CalendarStatus: Decodable {
     }
 }
 
-struct PermissionStatus: Decodable {
-    let version: Int
-    let paste: Paste
-    struct Paste: Decodable { let supported: Bool; let granted: Bool }
-}
-
 struct CLIInstallation {
     let executable: URL
 
@@ -105,31 +99,12 @@ final class Workspace {
     @ObservationIgnored private var shuttingDown = false
     @ObservationIgnored private var shortcut: DictationShortcut?
     var lastMeetingDirectory: URL? = preferences.string(forKey: "lastMeetingDirectory").map { URL(fileURLWithPath: $0) }
-    enum PasteWarning: Equatable {
-        case denied
-        case unavailable(String)
-
-        var message: String {
-            switch self {
-            case .denied:
-                return "Allow Fast Transcript in System Settings → Privacy & Security → Accessibility. An enabled entry may belong to an earlier build. Dictation is copied until access is granted."
-            case .unavailable(let detail): return detail
-            }
-        }
-    }
-    var pasteAccessWarning: PasteWarning?
-    var pasteAfterDictation = preferences.bool(forKey: "pasteAfterDictation") { didSet { Self.preferences.set(pasteAfterDictation, forKey: "pasteAfterDictation") } }
+    let paste = DictationPaste(defaults: preferences)
     private static var preferences: UserDefaults {
         ProcessInfo.processInfo.environment["FSCRIPT_APP_PREFERENCES_SUITE"].flatMap(UserDefaults.init(suiteName:)) ?? .standard
     }
     @ObservationIgnored private var pasteTarget: NSRunningApplication?
-    @ObservationIgnored private var deliveryProcess: CLIProcess?
     @ObservationIgnored private var deliveryTask: Task<Void, Never>?
-    @ObservationIgnored private var deliveryID = UUID()
-    @ObservationIgnored private var permissionProcess: CLIProcess?
-    @ObservationIgnored private(set) var permissionTask: Task<Void, Never>?
-    @ObservationIgnored var openSettings: (URL) -> Bool = { NSWorkspace.shared.open($0) }
-    @ObservationIgnored private var permissionID = UUID()
     var input = ""
     var rangeMode = RangeMode.all
     var rangeStart = ""
@@ -214,7 +189,7 @@ final class Workspace {
             if automaticMeetingsEnabled { startAutomaticWatcher() }
             status = "Ready"
             error = nil
-            refreshPasteAccess()
+            paste.refresh()
         } catch {
             self.installation = nil
             self.error = error.localizedDescription
@@ -608,79 +583,19 @@ final class Workspace {
         meeting.cancel()
         activeProcess?.cancel()
         cancelRequested = true
-        deliveryProcess?.cancel()
         deliveryTask?.cancel()
-        permissionProcess?.cancel()
-        permissionTask?.cancel()
         await dictation.shutdown()
         await automatic.shutdown()
         await meeting.shutdown()
         await jobTask?.value
         await deliveryTask?.value
-        await permissionTask?.value
         for job in pendingControls { _ = try? await job.task.value }
-    }
-
-    func setAutomaticPaste(_ enabled: Bool) {
-        pasteAfterDictation = enabled
-        pasteAccessWarning = nil
-        permissionID = UUID()
-        permissionProcess?.cancel()
-        permissionTask?.cancel()
-        permissionTask = nil
-        permissionProcess = nil
-        if enabled { checkPasteAccess(request: true) }
-    }
-
-    func refreshPasteAccess() {
-        guard pasteAfterDictation, !shuttingDown, permissionTask == nil else { return }
-        checkPasteAccess(request: false)
-    }
-
-    func openPasteSettings() {
-        guard pasteAccessWarning == .denied,
-              let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") else { return }
-        _ = openSettings(url)
-    }
-
-    private func checkPasteAccess(request: Bool) {
-        guard let installation else { return }
-        let token = UUID()
-        permissionID = token
-        let process = CLIProcess()
-        permissionProcess = process
-        permissionTask = Task {
-            defer { if permissionID == token { permissionProcess = nil; permissionTask = nil } }
-            do {
-                var args = ["permissions", "--json", "--quiet"]
-                if request { args += ["--request", "paste"] }
-                let response = try await process.output(executable: installation.executable, arguments: args)
-                guard permissionID == token, !Task.isCancelled, !shuttingDown, pasteAfterDictation else { return }
-                let access = try JSONDecoder().decode(PermissionStatus.self, from: response)
-                guard access.version == 1 else { throw ClientError("Unsupported permission response. Update the app.") }
-                if !access.paste.supported {
-                    pasteAccessWarning = .unavailable("Automatic paste is unavailable on this platform. Dictation is copied instead.")
-                } else if !access.paste.granted {
-                    // macOS can decline silently for a previously registered build.
-                    // Only an explicit opt-in should navigate away from the app.
-                    pasteAccessWarning = .denied
-                    if request { openPasteSettings() }
-                } else {
-                    pasteAccessWarning = nil
-                }
-            } catch {
-                guard permissionID == token, !Task.isCancelled else { return }
-                pasteAccessWarning = .unavailable(error.localizedDescription)
-            }
-        }
     }
 
     private func recordingBegan(shortcut: Bool) {
         guard operation == nil, !meeting.isActive, !shuttingDown else { return }
         meeting.clearPresentation()
         meetingParagraphs = []
-        deliveryID = UUID()
-        deliveryProcess?.cancel()
         deliveryTask?.cancel()
         if !shortcut { pasteTarget = nil }
         cancelRequested = false
@@ -697,40 +612,22 @@ final class Workspace {
         transcript = result.text
         notes = ""; notesURL = nil; pane = .transcript; sourceTitle = "Dictation"
         status = result.text.isEmpty ? "No speech recognized" : "Dictation complete"
-        guard !result.text.isEmpty, let completedURL, let installation else { return }
-        let token = UUID()
-        deliveryID = token
-        let process = CLIProcess()
-        deliveryProcess = process
-        let target = pasteTarget
-        let paste = pasteAfterDictation && target?.isTerminated == false && target?.processIdentifier != ProcessInfo.processInfo.processIdentifier && target == NSWorkspace.shared.frontmostApplication
+        guard !result.text.isEmpty else { return }
+        guard let revision = DictationPaste.copy(result.text) else {
+            status = "Dictation saved · copy needs attention"
+            return
+        }
+        status = "Dictation copied"
+        guard paste.enabled, let target = pasteTarget, target != .current,
+              target == NSWorkspace.shared.frontmostApplication else { return }
         deliveryTask = Task {
-            defer { if deliveryID == token { deliveryProcess = nil; deliveryTask = nil } }
-            do {
-                var args = ["export", completedURL.path, "--format", "compact", "--quiet"]
-                if paste, let target { args += ["--paste", "--target-pid", String(target.processIdentifier)] }
-                else { args += ["--copy"] }
-                _ = try await process.output(executable: installation.executable, arguments: args)
-                guard deliveryID == token else { return }
-                status = paste ? "Dictation copied and sent to the original app" : "Dictation copied"
-            } catch let deliveryError {
-                guard deliveryID == token, !Task.isCancelled else { return }
-                if paste {
-                    let fallback = CLIProcess()
-                    deliveryProcess = fallback
-                    do {
-                        _ = try await fallback.output(executable: installation.executable, arguments: ["export", completedURL.path, "--format", "compact", "--copy", "--quiet"])
-                        guard deliveryID == token, !Task.isCancelled else { return }
-                        status = "Dictation copied · automatic paste unavailable"
-                        self.error = deliveryError.localizedDescription
-                        return
-                    } catch {
-                        guard deliveryID == token, !Task.isCancelled else { return }
-                        self.error = error.localizedDescription
-                    }
-                } else { self.error = deliveryError.localizedDescription }
-                status = "Dictation saved · copy needs attention"
-            }
+            let sent = await paste.paste(ifUnchanged: revision, target: {
+                guard !target.isTerminated, target == NSWorkspace.shared.frontmostApplication else { return nil }
+                return target.processIdentifier
+            })
+            guard !Task.isCancelled else { return }
+            if sent { status = "Dictation copied and sent to the original app" }
+            deliveryTask = nil
         }
     }
 

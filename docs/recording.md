@@ -128,16 +128,15 @@ Native event pumping uses a small positive timeout, including while idle.
 Gestures queued during synchronous inference are discarded, avoiding a stale
 press starting capture after the user has already released it.
 
-The desktop's Copy and automatic dictation delivery call fscript export --copy
-with the shared renderer. Optional --paste --target-pid PID adds an explicitly
-targeted Command-V through CoreGraphics. It checks CoreGraphics event-posting access for the process performing the
-operation (CGPreflightPostEventAccess), rather than assuming the parent GUI
-process and helper have the same grant. It waits for modifiers to be released, and never types transcript characters as
-shell input. The app additionally checks the originally active application is
-still active. If focus changed, it copies; if targeted paste fails, it retries
-clipboard-only delivery and reports the failure while keeping the transcript.
-The app logs its own bundle path/PID and AX/event-posting preflight values for
-diagnostics instead of telling users an enabled Settings switch is disabled.
+The desktop app copies completed dictation directly from memory in compact
+format. The same app checks event-posting access and sends Command-V to the
+original process. After waiting up to one second for modifiers to be released,
+it verifies that the original app is still in front and that the clipboard
+has not changed. Otherwise it skips the keystroke. A failed paste never
+overwrites a newer clipboard by retrying the copy.
+
+The standalone CLI still supports `export --copy` and `export --paste --target-pid PID`.
+Each sender checks its own CoreGraphics permission.
 Ad-hoc builds have a version-specific code identity, so an enabled entry may
 refer to a different build; [Apple explains code identity and permission
 continuity](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/).

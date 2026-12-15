@@ -49,7 +49,7 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        workspace?.refreshPasteAccess()
+        workspace?.paste.refresh()
     }
 
     func routeOpenURL(_ url: URL, workspace: Workspace) {

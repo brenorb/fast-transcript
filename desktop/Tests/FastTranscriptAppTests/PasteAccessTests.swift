@@ -1,102 +1,88 @@
 import AppKit
-import Foundation
 import XCTest
 @testable import FastTranscriptApp
 
 @MainActor
 final class PasteAccessTests: XCTestCase {
-    private func fixture() throws -> (Workspace, URL) {
-        guard ProcessInfo.processInfo.environment["FSCRIPT_APP_PREFERENCES_SUITE"] != nil else {
-            throw XCTSkip("Run scripts/test_desktop_client.py with isolated defaults")
-        }
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        addTeardownBlock { try FileManager.default.removeItem(at: root) }
-        let helper = root.appendingPathComponent("fscript")
-        let script = #"""
-        #!/bin/sh
-        cd "$(dirname "$0")" || exit 1
-        echo "$*" >> calls
-        cat response
-        """#
-        try script.write(to: helper, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
-        return (Workspace(installation: CLIInstallation(executable: helper)), root)
+    private func defaults() throws -> UserDefaults {
+        let name = "com.brenorb.FastTranscript.NativeTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: name) }
+        return defaults
     }
 
-    private func respond(_ root: URL, supported: Bool = true, granted: Bool) throws {
-        let json = #"{"version":1,"paste":{"supported":\#(supported),"granted":\#(granted)}}"#
-        try json.write(to: root.appendingPathComponent("response"), atomically: true, encoding: .utf8)
-    }
-
-    func testOnlyDeniedExplicitRequestOpensAccessibility() async throws {
-        let (workspace, root) = try fixture()
-        defer { workspace.setAutomaticPaste(false) }
-        var opened: [URL] = []
-        workspace.openSettings = { opened.append($0); return false }
-        for (supported, granted) in [(true, true), (false, false), (true, false)] {
-            try respond(root, supported: supported, granted: granted)
-            workspace.setAutomaticPaste(true)
-            await workspace.permissionTask?.value
-            XCTAssertEqual(opened.count, supported && !granted ? 1 : 0)
-            workspace.setAutomaticPaste(false)
-        }
-        XCTAssertEqual(opened.first?.absoluteString, "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
-        let calls = try String(contentsOf: root.appendingPathComponent("calls"), encoding: .utf8)
-        XCTAssertEqual(calls, String(repeating: "permissions --json --quiet --request paste\n", count: 3))
-    }
-
-    func testReturnFromSettingsRechecksWithoutPromptOrClearingOtherErrors() async throws {
-        let (workspace, root) = try fixture()
-        defer { workspace.setAutomaticPaste(false) }
-        var opens = 0
-        workspace.openSettings = { _ in opens += 1; return true }
-        try respond(root, granted: false)
-        workspace.error = "Unrelated error"
-        workspace.setAutomaticPaste(true)
-        workspace.refreshPasteAccess() // Activation during the request must not replace it.
-        await workspace.permissionTask?.value
-        XCTAssertNotNil(workspace.pasteAccessWarning)
-        let delegate = ApplicationDelegate()
-        delegate.attach(workspace)
-        let activation = Notification(name: NSApplication.didBecomeActiveNotification)
-        delegate.applicationDidBecomeActive(activation)
-        await workspace.permissionTask?.value
-        XCTAssertNotNil(workspace.pasteAccessWarning)
-        try respond(root, granted: true)
-        delegate.applicationDidBecomeActive(activation)
-        await workspace.permissionTask?.value
-        XCTAssertNil(workspace.pasteAccessWarning)
-        XCTAssertEqual(workspace.error, "Unrelated error")
-        workspace.setAutomaticPaste(false)
-        delegate.applicationDidBecomeActive(activation)
-        XCTAssertNil(workspace.permissionTask)
+    func testOnlyExplicitDenialOpensSettingsAndRefreshNeverPrompts() async throws {
+        var granted = false, opens = 0, requests = 0
+        let store = try defaults()
+        let paste = DictationPaste(defaults: store, hasAccess: { granted },
+            requestAccess: { requests += 1 }, openSettings: { opens += 1 })
+        paste.setEnabled(true)
+        XCTAssertTrue(paste.needsAccess)
+        XCTAssertTrue(DictationPaste(defaults: store).enabled)
         XCTAssertEqual(opens, 1)
-        let calls = try String(contentsOf: root.appendingPathComponent("calls"), encoding: .utf8)
-        XCTAssertEqual(calls, "permissions --json --quiet --request paste\npermissions --json --quiet\npermissions --json --quiet\n")
-    }
-
-    func testSettingsButtonOnlyNavigatesForMissingAccess() async throws {
-        let (workspace, _) = try fixture()
-        var opens = 0
-        workspace.openSettings = { _ in opens += 1; return true }
-        workspace.pasteAccessWarning = .unavailable("Helper unavailable")
-        workspace.openPasteSettings()
-        XCTAssertEqual(opens, 0)
-        workspace.pasteAccessWarning = .denied
-        workspace.openPasteSettings()
+        paste.refresh()
         XCTAssertEqual(opens, 1)
-        XCTAssertNil(workspace.permissionTask)
+        paste.showSettings()
+        XCTAssertEqual(opens, 2)
+        granted = true
+        paste.refresh()
+        XCTAssertFalse(paste.needsAccess)
+        paste.showSettings()
+        paste.setEnabled(false)
+        paste.setEnabled(true)
+        XCTAssertEqual(opens, 2)
+        XCTAssertEqual(requests, 1)
+        granted = false
+        paste.setEnabled(false)
+        paste.refresh()
+        XCTAssertFalse(paste.needsAccess)
     }
 
-    func testDisablingPasteInvalidatesPendingRequest() async throws {
-        let (workspace, root) = try fixture()
-        try respond(root, granted: false)
-        workspace.openSettings = { _ in XCTFail("Cancelled request opened Settings"); return false }
-        workspace.setAutomaticPaste(true)
-        let pending = workspace.permissionTask
-        workspace.setAutomaticPaste(false)
-        await pending?.value
-        XCTAssertNil(workspace.pasteAccessWarning)
+    func testGrantDuringRequestDoesNotOpenSettings() async throws {
+        var granted = false
+        let paste = DictationPaste(defaults: try defaults(), hasAccess: { granted },
+            requestAccess: { granted = true }, openSettings: { XCTFail("Already granted") })
+        paste.setEnabled(true)
+        XCTAssertFalse(paste.needsAccess)
+    }
+
+    func testDeliveryRequiresUnchangedClipboardFocusAndGrantAfterRelease() async throws {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        var granted = true
+        let paste = DictationPaste(defaults: try defaults(), hasAccess: { granted },
+            requestAccess: { XCTFail() }, openSettings: { XCTFail() })
+        paste.setEnabled(true)
+        let revision = try XCTUnwrap(DictationPaste.copy("  Olá\nmundo! 🦀  ", to: board))
+        XCTAssertEqual(board.string(forType: .string), "Olá mundo! 🦀")
+        let target: pid_t = 123
+        var focus: pid_t? = target
+        var sent: [pid_t] = []
+        func deliver(_ flags: () -> CGEventFlags = { [] }) async -> Bool {
+            await paste.paste(ifUnchanged: revision, target: { focus }, board: board,
+                modifiers: flags, post: { sent.append($0); return true })
+        }
+        let success = await deliver()
+        XCTAssertTrue(success)
+        var held = true
+        let changed = await deliver {
+            if held { held = false; focus = nil; return .maskShift }
+            return []
+        }
+        XCTAssertFalse(changed)
+        focus = -1
+        let invalid = await deliver()
+        XCTAssertFalse(invalid)
+        focus = target
+        granted = false
+        let denied = await deliver()
+        XCTAssertFalse(denied)
+        XCTAssertTrue(paste.needsAccess)
+        XCTAssertEqual(board.string(forType: .string), "Olá mundo! 🦀")
+        granted = true
+        _ = DictationPaste.copy("new clipboard", to: board)
+        let stale = await deliver()
+        XCTAssertFalse(stale)
+        XCTAssertEqual(sent, [target])
     }
 }
