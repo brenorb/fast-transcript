@@ -28,6 +28,8 @@ def module(name, **values):
     return value
 
 mode = sys.argv[2]
+module("tokenizers", Tokenizer=types.SimpleNamespace() if mode == "missing-token-api"
+       else types.SimpleNamespace(token_to_id=lambda token: 1))
 class Model:
     def __init__(self):
         print("SDK load diagnostic")
@@ -103,6 +105,13 @@ class ModelWorkerTests(unittest.TestCase):
         self.assertEqual(messages[1]["segments"][0]["end"], 1.0)
         self.assertEqual(result.stderr.count("SDK load diagnostic"), 1)
         self.assertNotIn("diagnostic", result.stdout)
+
+    def test_photon_rejects_incompatible_tokenizer_before_reporting_ready(self):
+        result = self.run_worker("missing-token-api")
+        self.assertNotEqual(result.returncode, 0)
+        message = json.loads(result.stdout)
+        self.assertIn("tokenizers==0.23.3", message["error"])
+        self.assertNotIn("ready", message)
 
     def test_startup_failure_returns_error_before_any_transcript(self):
         result = self.run_worker("load-error")

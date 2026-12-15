@@ -147,7 +147,13 @@ impl PythonEngine {
             let mut command = Command::new("uv");
             command.args(["run", "--no-project", "--python", "3.12"]);
             let dependencies: &[&str] = match preset.runtime {
-                ModelRuntime::Photon => &["moondream==2.4.1", "kestrel==0.8.1", "torch==2.14.0"],
+                // Photon still calls Tokenizer.token_to_id, removed in tokenizers 1.0.
+                ModelRuntime::Photon => &[
+                    "moondream==2.4.1",
+                    "kestrel==0.8.1",
+                    "torch==2.14.0",
+                    "tokenizers==0.23.3",
+                ],
                 ModelRuntime::Phonon => &[
                     "fermion-research==0.2.3",
                     "torch==2.14.0",

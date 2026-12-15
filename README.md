@@ -487,7 +487,8 @@ Environment overrides:
 - `FSCRIPT_MODEL_URL`
 - `FSCRIPT_DIARIZATION_BINARY`
 - `FSCRIPT_PYTHON_BINARY`: optional interpreter override for Redux/Ultra/Phonon; it must have
-  the pinned SDK versions (`moondream 2.4.1`, `kestrel 0.8.1`, `torch 2.14.0` for Photon;
+  the pinned SDK versions (`moondream 2.4.1`, `kestrel 0.8.1`, `torch 2.14.0`,
+  `tokenizers 0.23.3` for Photon, which calls `Tokenizer.token_to_id`;
   `fermion-research 0.2.3`, `torch 2.14.0` for Phonon). Normally `uv` handles this automatically.
 
 ## Optional diarization
