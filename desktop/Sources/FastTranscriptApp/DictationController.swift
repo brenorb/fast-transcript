@@ -18,7 +18,7 @@ final class DictationController {
     @ObservationIgnored private var directory: URL?
     @ObservationIgnored private var process: CLIProcess?
     private var task: Task<Void, Never>?
-    private enum Trigger { case button, shortcut, toggle }
+    private enum Trigger { case shortcut, toggle }
     private var trigger: Trigger?
     private let authorize: () async -> Bool
 
@@ -42,7 +42,7 @@ final class DictationController {
         case .off, .ready: return "Hold to dictate"
         case .preparing: return "Preparing dictation…"
         case .starting: return "Opening microphone…"
-        case .recording: return trigger == .toggle ? "Listening · click to finish" : "Listening · release to finish"
+        case .recording: return trigger == .toggle ? "Listening · ⌘⇧D to finish" : "Listening · release to finish"
         case .releasedBeforeStart, .processing: return "Transcribing dictation…"
         case .stopping: return "Stopping dictation…"
         case .failed: return "Hold to retry dictation"
@@ -74,12 +74,6 @@ final class DictationController {
         }
     }
 
-    func hold(_ pressed: Bool) {
-        if pressed && trigger == .toggle { end(.toggle) }
-        else if pressed { begin(.button) }
-        else { end(.button) }
-    }
-
     func holdShortcut(_ pressed: Bool) {
         if pressed { begin(.shortcut) }
         else { end(.shortcut) }
@@ -87,11 +81,9 @@ final class DictationController {
 
     func accessiblePress() {
         if trigger == .toggle { end(.toggle) }
-        else if trigger == .button { end(.button) }
         else { begin(.toggle) }
     }
 
-    func releasePhysicalHold() { end(.button) }
 
     func windowClosed(origin: String) {
         logger.info("Window finish intent; origin=\(origin, privacy: .public), state=\(String(describing: self.state), privacy: .public)")

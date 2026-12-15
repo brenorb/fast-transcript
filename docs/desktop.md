@@ -155,27 +155,22 @@ detection and stable distribution remain later milestones.
 
 ## Dictation
 
-Hold the microphone button to dictate; release to transcribe and copy the result.
+Hold the displayed global shortcut in any app and release to transcribe.
 First use prepares the model and requests microphone authorization if needed;
 speech is captured only while the app says Listening. Releasing during preparation
 warms the model without starting a later unattended recording. Subsequent clips
 reuse that model until cancellation, a model change, file/URL transcription, or
 Quit. File/URL jobs remain the primary default flow.
 
-After preparation, hold the global chord shown next to the button from any app.
-The shared CLI chooses an available exclusive shortcut. A compact dark pill near
+At launch the app registers Control-Shift-Space, falling back to Control-Shift-D or Control-Shift-Period. A compact dark pill near
 the bottom of the screen shows white status text, a small red microphone during
 capture, and a spinner during processing. It never takes focus or intercepts
 mouse clicks.
 The indicator switches to Transcribing immediately on finish, including when
 closing a toggle recording's main window, and disappears on completion/cancel.
-The caption and hold-button help use the chord actually selected by the CLI; when no chord is
-available, the UI directs you to the hold button. The File
-menu's Start/Finish dictation (Command-Shift-D) also supports a toggle interaction;
-Accessibility activation or Return on the focused hold button does the same.
-Toggle recording survives changing apps and keeps its recording indicator visible;
-closing the main window finishes that toggle recording. A physical hold ends on
-focus loss so it cannot lose its release event.
+If none is available, use File → Start dictation (Command-Shift-D).
+Repeat to finish. Switching apps preserves toggle recording. Closing the main
+window finishes toggle recording and leaves a held global shortcut alone.
 
 Closing the window keeps the app and its prepared global shortcut available.
 Reopening the app restores the shared workspace and completed transcript. Quit

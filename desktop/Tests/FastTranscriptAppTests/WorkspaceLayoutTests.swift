@@ -5,6 +5,11 @@ import XCTest
 
 @MainActor
 final class WorkspaceLayoutTests: XCTestCase {
+    func testDictationHintUsesRegisteredShortcutOrFileMenu() {
+        XCTAssertEqual(DictationControls.hint("Control-Shift-D"), "Hold Control-Shift-D to dictate anywhere")
+        XCTAssertTrue(DictationControls.hint(nil).contains("File → Start dictation"))
+    }
+
     func testSourceActionsAndExpandedIntervalFitSmallWindow() async {
         NSApplication.shared.setActivationPolicy(.prohibited)
         let workspace = Workspace()

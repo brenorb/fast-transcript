@@ -136,22 +136,18 @@ struct NotesAgentMenu: View {
 
 @MainActor
 struct DictationControls: View {
+    static func hint(_ shortcut: String?) -> String {
+        shortcut.map { "Hold \($0) to dictate anywhere" }
+            ?? "Global shortcut unavailable. Use File → Start dictation (⌘⇧D)."
+    }
+
     let workspace: Workspace
 
     var body: some View {
         HStack(spacing: 12) {
-            HoldToTalkButton(title: workspace.dictation.title,
-                enabled: workspace.canDictate,
-                shortcutLabel: workspace.shortcutLabel,
-                pressed: workspace.holdDictation,
-                accessiblePress: workspace.toggleDictation)
-                .disabled(!workspace.canDictate)
-                .frame(width: 260, height: 30)
-            if let label = workspace.shortcutLabel {
-                Text("\(label) anywhere").font(.caption).foregroundStyle(.secondary)
-            } else if workspace.canDictate {
-                Text("Global shortcut unavailable. Use the hold button.").font(.caption).foregroundStyle(.secondary)
-            }
+            Label(Self.hint(workspace.shortcutLabel), systemImage: "mic")
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("dictationShortcut")
             Spacer()
             Toggle("Paste automatically", isOn: Binding(get: { workspace.paste.enabled }, set: { workspace.paste.setEnabled($0) }))
                 .toggleStyle(.checkbox).font(.caption)

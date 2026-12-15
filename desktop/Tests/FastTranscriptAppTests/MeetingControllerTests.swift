@@ -44,14 +44,13 @@ final class MeetingControllerTests: XCTestCase {
             XCTAssertFalse(workspace.canDictate)
             workspace.holdShortcut(true)
             workspace.toggleDictation()
-            workspace.holdDictation(true)
             XCTAssertEqual(workspace.dictation.state, before)
             XCTAssertFalse(workspace.dictation.isRunning)
         }
         workspace.meeting.state = .off
         workspace.operation = "Transcribing"
         workspace.dictation.state = .ready
-        workspace.holdShortcut(true); workspace.toggleDictation(); workspace.holdDictation(true)
+        workspace.holdShortcut(true); workspace.toggleDictation()
         XCTAssertEqual(workspace.dictation.state, .ready)
         XCTAssertFalse(workspace.dictation.isRunning)
     }
@@ -73,10 +72,7 @@ final class MeetingControllerTests: XCTestCase {
             try await wait { controller.state == .recording || controller.error != nil }
             XCTAssertNil(controller.error)
             XCTAssertEqual(sources, Array(repeating: true, count: index + 1))
-            controller.hold(true)
-            controller.hold(false)
             controller.accessiblePress()
-            controller.releasePhysicalHold()
             controller.windowClosed(origin: "test")
             XCTAssertEqual(controller.state, .recording)
             if index == 0 { XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("workers").path)) }
@@ -108,7 +104,6 @@ final class MeetingControllerTests: XCTestCase {
         try await wait { controller.state == .recording }
         controller.holdShortcut(true)
         controller.holdShortcut(false)
-        controller.releasePhysicalHold()
         XCTAssertEqual(controller.state, .recording)
         controller.windowClosed(origin: "test")
         try await wait { controller.state == .ready }

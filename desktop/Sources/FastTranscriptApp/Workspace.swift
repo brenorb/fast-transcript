@@ -477,11 +477,6 @@ final class Workspace {
         dictation.holdShortcut(pressed)
     }
 
-    func holdDictation(_ pressed: Bool) {
-        guard !pressed || canDictate else { return }
-        dictation.hold(pressed)
-    }
-
     func toggleDictation() {
         guard canDictate else { return }
         dictation.accessiblePress()
