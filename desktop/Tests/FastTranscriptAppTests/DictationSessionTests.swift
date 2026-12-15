@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import FastTranscriptClient
 import XCTest
@@ -46,20 +47,29 @@ final class DictationSessionTests: XCTestCase {
         let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .appendingPathComponent("../../../tests/fixtures/jfk.wav").standardizedFileURL
         environment["FSCRIPT_CAPTURE_TEST_WAV"] = source.path
-        let controller = DictationController { XCTFail("Fixture requested microphone"); return false }
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let paste = DictationPaste(defaults: try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString)),
+                                   board: board, captureTarget: { nil })
+        let workspace = Workspace(paste: paste)
+        let controller = workspace.dictation
         controller.configure(executable: URL(fileURLWithPath: binary), directory: root, environment: environment)
         defer { controller.cancel() }
         var clips: [RecordingEvent] = []
-        controller.onCompleted = { clips.append($0) }
+        let present = try XCTUnwrap(controller.onCompleted)
+        controller.onCompleted = { present($0); clips.append($0) }
         for index in 0..<2 {
-            controller.holdShortcut(true)
+            workspace.holdShortcut(true)
             try await wait { controller.state == .recording || controller.error != nil }
             if let error = controller.error { return XCTFail(error) }
             try await Task.sleep(for: .milliseconds(11250))
-            controller.holdShortcut(false)
+            workspace.holdShortcut(false)
             try await wait { clips.count > index || controller.error != nil }
             if let error = controller.error { return XCTFail(error) }
             let text = try XCTUnwrap(clips[index].data.result?.text)
+            XCTAssertEqual(workspace.transcript, text)
+            XCTAssertEqual(board.string(forType: .string), text.trimmingCharacters(in: .whitespacesAndNewlines)
+                .replacingOccurrences(of: "\n", with: " "))
             XCTAssertTrue(text.localizedCaseInsensitiveContains("country"), text)
             XCTAssertEqual(clips[index].data.model_reused, index > 0)
             XCTAssertTrue(FileManager.default.fileExists(atPath: try XCTUnwrap(clips[index].data.output_path)))

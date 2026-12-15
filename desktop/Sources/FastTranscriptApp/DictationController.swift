@@ -12,6 +12,7 @@ final class DictationController {
     var error: String?
     var shortcutWarning: String?
     var shortcutLabel = "Control-Shift-Space"
+    @ObservationIgnored var onBegin: ((Bool) -> Void)?
     @ObservationIgnored var onRecording: ((Bool) -> Void)?
     @ObservationIgnored var onCompleted: ((RecordingEvent) -> Void)?
     @ObservationIgnored private var environment = CLIProcess.inheritedEnvironment()
@@ -59,6 +60,7 @@ final class DictationController {
     private func begin(_ source: Trigger) {
         guard canHold, !isBusy, trigger == nil else { return }
         trigger = source
+        onBegin?(source == .shortcut)
         error = nil
         if state == .ready { startClip() }
         else { prepare() }

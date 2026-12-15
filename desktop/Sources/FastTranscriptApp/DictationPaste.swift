@@ -5,6 +5,11 @@ import Observation
 @MainActor @Observable
 final class DictationPaste {
     private static let key = "pasteAfterDictation"
+    typealias Target = () -> pid_t?
+    private let board: NSPasteboard
+    private let captureTarget: () -> Target?
+    @ObservationIgnored private var target: Target?
+    @ObservationIgnored private(set) var pending: Task<Void, Never>?
     private let defaults: UserDefaults
     private let hasAccess: () -> Bool
     private let requestAccess: () -> Void
@@ -12,7 +17,14 @@ final class DictationPaste {
     private(set) var enabled: Bool
     var needsAccess = false
 
-    init(defaults: UserDefaults,
+    init(defaults: UserDefaults, board: NSPasteboard = .general,
+         captureTarget: @escaping () -> Target? = {
+             guard let app = NSWorkspace.shared.frontmostApplication, app != .current else { return nil }
+             return {
+                 guard !app.isTerminated, app == NSWorkspace.shared.frontmostApplication else { return nil }
+                 return app.processIdentifier
+             }
+         },
          hasAccess: @escaping () -> Bool = { CGPreflightPostEventAccess() },
          requestAccess: @escaping () -> Void = { _ = CGRequestPostEventAccess() },
          openSettings: @escaping () -> Void = {
@@ -20,6 +32,8 @@ final class DictationPaste {
                  NSWorkspace.shared.open(url)
              }
          }) {
+        self.board = board
+        self.captureTarget = captureTarget
         self.defaults = defaults
         self.hasAccess = hasAccess
         self.requestAccess = requestAccess
@@ -28,6 +42,7 @@ final class DictationPaste {
     }
 
     func setEnabled(_ value: Bool) {
+        if !value { cancel() }
         enabled = value
         defaults.set(value, forKey: Self.key)
         if value && !hasAccess() { requestAccess() }
@@ -38,7 +53,36 @@ final class DictationPaste {
     func refresh() { needsAccess = enabled && !hasAccess() }
     func showSettings() { if needsAccess { openSettings() } }
 
-    static func copy(_ text: String, to board: NSPasteboard = .general) -> Int? {
+    func cancel() {
+        pending?.cancel()
+        pending = nil
+        target = nil
+    }
+
+    func beginClip(shortcut: Bool) {
+        cancel()
+        if shortcut && enabled { target = captureTarget() }
+    }
+
+    /// Copy synchronously once. The optional paste belongs to this clip only.
+    func deliver(_ text: String,
+                 modifiers: @escaping () -> CGEventFlags = { CGEventSource.flagsState(.combinedSessionState) },
+                 post: @escaping (pid_t) -> Bool = DictationPaste.postCommandV,
+                 onSent: @escaping () -> Void) -> Bool {
+        let destination = target
+        cancel()
+        guard let revision = copy(text) else { return false }
+        guard let destination, destination() != nil else { return true }
+        pending = Task {
+            let sent = await paste(ifUnchanged: revision, target: destination, modifiers: modifiers, post: post)
+            guard !Task.isCancelled else { return }
+            pending = nil
+            if sent { onSent() }
+        }
+        return true
+    }
+
+    private func copy(_ text: String) -> Int? {
         let compact = text.trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "\n", with: " ")
         guard !compact.isEmpty else { return nil }
@@ -47,10 +91,8 @@ final class DictationPaste {
     }
 
     // Revalidate after waiting. Never paste a newer clipboard into an older target.
-    func paste(ifUnchanged revision: Int, target: () -> pid_t?,
-               board: NSPasteboard = .general,
-               modifiers: () -> CGEventFlags = { CGEventSource.flagsState(.combinedSessionState) },
-               post: (pid_t) -> Bool = DictationPaste.postCommandV) async -> Bool {
+    private func paste(ifUnchanged revision: Int, target: Target,
+                       modifiers: () -> CGEventFlags, post: (pid_t) -> Bool) async -> Bool {
         let deadline = ContinuousClock.now + .seconds(1)
         while !modifiers().intersection([.maskCommand, .maskControl, .maskAlternate, .maskShift]).isEmpty {
             guard !Task.isCancelled, ContinuousClock.now < deadline else { return false }

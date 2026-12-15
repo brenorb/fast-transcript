@@ -99,12 +99,10 @@ final class Workspace {
     @ObservationIgnored private var shuttingDown = false
     @ObservationIgnored private var shortcut: DictationShortcut?
     var lastMeetingDirectory: URL? = preferences.string(forKey: "lastMeetingDirectory").map { URL(fileURLWithPath: $0) }
-    let paste = DictationPaste(defaults: preferences)
+    let paste: DictationPaste
     private static var preferences: UserDefaults {
         ProcessInfo.processInfo.environment["FSCRIPT_APP_PREFERENCES_SUITE"].flatMap(UserDefaults.init(suiteName:)) ?? .standard
     }
-    @ObservationIgnored private var pasteTarget: NSRunningApplication?
-    @ObservationIgnored private var deliveryTask: Task<Void, Never>?
     var input = ""
     var rangeMode = RangeMode.all
     var rangeStart = ""
@@ -138,10 +136,13 @@ final class Workspace {
     var displayedText: String { pane == .notes ? notes : transcript }
     var hasMeetingIndicator: Bool { meetingIndicatorVisible && (meeting.isActive || automatic.isRunning || automaticMeetingsEnabled) }
 
-    init(installation: CLIInstallation? = nil, controlEnvironment: [String: String]? = nil) {
+    init(installation: CLIInstallation? = nil, controlEnvironment: [String: String]? = nil,
+         paste: DictationPaste? = nil) {
+        self.paste = paste ?? DictationPaste(defaults: Self.preferences)
         self.installation = installation
         self.controlEnvironment = controlEnvironment
-        dictation.onRecording = { [weak self] shortcut in self?.recordingBegan(shortcut: shortcut) }
+        dictation.onBegin = { [weak self] shortcut in self?.paste.beginClip(shortcut: shortcut) }
+        dictation.onRecording = { [weak self] _ in self?.recordingBegan() }
         dictation.onCompleted = { [weak self] message in self?.dictationCompleted(message) }
         meeting.onEvent = { [weak self] message in self?.meetingEvent(message) }
         meeting.onCompleted = { [weak self] message in self?.meetingCompleted(message) }
@@ -294,7 +295,7 @@ final class Workspace {
         meeting.cancel()
     }
 
-    func prepareToQuit() { shuttingDown = true; shortcut = nil; automatic.cancel() }
+    func prepareToQuit() { shuttingDown = true; paste.cancel(); shortcut = nil; automatic.cancel() }
 
     func setCalendarNames(_ enabled: Bool) {
         guard !busy, installation != nil else { return }
@@ -460,7 +461,6 @@ final class Workspace {
     func holdShortcut(_ pressed: Bool) {
         if pressed {
             guard canDictate, !shuttingDown, !dictation.isBusy else { return }
-            pasteTarget = NSWorkspace.shared.frontmostApplication
         }
         dictation.holdShortcut(pressed)
     }
@@ -583,21 +583,17 @@ final class Workspace {
         meeting.cancel()
         activeProcess?.cancel()
         cancelRequested = true
-        deliveryTask?.cancel()
         await dictation.shutdown()
         await automatic.shutdown()
         await meeting.shutdown()
         await jobTask?.value
-        await deliveryTask?.value
         for job in pendingControls { _ = try? await job.task.value }
     }
 
-    private func recordingBegan(shortcut: Bool) {
+    private func recordingBegan() {
         guard operation == nil, !meeting.isActive, !shuttingDown else { return }
         meeting.clearPresentation()
         meetingParagraphs = []
-        deliveryTask?.cancel()
-        if !shortcut { pasteTarget = nil }
         cancelRequested = false
         error = nil
         status = "Listening · release to finish"
@@ -613,22 +609,10 @@ final class Workspace {
         notes = ""; notesURL = nil; pane = .transcript; sourceTitle = "Dictation"
         status = result.text.isEmpty ? "No speech recognized" : "Dictation complete"
         guard !result.text.isEmpty else { return }
-        guard let revision = DictationPaste.copy(result.text) else {
-            status = "Dictation saved · copy needs attention"
-            return
+        let copied = paste.deliver(result.text) { [weak self] in
+            self?.status = "Dictation copied and sent to the original app"
         }
-        status = "Dictation copied"
-        guard paste.enabled, let target = pasteTarget, target != .current,
-              target == NSWorkspace.shared.frontmostApplication else { return }
-        deliveryTask = Task {
-            let sent = await paste.paste(ifUnchanged: revision, target: {
-                guard !target.isTerminated, target == NSWorkspace.shared.frontmostApplication else { return nil }
-                return target.processIdentifier
-            })
-            guard !Task.isCancelled else { return }
-            if sent { status = "Dictation copied and sent to the original app" }
-            deliveryTask = nil
-        }
+        status = copied ? "Dictation copied" : "Dictation saved · copy needs attention"
     }
 
     private func finishOperation() { activeProcess = nil; jobTask = nil; operation = nil }

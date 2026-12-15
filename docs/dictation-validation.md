@@ -24,6 +24,13 @@ The desktop uses `record --control --defer-model`. In this mode `ready` means re
 and zero load time. Standalone CLI sessions retain their existing behavior.
 The physical acceptance results below describe the previous helper-owned shortcut and delivery path.
 
+## Delivery lifetime
+
+Only a shortcut accepted with automatic paste enabled captures a destination.
+Each clip consumes that destination once. Starting another clip, disabling
+automatic paste, or quitting cancels pending delivery immediately, including
+while the app waits for modifier keys to come up. The transcript is still copied.
+
 ## Automatic paste setup
 
 Enabling **Paste automatically** requests event-posting access in the app itself.
@@ -395,5 +402,5 @@ and two full takes of the 11-second public JFK WAV with this opt-in test.
 FSCRIPT_LIVE_DICTATION_CLI="$PWD/target/release/fscript" swift test --package-path desktop --scratch-path target/desktop-build --filter DictationSessionTests
 ```
 
-The check verifies recognition, saved output, model reuse and shutdown. It
+The check verifies recognition, saved output, workspace text, private clipboard contents, model reuse and shutdown. It
 does not open the microphone or use the general clipboard.

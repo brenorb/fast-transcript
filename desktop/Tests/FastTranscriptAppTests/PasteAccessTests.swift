@@ -50,20 +50,22 @@ final class PasteAccessTests: XCTestCase {
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
         var granted = true
-        let paste = DictationPaste(defaults: try defaults(), hasAccess: { granted },
-            requestAccess: { XCTFail() }, openSettings: { XCTFail() })
+        var focus: pid_t? = 123
+        let paste = DictationPaste(defaults: try defaults(), board: board, captureTarget: { { focus } },
+            hasAccess: { granted }, requestAccess: { XCTFail() }, openSettings: { XCTFail() })
         paste.setEnabled(true)
-        let revision = try XCTUnwrap(DictationPaste.copy("  Olá\nmundo! 🦀  ", to: board))
-        XCTAssertEqual(board.string(forType: .string), "Olá mundo! 🦀")
-        let target: pid_t = 123
-        var focus: pid_t? = target
         var sent: [pid_t] = []
-        func deliver(_ flags: () -> CGEventFlags = { [] }) async -> Bool {
-            await paste.paste(ifUnchanged: revision, target: { focus }, board: board,
-                modifiers: flags, post: { sent.append($0); return true })
+        func deliver(_ flags: @escaping () -> CGEventFlags = { [] }) async -> Bool {
+            paste.beginClip(shortcut: true)
+            var posted = false
+            XCTAssertTrue(paste.deliver("  Olá\nmundo! 🦀  ", modifiers: flags,
+                post: { sent.append($0); return true }, onSent: { posted = true }))
+            await paste.pending?.value
+            return posted
         }
         let success = await deliver()
         XCTAssertTrue(success)
+        XCTAssertEqual(board.string(forType: .string), "Olá mundo! 🦀")
         var held = true
         let changed = await deliver {
             if held { held = false; focus = nil; return .maskShift }
@@ -73,16 +75,39 @@ final class PasteAccessTests: XCTestCase {
         focus = -1
         let invalid = await deliver()
         XCTAssertFalse(invalid)
-        focus = target
+        focus = 123
         granted = false
         let denied = await deliver()
         XCTAssertFalse(denied)
         XCTAssertTrue(paste.needsAccess)
         XCTAssertEqual(board.string(forType: .string), "Olá mundo! 🦀")
         granted = true
-        _ = DictationPaste.copy("new clipboard", to: board)
-        let stale = await deliver()
+        let stale = await deliver {
+            board.clearContents()
+            board.setString("new clipboard", forType: .string)
+            return []
+        }
         XCTAssertFalse(stale)
-        XCTAssertEqual(sent, [target])
+        XCTAssertEqual(sent, [123])
+    }
+
+    func testPendingPasteCannotOutliveClipOrOptOut() async throws {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let paste = DictationPaste(defaults: try defaults(), board: board, captureTarget: { { 123 } },
+            hasAccess: { true }, requestAccess: { XCTFail() }, openSettings: { XCTFail() })
+        paste.setEnabled(true)
+        for replace in [true, false] {
+            paste.beginClip(shortcut: true)
+            XCTAssertTrue(paste.deliver("first", modifiers: { [] }, post: { _ in XCTFail(); return false }, onSent: { XCTFail() }))
+            let pending = try XCTUnwrap(paste.pending)
+            if replace { paste.beginClip(shortcut: false) }
+            else { paste.setEnabled(false); paste.setEnabled(true) }
+            await pending.value
+            XCTAssertTrue(pending.isCancelled)
+            XCTAssertTrue(paste.deliver("second", post: { _ in XCTFail(); return false }, onSent: { XCTFail() }))
+            XCTAssertNil(paste.pending)
+            XCTAssertEqual(board.string(forType: .string), "second")
+        }
     }
 }
