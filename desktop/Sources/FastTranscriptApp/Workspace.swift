@@ -111,6 +111,7 @@ final class Workspace {
     var rangeLast = "5:00"
     var pane = DocumentPane.transcript
     var transcript = ""
+    private(set) var meetingDraft = LiveMeetingDraft()
     var meetingParagraphs: [TranscriptSegment] = []
     var notes = ""
     var status = "Preparing…"
@@ -526,6 +527,7 @@ final class Workspace {
 
     private func meetingEvent(_ message: MeetingEvent) {
         if let title = message.data.manifest?.calendar_event?.title.nonempty { sourceTitle = title }
+        if message.type == "started" { meetingDraft = LiveMeetingDraft() }
         if message.type == "started", let path = message.data.directory {
             let directory = URL(fileURLWithPath: path)
             lastMeetingDirectory = directory
@@ -534,8 +536,11 @@ final class Workspace {
         if message.type == "update" {
             transcript = message.data.conversation?.text ?? message.data.text ?? transcript
             meetingParagraphs = message.data.conversation?.readingParagraphs ?? message.data.segments ?? []
+            meetingDraft.update(segments: message.data.conversation?.segments ?? meetingParagraphs,
+                                paragraphs: meetingParagraphs, through: message.data.committed_through_s)
         }
         if message.type == "completed" {
+            meetingDraft = LiveMeetingDraft()
             transcript = message.data.result?.readingText ?? transcript
             meetingParagraphs = message.data.result?.readingParagraphs ?? []
         }

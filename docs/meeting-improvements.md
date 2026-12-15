@@ -157,3 +157,12 @@ then **Stop meeting**; person labels need no new switch. In a terminal,
 For older sessions, **File → Transcribe saved meeting audio** or
 `fscript meeting transcribe SESSION_DIRECTORY` reruns recognition and adds labels.
 Simply opening an existing completed transcript does not rerun recognition.
+
+## Inline draft
+
+The macOS reader uses the system secondary label color for provisional words
+inside the same selectable paragraph. A shared word prefix across successive
+hypotheses with longer audio returns to normal contrast. Changes to speaker
+labels or paragraph breaks alone do not confirm words. Committed audio progress
+can clear the hint during silence. Corrections always win, and final documents,
+clipboard text and export use the engine's text without any presentation markup.

@@ -34,6 +34,7 @@ public struct MeetingEvent: Decodable, Sendable {
         public let text: String?
         public let segments: [TranscriptSegment]?
         public internal(set) var conversation: Conversation?
+        public let committed_through_s: Double?
         public let reading_changes: ReadingChanges?
         public let result: TranscriptSnapshot?
         public let manifest: MeetingManifest?

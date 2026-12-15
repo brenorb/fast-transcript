@@ -267,7 +267,10 @@ struct ContentView: View {
                                     if let speaker = segment.speaker {
                                         Text(speaker).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                                     }
-                                    Text(segment.text).font(.system(size: 17)).lineSpacing(6).textSelection(.enabled)
+                                    Text(workspace.meeting.isActive
+                                         ? workspace.meetingDraft.styled(segment.text, at: index)
+                                         : AttributedString(segment.text))
+                                        .font(.system(size: 17)).lineSpacing(6).textSelection(.enabled)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .accessibilityElement(children: .combine)
