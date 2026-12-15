@@ -114,7 +114,8 @@ final class Workspace {
     @ObservationIgnored private var deliveryTask: Task<Void, Never>?
     @ObservationIgnored private var deliveryID = UUID()
     @ObservationIgnored private var permissionProcess: CLIProcess?
-    @ObservationIgnored private var permissionTask: Task<Void, Never>?
+    @ObservationIgnored private(set) var permissionTask: Task<Void, Never>?
+    @ObservationIgnored var openSettings: (URL) -> Bool = { NSWorkspace.shared.open($0) }
     @ObservationIgnored private var permissionID = UUID()
     var input = ""
     var rangeMode = RangeMode.all
@@ -628,12 +629,17 @@ final class Workspace {
                 var args = ["permissions", "--json", "--quiet"]
                 if request { args += ["--request", "paste"] }
                 let response = try await process.output(executable: installation.executable, arguments: args)
-                guard permissionID == token, !Task.isCancelled, pasteAfterDictation else { return }
+                guard permissionID == token, !Task.isCancelled, !shuttingDown, pasteAfterDictation else { return }
                 let access = try JSONDecoder().decode(PermissionStatus.self, from: response)
                 guard access.version == 1 else { throw ClientError("Unsupported permission response. Update the app.") }
                 if !access.paste.supported {
                     error = "Automatic paste is unavailable on this platform. Dictation is copied instead."
                 } else if !access.paste.granted {
+                    // macOS can decline silently for a previously registered build.
+                    // Only an explicit opt-in should navigate away from the app.
+                    if request, let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                        _ = openSettings(url)
+                    }
                     error = "Allow Fast Transcript in System Settings > Privacy & Security > Accessibility (Device Control and Data Access). An enabled entry may belong to an earlier build. Dictation is copied until access is granted."
                 }
             } catch {

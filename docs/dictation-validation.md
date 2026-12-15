@@ -20,6 +20,13 @@ without `--hotkey`. In this mode `ready` means ready to capture, with a null mod
 and zero load time. Standalone CLI sessions retain their existing behavior.
 The physical acceptance results below describe the previous helper-owned shortcut.
 
+## Automatic paste setup
+
+Enabling **Paste automatically** requests event-posting access through the bundled
+helper. If the helper still reports missing access, the app opens System Settings
+at Privacy & Security → Accessibility. The user controls the grant. The banner
+also gives the manual path if the URL cannot open. Launch checks never open Settings.
+
 ## Automated coverage
 
 - 213 Rust checks on the staged backend, including 65,536 PCM conversion cases
