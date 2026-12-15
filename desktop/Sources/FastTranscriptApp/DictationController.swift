@@ -14,6 +14,7 @@ final class DictationController {
     var shortcutLabel = "Control-Shift-Space"
     @ObservationIgnored var onRecording: ((Bool) -> Void)?
     @ObservationIgnored var onCompleted: ((RecordingEvent) -> Void)?
+    @ObservationIgnored private var environment = CLIProcess.inheritedEnvironment()
     @ObservationIgnored private var executable: URL?
     @ObservationIgnored private var directory: URL?
     @ObservationIgnored private var process: CLIProcess?
@@ -40,20 +41,23 @@ final class DictationController {
         }
     }
 
-    func configure(executable: URL, directory: URL) {
+    func configure(executable: URL, directory: URL, environment: [String: String] = CLIProcess.inheritedEnvironment()) {
+        self.environment = environment
+        self.environment["FSCRIPT_DEFER_DICTATION_MODEL"] = "1"
         self.executable = executable
         self.directory = directory
     }
 
     func hold(_ pressed: Bool) {
-        if pressed { latched = false }
+        if shortcutClip && isBusy { return }
+        if pressed { latched = false; shortcutClip = false }
         setHeld(pressed)
     }
 
     private func setHeld(_ pressed: Bool) {
         if !pressed {
             held = false
-            if state == .recording && !shortcutClip { stopClip() }
+            if state == .recording { stopClip() }
             return
         }
         guard canHold, !held else { return }
@@ -63,7 +67,18 @@ final class DictationController {
         else if state == .off || state == .failed { prepare() }
     }
 
+    func holdShortcut(_ pressed: Bool) {
+        if pressed {
+            guard !isBusy, canHold else { return }
+            shortcutClip = true
+            latched = false
+        } else if !shortcutClip { return }
+        setHeld(pressed)
+    }
+
     func accessiblePress() {
+        if shortcutClip && isBusy { return }
+        shortcutClip = false
         if state == .recording { latched = false; held = false; stopClip() }
         else if state == .starting { latched = false; setHeld(false) }
         else { latched = true; setHeld(true) }
@@ -71,7 +86,7 @@ final class DictationController {
 
     func releasePhysicalHold() {
         logger.info("App deactivated; toggle=\(self.latched), state=\(String(describing: self.state), privacy: .public)")
-        if !latched { setHeld(false) }
+        if !latched && !shortcutClip { setHeld(false) }
     }
 
     func windowClosed(origin: String) {
@@ -82,11 +97,6 @@ final class DictationController {
         }
     }
 
-    func prepareForShortcut() {
-        guard state == .off || state == .failed else { return }
-        prepare()
-    }
-
     private func prepare() {
         guard let executable, let directory, task == nil else { return }
         state = .preparing
@@ -94,9 +104,9 @@ final class DictationController {
         task = Task {
             // Authorize only real capture. Explicit WAV fixtures never open a
             // microphone and must not prompt for an unrelated system grant.
-            // The backend owns all capture, inference, and shortcut work.
+            // The backend owns capture and inference. The app owns the shortcut.
             let permitted: Bool
-            if ProcessInfo.processInfo.environment["FSCRIPT_CAPTURE_TEST_WAV"] != nil {
+            if environment["FSCRIPT_CAPTURE_TEST_WAV"] != nil {
                 permitted = true
             } else {
                 switch AVCaptureDevice.authorizationStatus(for: .audio) {
@@ -117,25 +127,24 @@ final class DictationController {
             var exitStatus: Int32?
             defer { self.process = nil; task = nil; held = false; latched = false; hud.hide() }
             do {
-                for try await event in process.events(executable: executable, arguments: ["record", "--control", "--hotkey", "--output-dir", directory.path, "--quiet"], controlInput: true) {
+                for try await event in process.events(executable: executable,
+                    arguments: ["record", "--control", "--output-dir", directory.path, "--quiet"],
+                    environment: environment, controlInput: true) {
                     switch event {
                     case .stdout(let bytes):
                         for message in try decoder.append(bytes) {
                             if intentionalStop { continue }
                             switch message.type {
                             case "ready":
-                                shortcutWarning = message.data.shortcut_error
-                                shortcutLabel = message.data.shortcut_label ?? "Shortcut unavailable"
                                 state = .ready
                                 if held { startClip() }
                             case "recording":
-                                shortcutClip = message.data.trigger == "shortcut"
                                 state = .recording
                                 error = nil
                                 onRecording?(shortcutClip)
-                                if shortcutClip { hud.show("Listening · release to finish", recording: true) }
+                                if !held { stopClip() }
+                                else if shortcutClip { hud.show("Listening · release to finish", recording: true) }
                                 else if latched { hud.show("Listening · ⌘⇧D to finish", recording: true) }
-                                else if !held { stopClip() }
                             case "processing":
                                 state = .processing
                                 if shortcutClip || latched || hud.isVisible { hud.show("Transcribing…", recording: false) }

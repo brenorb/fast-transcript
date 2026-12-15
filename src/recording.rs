@@ -130,8 +130,17 @@ fn input(control: bool) -> mpsc::Receiver<Input> {
 
 fn run_session(options: &Options, events: &mut Events) -> Result<()> {
     let input = input(options.control);
-    eprintln!("loading dictation model...");
-    let mut loaded = load_engine(&options.args.model)?;
+    // The desktop owns the hotkey. Capture the first utterance before paying
+    // for model startup, and keep the engine for subsequent clips.
+    let deferred = options.control
+        && options.hotkey.is_none()
+        && std::env::var_os("FSCRIPT_DEFER_DICTATION_MODEL").as_deref() == Some("1".as_ref());
+    let mut loaded = if deferred {
+        None
+    } else {
+        eprintln!("loading dictation model...");
+        Some(load_engine(&options.args.model)?)
+    };
     let mut shortcut_error = None;
     let mut shortcut = if options.hotkey.is_some() {
         match crate::shortcut::Shortcut::register(options.hotkey.as_deref().unwrap()) {
@@ -148,7 +157,7 @@ fn run_session(options: &Options, events: &mut Events) -> Result<()> {
     events.send(
         "ready",
         None,
-        serde_json::json!({"model":loaded.metadata,"load_seconds":loaded.load_seconds,"shortcut_available":shortcut.is_some(),"shortcut_error":shortcut_error,"shortcut_label":shortcut.as_ref().map(crate::shortcut::Shortcut::label)}),
+        serde_json::json!({"model":loaded.as_ref().map(|engine| &engine.metadata),"load_seconds":loaded.as_ref().map_or(0.0, |engine| engine.load_seconds),"shortcut_available":shortcut.is_some(),"shortcut_error":shortcut_error,"shortcut_label":shortcut.as_ref().map(crate::shortcut::Shortcut::label)}),
     )?;
     if !events.json {
         if let Some(shortcut) = &shortcut {
@@ -314,7 +323,7 @@ fn run_session(options: &Options, events: &mut Events) -> Result<()> {
 fn finish(
     current: Active,
     options: &Options,
-    loaded: &mut LoadedEngine,
+    loaded: &mut Option<LoadedEngine>,
     first: bool,
 ) -> Result<(crate::types::BenchmarkResult, Option<PathBuf>)> {
     let Active {
@@ -327,6 +336,10 @@ fn finish(
     let audio = scratch.path().join("microphone.wav");
     let prepared = crate::audio::normalize_audio(&audio)?;
     let samples = transcribe_rs::audio::read_wav_samples(&prepared.wav_path)?;
+    let loaded = match loaded {
+        Some(engine) => engine,
+        None => loaded.insert(load_engine(&options.args.model)?),
+    };
     let outcome = crate::inference::transcribe_samples(
         loaded.engine.as_mut(),
         &samples,

@@ -136,7 +136,7 @@ struct ContentView: View {
                     accessiblePress: workspace.toggleDictation)
                     .disabled(!workspace.canDictate)
                     .frame(width: 260, height: 30)
-                Text(workspace.dictation.shortcutWarning == nil ? "\(workspace.dictation.shortcutLabel) anywhere once prepared" : "Use the hold button").font(.caption).foregroundStyle(.secondary)
+                Text(workspace.dictation.shortcutWarning == nil ? "\(workspace.dictation.shortcutLabel) anywhere" : "Use the hold button").font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Toggle("Paste automatically", isOn: Binding(get: { workspace.pasteAfterDictation }, set: { workspace.setAutomaticPaste($0) }))
                     .toggleStyle(.checkbox).font(.caption)

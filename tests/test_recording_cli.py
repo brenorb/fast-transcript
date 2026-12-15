@@ -87,6 +87,13 @@ class RecordingCLI(unittest.TestCase):
         self.assertFalse(self.worker_log.exists())
 
     def test_control_reuses_model_cancel_has_no_transcript_and_output_is_exportable(self):
+        self.check_control_session(deferred=False)
+
+    def test_desktop_defers_model_until_first_stop_then_reuses_it(self):
+        self.env["FSCRIPT_DEFER_DICTATION_MODEL"] = "1"
+        self.check_control_session(deferred=True)
+
+    def check_control_session(self, deferred):
         directory = self.root / 'saved'
         process = self.spawn('--control', '--output-dir', directory, stdin=subprocess.PIPE)
         self.assertEqual(self.event(process)['type'], 'ready')
@@ -95,6 +102,7 @@ class RecordingCLI(unittest.TestCase):
         self.request(process, 'cancel')
         self.assertEqual(self.event(process)['type'], 'cancelled')
         self.assertFalse(directory.exists())
+        self.assertEqual(self.worker_log.exists(), not deferred)
         ids = {first_id}
         for index in range(2):
             self.request(process, 'start')
@@ -102,6 +110,8 @@ class RecordingCLI(unittest.TestCase):
             self.assertEqual(event['type'], 'recording')
             self.assertNotIn(event['session_id'], ids)
             ids.add(event['session_id'])
+            if deferred and not index:
+                self.assertFalse(self.worker_log.exists())
             time.sleep(1.2)
             self.request(process, 'stop')
             self.assertEqual(self.event(process)['type'], 'processing')

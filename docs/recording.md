@@ -104,8 +104,14 @@ the built-in default. A model selected in the desktop menu therefore applies to
 the next dictation session without repeating a flag. Invalid saved settings fail
 before loading a model unless an explicit selection overrides them.
 
-Use fscript record --hotkey for a warm global hold gesture, or combine --hotkey
-with --control for the desktop. Rust owns registration, press/release handling,
+The desktop registers its own global shortcut at launch. Hold Control-Shift-Space
+and speak when the listening indicator appears. Release to finish recording and
+load the model for the first transcription. The app uses `record --control`
+and keeps the model warm across subsequent clips. See the
+[desktop shortcut lifecycle](dictation-validation.md#desktop-shortcut-lifecycle).
+
+For a standalone warm shortcut, use `fscript record --hotkey`. In that mode
+Rust owns registration, press/release handling,
 repeat suppression, and microphone/model lifecycle. It uses exclusive Carbon
 registration to detect competing owners, following the [same API behavior
 handled by global-hotkey](https://github.com/tauri-apps/global-hotkey/blob/dev/src/platform_impl/macos/mod.rs).

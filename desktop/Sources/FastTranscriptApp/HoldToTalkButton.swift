@@ -22,7 +22,7 @@ struct HoldToTalkButton: NSViewRepresentable {
         button.isEnabled = enabled
         button.pressed = pressed
         button.accessiblePress = accessiblePress
-        let shortcut = shortcutLabel.map { " Or hold \($0) anywhere after dictation is prepared." } ?? ""
+        let shortcut = shortcutLabel.map { " Or hold \($0) anywhere." } ?? ""
         button.toolTip = "Hold the button to dictate; release to transcribe.\(shortcut) Return or accessibility activation toggles start/stop."
     }
 }

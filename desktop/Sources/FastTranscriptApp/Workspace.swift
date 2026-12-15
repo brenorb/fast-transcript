@@ -103,7 +103,7 @@ final class Workspace {
     var automaticMeetingsEnabled = false
     var meetingIndicatorVisible = true
     @ObservationIgnored private var shuttingDown = false
-    @ObservationIgnored private var restoreDictation = false
+    @ObservationIgnored private var shortcut: DictationShortcut?
     var lastMeetingDirectory: URL? = preferences.string(forKey: "lastMeetingDirectory").map { URL(fileURLWithPath: $0) }
     var pasteAfterDictation = preferences.bool(forKey: "pasteAfterDictation") { didSet { Self.preferences.set(pasteAfterDictation, forKey: "pasteAfterDictation") } }
     private static var preferences: UserDefaults {
@@ -159,8 +159,6 @@ final class Workspace {
         meeting.onFinished = { [weak self] in
             guard let self else { return }
             status = meeting.status
-            if restoreDictation && !shuttingDown { dictation.prepareForShortcut() }
-            restoreDictation = false
         }
         meeting.onManualEndRequested = { [weak self] in self?.automatic.suppress() }
         automatic.admit = { [weak self] episode, apps in await self?.admitAutomaticMeeting(episode: episode, apps: apps) ?? false }
@@ -185,6 +183,16 @@ final class Workspace {
             guard version.hasPrefix("fscript ") else { throw ClientError("The app's command helper is invalid. Reinstall the app.") }
             self.installation = installation
             dictation.configure(executable: installation.executable, directory: jobDirectory())
+            let shortcut = DictationShortcut { [weak self] pressed in
+                self?.holdShortcut(pressed)
+            }
+            if let label = shortcut.register() {
+                self.shortcut = shortcut
+                dictation.shortcutLabel = label
+                dictation.shortcutWarning = nil
+            } else {
+                dictation.shortcutWarning = "Global dictation shortcuts unavailable. Use the hold button."
+            }
             try await refreshModels()
             await refreshAgents()
             await refreshCalendar()
@@ -282,7 +290,6 @@ final class Workspace {
         guard automaticMeetingsEnabled, !shuttingDown, !busy else { return false }
         guard meeting.beginAutomatic(stop: { [weak self] in self?.automatic.stopCurrent() },
             cancel: { [weak self] in self?.cancelAutomaticMeeting() }) else { return false }
-        restoreDictation = dictation.isRunning
         dictation.cancel(); dictation.error = nil
         meetingIndicatorVisible = true
         completedURL = nil; notesURL = nil; transcript = ""; notes = ""; meetingParagraphs = []
@@ -298,7 +305,7 @@ final class Workspace {
         meeting.cancel()
     }
 
-    func prepareToQuit() { shuttingDown = true; automatic.cancel() }
+    func prepareToQuit() { shuttingDown = true; shortcut = nil; automatic.cancel() }
 
     func setCalendarNames(_ enabled: Bool) {
         guard !busy, installation != nil else { return }
@@ -461,6 +468,14 @@ final class Workspace {
         }
     }
 
+    func holdShortcut(_ pressed: Bool) {
+        if pressed {
+            guard canDictate, !shuttingDown, !dictation.isBusy else { return }
+            pasteTarget = NSWorkspace.shared.frontmostApplication
+        }
+        dictation.holdShortcut(pressed)
+    }
+
     func holdDictation(_ pressed: Bool) {
         guard !pressed || canDictate else { return }
         dictation.hold(pressed)
@@ -474,7 +489,6 @@ final class Workspace {
     func startMeeting(savedDirectory: URL? = nil) {
         guard !busy, let installation else { return }
         automatic.suppress()
-        restoreDictation = dictation.isRunning
         dictation.cancel()
         dictation.error = nil
         meetingIndicatorVisible = true
@@ -636,7 +650,7 @@ final class Workspace {
         deliveryID = UUID()
         deliveryProcess?.cancel()
         deliveryTask?.cancel()
-        pasteTarget = shortcut ? NSWorkspace.shared.frontmostApplication : nil
+        if !shortcut { pasteTarget = nil }
         cancelRequested = false
         error = nil
         status = "Listening · release to finish"

@@ -42,6 +42,7 @@ final class MeetingControllerTests: XCTestCase {
             workspace.dictation.state = [.off, .ready, .failed][Int((random >> 8) % 3)]
             let before = workspace.dictation.state
             XCTAssertFalse(workspace.canDictate)
+            workspace.holdShortcut(true)
             workspace.toggleDictation()
             workspace.holdDictation(true)
             XCTAssertEqual(workspace.dictation.state, before)
@@ -50,9 +51,40 @@ final class MeetingControllerTests: XCTestCase {
         workspace.meeting.state = .off
         workspace.operation = "Transcribing"
         workspace.dictation.state = .ready
-        workspace.toggleDictation(); workspace.holdDictation(true)
+        workspace.holdShortcut(true); workspace.toggleDictation(); workspace.holdDictation(true)
         XCTAssertEqual(workspace.dictation.state, .ready)
         XCTAssertFalse(workspace.dictation.isRunning)
+    }
+
+    func testColdShortcutCapturesBeforeLoadingAndSurvivesControllerShutdown() async throws {
+        let (binary, root, environment) = try await fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let workspace = Workspace()
+        let controller = workspace.dictation
+        controller.configure(executable: binary, directory: root, environment: environment)
+        defer { controller.cancel() }
+        var sources: [Bool] = []
+        var results: [RecordingEvent] = []
+        controller.onRecording = { sources.append($0) }
+        controller.onCompleted = { results.append($0) }
+        XCTAssertFalse(controller.isRunning)
+        for index in 0..<2 {
+            workspace.holdShortcut(true)
+            try await wait { controller.state == .recording || controller.error != nil }
+            XCTAssertNil(controller.error)
+            XCTAssertEqual(sources, Array(repeating: true, count: index + 1))
+            controller.releasePhysicalHold()
+            controller.windowClosed(origin: "test")
+            XCTAssertEqual(controller.state, .recording)
+            if index == 0 { XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("workers").path)) }
+            try await Task.sleep(for: .milliseconds(1100))
+            workspace.holdShortcut(false)
+            try await wait { results.count > index || controller.error != nil }
+            XCTAssertNil(controller.error)
+            XCTAssertFalse(results.last?.data.result?.text.isEmpty ?? true)
+            await controller.shutdown()
+            XCTAssertFalse(controller.isRunning)
+        }
     }
 
     func testRealControllerUpdatesBeforeStopThenReplaysTheSameSavedResult() async throws {

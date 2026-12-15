@@ -6,6 +6,20 @@ independently confirmed app switch, and focus-change paste suppression pass.
 The final physical shortcut acceptance is recorded below. Stable release
 distribution and persistent signing remain roadmap milestone 8.
 
+## Desktop shortcut lifecycle
+
+The desktop registers Control-Shift-Space at startup. If occupied, it tries
+Control-Shift-D and Control-Shift-Period in order and displays the active chord.
+The shortcut stays registered when the window closes or a meeting stops the
+recording helper. During a meeting or file job, new holds are ignored.
+
+The first press starts capture after microphone approval. Release finishes capture
+before the helper loads the model. Later clips reuse it until the helper stops.
+The desktop sets `FSCRIPT_DEFER_DICTATION_MODEL=1` for its controlled session
+without `--hotkey`. In this mode `ready` means ready to capture, with a null model
+and zero load time. Standalone CLI sessions retain their existing behavior.
+The physical acceptance results below describe the previous helper-owned shortcut.
+
 ## Automated coverage
 
 - 213 Rust checks on the staged backend, including 65,536 PCM conversion cases
