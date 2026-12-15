@@ -185,7 +185,7 @@ struct ContentView: View {
                     workspace.error = nil; workspace.dictation.error = nil; workspace.meeting.error = nil
                 }
             } else if let warning = workspace.pasteAccessWarning {
-                errorBanner(warning) { workspace.pasteAccessWarning = nil }
+                errorBanner(warning.message, showSettings: warning == .denied) { workspace.pasteAccessWarning = nil }
             }
         }
         .padding(20)
@@ -330,12 +330,16 @@ struct ContentView: View {
         .padding(16)
     }
 
-    private func errorBanner(_ message: String, dismiss: @escaping () -> Void) -> some View {
+    private func errorBanner(_ message: String, showSettings: Bool = false, dismiss: @escaping () -> Void) -> some View {
         HStack(alignment: .top) {
             Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red)
             VStack(alignment: .leading, spacing: 6) {
                 Text(message.components(separatedBy: "\n").first ?? message)
                     .font(.callout).textSelection(.enabled)
+                if showSettings {
+                    Button("Open Accessibility Settings", action: workspace.openPasteSettings)
+                        .accessibilityIdentifier("openPasteSettings")
+                }
                 if message.contains("\n") {
                     DisclosureGroup("Details") {
                         ScrollView { Text(message).font(.caption.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }

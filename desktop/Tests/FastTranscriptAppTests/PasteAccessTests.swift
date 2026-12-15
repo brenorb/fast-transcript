@@ -76,6 +76,19 @@ final class PasteAccessTests: XCTestCase {
         XCTAssertEqual(calls, "permissions --json --quiet --request paste\npermissions --json --quiet\npermissions --json --quiet\n")
     }
 
+    func testSettingsButtonOnlyNavigatesForMissingAccess() async throws {
+        let (workspace, _) = try fixture()
+        var opens = 0
+        workspace.openSettings = { _ in opens += 1; return true }
+        workspace.pasteAccessWarning = .unavailable("Helper unavailable")
+        workspace.openPasteSettings()
+        XCTAssertEqual(opens, 0)
+        workspace.pasteAccessWarning = .denied
+        workspace.openPasteSettings()
+        XCTAssertEqual(opens, 1)
+        XCTAssertNil(workspace.permissionTask)
+    }
+
     func testDisablingPasteInvalidatesPendingRequest() async throws {
         let (workspace, root) = try fixture()
         try respond(root, granted: false)
