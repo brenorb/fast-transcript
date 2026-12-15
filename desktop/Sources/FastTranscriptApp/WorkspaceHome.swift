@@ -25,8 +25,14 @@ struct WorkspaceHome<Settings: View>: View {
     var body: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 5) {
-                Label("Fast Transcript", systemImage: "waveform")
-                    .font(.headline).padding(.horizontal, 10).padding(.bottom, 20)
+                HStack(spacing: 6) {
+                    Text(AppBrand.symbol)
+                        .font(.system(size: 16))
+                        .frame(width: 20)
+                        .accessibilityHidden(true)
+                    Text("Fast Transcript").font(.headline)
+                }
+                .padding(.horizontal, 10).padding(.bottom, 20)
                 ForEach(HomeSection.allCases, id: \.self) { section in
                     if section == .preferences { Spacer() }
                     Button {

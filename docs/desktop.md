@@ -2,7 +2,7 @@
 
 Fast Transcript has a native macOS interface around the same Rust CLI, with
 file/URL transcription, dictation, live meetings, and opt-in automatic recording.
-The app icon and active meeting menu-bar item use the ✍️ writing-hand logo.
+The app icon, sidebar heading and active meeting menu-bar item use the ✍️ writing-hand logo.
 The menu icon is a native monochrome template that follows macOS appearance,
 redrawn in resources/writing-hand.svg with gaps that keep the pen distinct from
 the hand at menu-bar size; the app icon retains the emoji's colors.
