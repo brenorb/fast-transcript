@@ -1,0 +1,14 @@
+---
+title: "Keep committed recognition intact"
+---
+stateDiagram-v2
+  s0: Draft
+  s1: Committed
+  s2: Revision accepted
+  s3: Different words
+  s4: Rejected
+  [*] --> s0
+  s0 --> s1: finish the audio span
+  s1 --> s2: change only the speaker
+  s1 --> s3: propose different words
+  s3 --> s4: preserve committed speech

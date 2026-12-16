@@ -1,0 +1,15 @@
+---
+title: "Share one stop time across both tracks"
+---
+stateDiagram-v2
+  s0: Recording
+  s1: Stop time fixed
+  s2: System audio stopped
+  s3: Microphone stopped
+  s4: Both tracks aligned
+  [*] --> s0
+  s0 --> s1: request stop
+  s1 --> s2: read system cutoff
+  s1 --> s3: read microphone cutoff
+  s2 --> s4: read microphone cutoff
+  s3 --> s4: read system cutoff

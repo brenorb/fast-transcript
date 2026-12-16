@@ -1,0 +1,16 @@
+---
+title: "Cancel while the helper launches"
+---
+stateDiagram-v2
+  s0: Launching
+  s1: Running without signal
+  s2: Cancellation pending
+  s3: Exited
+  s4: Termination requested
+  [*] --> s0
+  s0 --> s1: register the PID
+  s0 --> s2: cancel before the PID is registered
+  s1 --> s3: helper finishes
+  s1 --> s4: cancel a running helper
+  s2 --> s4: register PID and send termination
+  s4 --> s3: observe worker exit

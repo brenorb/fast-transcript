@@ -1,0 +1,18 @@
+---
+title: "Match each clip to its result"
+---
+stateDiagram-v2
+  s0: Loading
+  s1: Idle
+  s2: Recording
+  s3: Processing
+  s4: Result accepted
+  s5: Other result
+  s6: Rejected
+  [*] --> s0
+  s0 --> s1: worker is ready
+  s1 --> s2: start first clip
+  s2 --> s3: stop the clip
+  s3 --> s4: receive its result
+  s3 --> s5: receive another clip result
+  s5 --> s6: reject inactive ID

@@ -1,0 +1,16 @@
+---
+title: "Notarize a Mac archive"
+---
+stateDiagram-v2
+  s0: Submitting
+  s1: Receipt received
+  s2: Rejected receipt
+  s3: Stapling
+  s4: Stopped
+  s5: Validated
+  [*] --> s0
+  s0 --> s1: notary accepts the build
+  s0 --> s2: notary rejects the build
+  s1 --> s3: attach the approval
+  s2 --> s4: report rejection
+  s3 --> s5: validate the ticket and assess the app

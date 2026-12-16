@@ -1,0 +1,16 @@
+---
+title: "Check Accessibility without prompting"
+---
+stateDiagram-v2
+  s0: Checking access
+  s1: Allowed
+  s2: Status only
+  s3: Prompt requested
+  s4: Denied
+  [*] --> s0
+  s0 --> s1: access is already available
+  s0 --> s2: read denied status
+  s0 --> s3: explicitly request missing access
+  s2 --> s4: return current status
+  s3 --> s1: recheck shows access
+  s3 --> s4: recheck still denies access

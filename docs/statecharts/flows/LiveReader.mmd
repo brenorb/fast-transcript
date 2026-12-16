@@ -1,0 +1,16 @@
+---
+title: "Read earlier speech while recording"
+---
+stateDiagram-v2
+  s0: Following speech
+  s1: Follow queued
+  s2: Follow executed
+  s3: Scrolled up
+  s4: Reading earlier text
+  [*] --> s0
+  s0 --> s1: receive more words
+  s1 --> s2: no movement detected
+  s1 --> s3: scroll up before the queued action
+  s2 --> s0: reach the bottom
+  s3 --> s4: detect the gesture
+  s4 --> s0: return to the bottom

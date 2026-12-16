@@ -1,0 +1,14 @@
+---
+title: "Open media while the app starts"
+---
+stateDiagram-v2
+  s0: Opening app
+  s1: Media queued
+  s2: Setup failed
+  s3: Start scheduled
+  s4: Waiting for retry
+  [*] --> s0
+  s0 --> s1: open a file before setup finishes
+  s1 --> s2: helper check fails
+  s1 --> s3: finish setup and schedule the job
+  s2 --> s4: retain pending input

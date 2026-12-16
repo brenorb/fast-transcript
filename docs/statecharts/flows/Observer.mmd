@@ -1,0 +1,14 @@
+---
+title: "Replay meeting edits once"
+---
+stateDiagram-v2
+  s0: Waiting
+  s1: Applying edit
+  s2: Displayed
+  s3: Repeated event
+  s4: Ignored
+  [*] --> s0
+  s0 --> s1: receive the next edit
+  s1 --> s2: render the change
+  s2 --> s3: receive the same sequence again
+  s3 --> s4: skip the observed prefix

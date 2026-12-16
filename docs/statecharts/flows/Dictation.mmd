@@ -1,0 +1,24 @@
+---
+title: "Hold to dictate"
+---
+stateDiagram-v2
+  s0: Idle
+  s1: Preparing dictation
+  s2: Starting microphone
+  s3: Unavailable
+  s4: Released while loading
+  s5: Listening
+  s6: Stop pending
+  s7: Ready for next clip
+  s8: Transcribing
+  [*] --> s0
+  s0 --> s1: hold the shortcut
+  s1 --> s2: worker becomes ready
+  s1 --> s3: deny microphone access
+  s1 --> s4: release before the worker is ready
+  s2 --> s5: microphone opens
+  s2 --> s6: release before microphone opens
+  s4 --> s7: worker becomes ready
+  s5 --> s8: release the shortcut
+  s6 --> s8: microphone opens and stops
+  s8 --> s7: receive the result

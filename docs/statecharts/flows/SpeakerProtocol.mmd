@@ -1,0 +1,12 @@
+---
+title: "Close the speaker analysis stream"
+---
+stateDiagram-v2
+  s0: Ready
+  s1: Audio accepted
+  s2: Finished
+  s3: Rejected
+  [*] --> s0
+  s0 --> s1: receive contiguous audio
+  s1 --> s2: finish speaker analysis
+  s2 --> s3: reject later audio

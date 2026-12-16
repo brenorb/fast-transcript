@@ -1,0 +1,13 @@
+---
+title: "Avoid assigning overlapping voices"
+---
+stateDiagram-v2
+  s0: Audio interval
+  s1: Speaker assigned
+  s2: Unassigned
+  s3: Overlapping voices
+  [*] --> s0
+  s0 --> s1: one speaker is active
+  s0 --> s2: no speaker is active
+  s0 --> s3: two speakers overlap
+  s3 --> s2: leave the interval unlabeled

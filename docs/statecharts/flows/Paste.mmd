@@ -1,0 +1,23 @@
+---
+title: "Paste into the original app"
+---
+stateDiagram-v2
+  s0: Ready to check
+  s1: Waiting for keys
+  s2: Different app active
+  s3: Copy only
+  s4: Clipboard replaced
+  s5: Paste requested
+  [*] --> s0
+  [*] --> s1
+  s0 --> s2: switch apps
+  s0 --> s3: cancel the pending paste or recheck fails
+  s0 --> s4: copy another item
+  s1 --> s0: release shortcut
+  s1 --> s2: switch apps
+  s1 --> s3: cancel the pending paste or wait expires
+  s1 --> s4: copy another item
+  s0 --> s5: request paste
+  s2 --> s3: cancel the pending paste or recheck fails or wait expires
+  s2 --> s4: copy another item
+  s4 --> s3: cancel the pending paste or recheck fails or wait expires

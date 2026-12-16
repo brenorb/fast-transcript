@@ -1,0 +1,26 @@
+---
+title: "Start and stop a meeting"
+---
+stateDiagram-v2
+  s0: Idle
+  s1: Preparing
+  s2: Start requested
+  s3: Stopped before ready
+  s4: No recording
+  s5: Recording
+  s6: Finishing
+  s7: Audio saved
+  s8: Transcript ready
+  s9: Failed
+  s10: Meeting complete
+  [*] --> s0
+  s0 --> s1: choose Record meeting
+  s1 --> s2: worker is ready
+  s1 --> s3: press Stop before readiness
+  s2 --> s5: audio starts
+  s3 --> s4: worker becomes ready and is cancelled
+  s5 --> s6: press Stop
+  s6 --> s7: close the recording
+  s7 --> s8: receive completion
+  s8 --> s9: worker exits with an error
+  s8 --> s10: worker exits successfully

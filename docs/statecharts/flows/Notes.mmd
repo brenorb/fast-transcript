@@ -1,0 +1,18 @@
+---
+title: "Create notes from a transcript"
+---
+stateDiagram-v2
+  s0: Transcript ready
+  s1: Agent running
+  s2: Agent failed
+  s3: No notes
+  s4: Read response
+  s5: Notes saved
+  [*] --> s0
+  s0 --> s1: choose Create notes
+  s1 --> s2: agent exits with an error
+  s1 --> s3: agent times out
+  s1 --> s4: agent exits successfully
+  s2 --> s3: report failure
+  s4 --> s3: response is blank or unreadable
+  s4 --> s5: save nonempty notes

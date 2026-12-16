@@ -1,0 +1,14 @@
+---
+title: "Finish a fragmented audio stream"
+---
+stateDiagram-v2
+  s0: No pending byte
+  s1: Half sample
+  s2: Full sample
+  s3: Truncated
+  s4: Stream complete
+  [*] --> s0
+  s0 --> s1: receive one byte
+  s1 --> s2: receive the next byte
+  s1 --> s3: end with one pending byte
+  s2 --> s4: end on a sample boundary

@@ -1,0 +1,14 @@
+---
+title: "Stop a supervised recording"
+---
+stateDiagram-v2
+  s0: Recording
+  s1: Stop requested
+  s2: Finishing
+  s3: Completed
+  s4: Forced cancellation
+  [*] --> s0
+  s0 --> s1: press Control C once
+  s1 --> s2: allow the worker to finish
+  s2 --> s3: worker finishes
+  s2 --> s4: press Control C again

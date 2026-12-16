@@ -1,0 +1,12 @@
+---
+title: "Commit speech only behind the stable boundary"
+---
+stateDiagram-v2
+  s0: Span ready
+  s1: Committed
+  s2: Unstable speech
+  s3: Draft retained
+  [*] --> s0
+  s0 --> s1: verify silence or reach stable audio
+  s0 --> s2: speech extends beyond the stable boundary
+  s2 --> s3: wait for more audio

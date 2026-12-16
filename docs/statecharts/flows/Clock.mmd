@@ -1,0 +1,14 @@
+---
+title: "Align device time"
+---
+stateDiagram-v2
+  s0: Clock running
+  s1: New segment
+  s2: Packet accepted
+  s3: Backward jump
+  s4: Interrupted
+  [*] --> s0
+  s0 --> s1: device time jumps forward
+  s0 --> s2: timestamp is continuous
+  s0 --> s3: device time jumps back
+  s3 --> s4: report recoverable failure

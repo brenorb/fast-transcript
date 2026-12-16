@@ -1,0 +1,19 @@
+---
+title: "Finish only after saving audio"
+---
+stateDiagram-v2
+  s0: Session started
+  s1: Audio available
+  s2: Model ready
+  s3: Both ready
+  s4: Rejected
+  s5: Completed
+  s6: Recognition failed
+  [*] --> s0
+  s0 --> s1: save or restore the audio
+  s0 --> s2: load the model
+  s1 --> s3: load the model
+  s2 --> s3: save or restore the audio
+  s2 --> s4: receive completion before saved audio
+  s3 --> s5: receive the result
+  s3 --> s6: recognition fails

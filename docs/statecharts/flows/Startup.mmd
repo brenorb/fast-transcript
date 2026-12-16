@@ -1,0 +1,10 @@
+---
+title: "Resolve app startup once"
+---
+stateDiagram-v2
+  s0: Waiting
+  s1: Primary
+  s2: Secondary
+  [*] --> s0
+  s0 --> s1: this app owns the lease
+  s0 --> s2: another instance owns the lease

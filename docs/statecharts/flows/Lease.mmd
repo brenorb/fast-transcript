@@ -1,0 +1,12 @@
+---
+title: "Launch a single desktop owner"
+---
+stateDiagram-v2
+  s0: Launching
+  s1: Lease granted
+  s2: Other instance running
+  s3: Already open
+  [*] --> s0
+  s0 --> s1: obtain the free lock
+  s0 --> s2: another instance holds the lock
+  s2 --> s3: lock is busy

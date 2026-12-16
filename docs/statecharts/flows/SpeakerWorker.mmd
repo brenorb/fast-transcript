@@ -1,0 +1,16 @@
+---
+title: "Associate speaker replies with audio"
+---
+stateDiagram-v2
+  s0: Starting helper
+  s1: Ready
+  s2: Waiting for speaker turns
+  s3: Update accepted
+  s4: Stale response
+  s5: Rejected
+  [*] --> s0
+  s0 --> s1: helper loads
+  s1 --> s2: send a window of audio
+  s2 --> s3: receive the matching cursor
+  s2 --> s4: receive a different cursor
+  s4 --> s5: report a protocol error
