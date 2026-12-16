@@ -171,7 +171,9 @@ struct ContentView: View {
                     liveMeeting: workspace.pane == .transcript && workspace.meeting.isActive
                 ) {
                     if workspace.pane == .transcript && !workspace.meetingParagraphs.isEmpty {
-                        LazyVStack(alignment: .leading, spacing: 18) {
+                        // Following and detaching both depend on real offsets. A lazy
+                        // stack revises its height estimates as earlier rows appear.
+                        VStack(alignment: .leading, spacing: 18) {
                             ForEach(Array(workspace.meetingParagraphs.enumerated()), id: \.offset) { index, segment in
                                 VStack(alignment: .leading, spacing: 5) {
                                     if let speaker = segment.speaker {

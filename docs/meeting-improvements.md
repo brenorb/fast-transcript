@@ -107,7 +107,10 @@ without a jump, and reattachment followed by further growth. The race test moves
 the viewport on the first document growth notification so a deferred SwiftUI
 layout still exercises the interval before queued following. The long meeting
 test checks both the native input position and the position after editing the
-last paragraph. These checks need no capture endpoint or agent.
+last paragraph. The live stack measures every paragraph so scrolling into
+earlier rows cannot revise estimated heights. This trades more layout work on
+long meetings for a stable scroll range. These checks need no capture endpoint
+or agent.
 
 ## One installed app and GUI instance
 
