@@ -45,18 +45,7 @@ private struct FindMenuItems: View {
 }
 
 final class DocumentScrollView: NSScrollView {
-    private var measuredWidth: CGFloat?
-    private var textHeight: CGFloat = 0
-    private var hasSpeakers = false
-
-    func replaceText(_ text: NSAttributedString, meeting: Bool) {
-        guard let reader = documentView as? NSTextView else { return }
-        hasSpeakers = meeting
-        reader.setAccessibilityIdentifier(meeting ? "meetingTranscript" : "transcriptText")
-        reader.textStorage?.setAttributedString(text)
-        measuredWidth = nil
-        needsLayout = true
-    }
+    var hasSpeakers = false
 
     override func viewDidEndLiveResize() {
         super.viewDidEndLiveResize()
@@ -66,23 +55,16 @@ final class DocumentScrollView: NSScrollView {
     override func layout() {
         super.layout()
         guard let reader = documentView as? NSTextView, let container = reader.textContainer,
-              let manager = reader.layoutManager, contentSize.width > 48 else { return }
-        // Keep the current line breaks while dragging the window edge.
-        if inLiveResize && measuredWidth != nil { return }
-        if reader.frame.width != contentSize.width {
-            reader.setFrameSize(NSSize(width: contentSize.width, height: reader.frame.height))
+              contentSize.width > 48 else { return }
+        if reader.minSize.height != contentSize.height {
+            reader.minSize = NSSize(width: 0, height: contentSize.height)
         }
-        let inset = NSSize(width: hasSpeakers ? max(24, (contentSize.width - 760) / 2) : 24, height: 24)
+        let margin = hasSpeakers ? max(24, (contentSize.width - 760) / 2) : 24
+        let inset = NSSize(width: margin, height: 24)
         if reader.textContainerInset != inset { reader.textContainerInset = inset }
-        if measuredWidth != container.containerSize.width {
-            measuredWidth = container.containerSize.width
-            manager.ensureLayout(for: container)
-            textHeight = ceil(manager.usedRect(for: container).maxY + 2 * inset.height)
-        }
-        let height = max(contentSize.height, textHeight)
-        if reader.frame.height != height {
-            reader.setFrameSize(NSSize(width: reader.frame.width, height: height))
-        }
+        // Let AppKit rewrap visible lines during a drag. Settle the full scroll
+        // range once the window stops moving, before reading resumes.
+        if !inLiveResize { reader.layoutManager?.ensureLayout(for: container) }
     }
 }
 
@@ -98,13 +80,12 @@ struct SearchableDocument: NSViewRepresentable {
         scroll.drawsBackground = false
         scroll.borderType = .noBorder
         scroll.findBarPosition = .aboveContent
-        // Saved text is immutable while reading. Lay out all lines together so
-        // visiting an unseen paragraph never revises the scrollbar's range.
+        // During resize, let TextKit lay out the visible paragraphs independently.
         let reader = NSTextView(usingTextLayoutManager: false)
-        reader.layoutManager?.allowsNonContiguousLayout = false
-        reader.isVerticallyResizable = false
+        reader.layoutManager?.allowsNonContiguousLayout = true
+        reader.isVerticallyResizable = true
         reader.isHorizontallyResizable = false
-        reader.autoresizingMask = []
+        reader.autoresizingMask = [.width]
         reader.textContainer?.widthTracksTextView = true
         reader.textContainer?.heightTracksTextView = false
         reader.textContainer?.containerSize = NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
@@ -128,10 +109,14 @@ struct SearchableDocument: NSViewRepresentable {
 
     func updateNSView(_ scroll: DocumentScrollView, context: Context) {
         let previous = context.coordinator
-        guard previous.text != text || previous.paragraphs != paragraphs else { return }
+        guard previous.text != text || previous.paragraphs != paragraphs,
+              let reader = scroll.documentView as? NSTextView else { return }
         previous.text = text
         previous.paragraphs = paragraphs
-        scroll.replaceText(render(), meeting: !paragraphs.isEmpty)
+        scroll.hasSpeakers = !paragraphs.isEmpty
+        scroll.needsLayout = true
+        reader.setAccessibilityIdentifier(paragraphs.isEmpty ? "transcriptText" : "meetingTranscript")
+        reader.textStorage?.setAttributedString(render())
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView scroll: DocumentScrollView, context: Context) -> CGSize? {

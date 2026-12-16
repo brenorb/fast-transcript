@@ -13,8 +13,9 @@ and model/agent choices stay outside the primary path.
 
 Live text follows the bottom automatically. Scroll up to read earlier text and
 updates leave that position alone; return to the bottom to follow again. Saved
-documents and notes open at the top. The reader measures saved text when it
-opens or wraps to a new width so the scrollbar range stays stable as you read.
+documents and notes open at the top. AppKit rewraps visible text as you resize
+the window. The reader completes layout when you release the edge so the
+scrollbar range stays stable as you read.
 Meeting text uses shared prose paragraphs
 rather than source/chunk rows; see [meeting usability](meeting-improvements.md).
 

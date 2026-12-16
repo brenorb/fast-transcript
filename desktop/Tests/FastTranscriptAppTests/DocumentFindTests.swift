@@ -48,8 +48,13 @@ final class DocumentFindTests: XCTestCase {
         host.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(150))
         XCTAssertGreaterThan(reader.frame.height, height)
+        XCTAssertEqual(reader.frame.width, clip.bounds.width, accuracy: 1)
         reader.scrollRangeToVisible(NSRange(location: reader.string.utf16.count - 1, length: 1))
         XCTAssertGreaterThan(clip.bounds.maxY, reader.frame.height - 100)
+        host.rootView = ContentView(workspace: workspace).frame(width: 920, height: 660)
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(reader.frame.height, height, accuracy: 1)
     }
 
     func testReaderSelectionAndRegeneratedNotes() async throws {
@@ -68,6 +73,8 @@ final class DocumentFindTests: XCTestCase {
         host.layoutSubtreeIfNeeded()
         let reader = try XCTUnwrap(workspace.find.reader)
         XCTAssertFalse(reader.isEditable)
+        let scroll = try XCTUnwrap(reader.enclosingScrollView)
+        XCTAssertGreaterThanOrEqual(reader.frame.height, scroll.contentSize.height)
         XCTAssertTrue(reader.isSelectable && reader.usesFindBar && reader.isIncrementalSearchingEnabled)
         XCTAssertEqual(reader.string, "A\nFirst\nB\nsecond")
         reader.selectAll(nil)
