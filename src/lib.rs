@@ -32,6 +32,7 @@ mod pcm_stream;
 mod progress;
 mod recording;
 mod remote;
+mod runtime;
 mod session_events;
 mod settings;
 mod shortcut;

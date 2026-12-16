@@ -2,7 +2,6 @@
 
 use anyhow::{bail, Context, Result};
 use serde::Deserialize;
-use std::env;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::time::Instant;
@@ -141,42 +140,8 @@ struct PythonEngine {
 impl PythonEngine {
     fn load(config: &ModelConfig) -> Result<(Self, WorkerInfo)> {
         let preset = config.preset.context("missing SDK model preset")?;
-        let mut command = if let Some(python) = env::var_os("FSCRIPT_PYTHON_BINARY") {
-            Command::new(python)
-        } else {
-            let mut command = Command::new("uv");
-            command.args(["run", "--no-project", "--python", "3.12"]);
-            let dependencies: &[&str] = match preset.runtime {
-                // Photon still calls Tokenizer.token_to_id, removed in tokenizers 1.0.
-                ModelRuntime::Photon => &[
-                    "moondream==2.4.1",
-                    "kestrel==0.8.1",
-                    "torch==2.14.0",
-                    "tokenizers==0.23.3",
-                ],
-                ModelRuntime::Phonon => &[
-                    "fermion-research==0.2.3",
-                    "torch==2.14.0",
-                    "transformers==5.17.0",
-                    "soundfile==0.14.0",
-                    "scipy==1.18.1",
-                    "zstandard==0.25.0",
-                ],
-                ModelRuntime::Onnx => unreachable!(),
-            };
-            for dependency in dependencies {
-                command.args(["--with", dependency]);
-            }
-            if preset.runtime == ModelRuntime::Phonon
-                && cfg!(all(target_os = "macos", target_arch = "aarch64"))
-            {
-                for dependency in ["mlx==0.32.3", "mlx-audio==0.5.7", "mlx-lm==0.31.3"] {
-                    command.args(["--with", dependency]);
-                }
-            }
-            command.args(["--", "python"]);
-            command
-        };
+        let python = crate::runtime::python_binary(preset.runtime)?;
+        let mut command = Command::new(&python);
         command.args([
             "-u",
             "-c",
@@ -191,9 +156,9 @@ impl PythonEngine {
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());
         let diagnostics = crate::diagnostics::capture_stderr(&mut command)?;
-        let mut child = command.spawn().context(
-            "failed to start model runtime; install uv (https://docs.astral.sh/uv/) or set FSCRIPT_PYTHON_BINARY to an interpreter with the model SDK installed"
-        )?;
+        let mut child = command.spawn().with_context(|| format!(
+            "failed to start model runtime with {}; check interpreter permissions or set FSCRIPT_PYTHON_BINARY to an interpreter with the model SDK installed", python.display()
+        ))?;
         let input = child
             .stdin
             .take()
@@ -239,7 +204,7 @@ impl PythonEngine {
                 .try_wait()
                 .context("failed to inspect model worker")?;
             bail!(
-                "model worker stopped before responding ({status:?}); see the runtime error above{}",
+                "model worker stopped before responding ({status:?}); see the runtime error above. If model files are not cached, the first load requires network access. For restricted environments, prepare the model beforehand and use --model-dir PATH and FSCRIPT_PYTHON_BINARY{}",
                 crate::diagnostics::diagnostic_tail(self.diagnostics.as_ref())
             );
         }

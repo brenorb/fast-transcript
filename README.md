@@ -421,7 +421,11 @@ establish a universal ranking. ONNX also had the lowest disagreement with the
 
 Redux, Ultra, and Phonon require [`uv`](https://docs.astral.sh/uv/getting-started/installation/).
 On first use, `fscript` uses it to provision Python 3.12 and pinned model SDKs in isolated,
-cached environments. No API key is needed. Model weights are also cached between runs.
+cached environments under the application data directory (`fast-transcript/runtimes`).
+After setup succeeds, `fscript` runs that interpreter directly: it does not invoke `uv`,
+resolve packages again, or touch the shared `~/.cache/uv` cache on subsequent runs.
+Changing the pinned SDK versions provisions a separate environment. No API key is needed.
+Model weights are also cached between runs.
 Device selection defaults to `auto`: Photon uses an available CUDA/MPS GPU or CPU, and Phonon
 uses MLX on supported Apple Silicon or CPU. `--device cpu` explicitly selects CPU;
 `--device mps` works with Redux/Ultra and `--device mlx` works with Phonon.
@@ -487,10 +491,24 @@ Environment overrides:
 - `FSCRIPT_MODEL_PACKAGE`
 - `FSCRIPT_MODEL_URL`
 - `FSCRIPT_DIARIZATION_BINARY`
+- `FSCRIPT_RUNTIME_DIR`: persistent directory for managed Python SDK environments and,
+  unless `UV_CACHE_DIR` is explicitly set, their installer cache. Use a directory allowed
+  by your execution environment; temporary directories lose the prepared runtime when cleaned.
 - `FSCRIPT_PYTHON_BINARY`: optional interpreter override for Redux/Ultra/Phonon; it must have
   the pinned SDK versions (`moondream 2.4.1`, `kestrel 0.8.1`, `torch 2.14.0`,
   `tokenizers 0.23.3` for Photon, which calls `Tokenizer.token_to_id`;
   `fermion-research 0.2.3`, `torch 2.14.0` for Phonon). Normally `uv` handles this automatically.
+
+### Restricted or offline environments
+
+The first SDK installation and model download need network access and writable storage.
+Prepare them by transcribing a short recording in an environment with those permissions
+before running offline. Reuse the same `FSCRIPT_RUNTIME_DIR` and model cache afterward.
+An already installed SDK can be selected with `FSCRIPT_PYTHON_BINARY=/path/to/venv/bin/python`;
+`--model-dir /path/to/model` avoids downloading the selected SDK model's weights.
+Moving the installer cache to `/tmp` alone does not provide the dependencies or model files
+when network access is unavailable. `FSCRIPT_RUNTIME_DIR` does not override model cache paths
+or grant sandbox permissions.
 
 ## Optional diarization
 

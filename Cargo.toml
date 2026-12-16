@@ -2,6 +2,7 @@
 name = "fast-transcript"
 version = "1.2.0"
 edition = "2021"
+rust-version = "1.89"
 description = "Fast local transcription for large lectures with NVIDIA Parakeet ONNX"
 license = "MIT"
 repository = "https://github.com/brenorb/fast-transcript"
