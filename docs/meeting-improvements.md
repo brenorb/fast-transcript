@@ -89,10 +89,11 @@ releases that space. The native viewport test exercises shrink, refill and relea
 
 The native reader starts following live file/meeting text at the bottom. Scrolling
 up detaches, including when growth arrives during that scroll; subsequent updates
-preserve the earlier viewport. Reaching the bottom reattaches automatically. A
-12-point bottom tolerance handles layout rounding and partial final lines. Slow
-fractional trackpad movement also detaches. Queued follow requests recheck current
-state so they cannot override a scroll that arrived after layout.
+preserve the earlier viewport. Even a one-point upward scroll pauses following.
+Scrolling back down to the end or choosing **Jump to live** resumes it.
+Layout changes alone do not reattach a paused reader. The bottom check allows
+only a quarter point for rounding. Queued follow requests recheck the current
+state before moving the viewport.
 
 Saved documents and notes start at the top. Switching document panes resets reader
 position. Resizing and final transcript replacement use the same observed geometry;
