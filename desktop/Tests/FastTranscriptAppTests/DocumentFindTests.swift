@@ -6,6 +6,52 @@ import XCTest
 
 @MainActor
 final class DocumentFindTests: XCTestCase {
+    func testSavedMeetingKeepsStableLayoutWhileScrollingBothWays() async throws {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        let workspace = Workspace()
+        workspace.completedURL = URL(fileURLWithPath: "/tmp/meeting/transcript.json")
+        workspace.transcript = "Saved meeting"
+        let rows = (0..<1200).map { index in
+            ["speaker": "Speaker \(index % 3)", "start_s": index, "end_s": index + 1,
+             "text": String(repeating: "Reunião com vários participantes. ", count: index % 13 + 1)] as [String: Any]
+        }
+        workspace.meetingParagraphs = try JSONDecoder().decode([TranscriptSegment].self,
+            from: JSONSerialization.data(withJSONObject: rows))
+        let host = NSHostingView(rootView: ContentView(workspace: workspace).frame(width: 920, height: 660))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 920, height: 660),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(250))
+        let reader = try XCTUnwrap(workspace.find.reader)
+        let scroll = try XCTUnwrap(reader.enclosingScrollView)
+        let clip = scroll.contentView
+        let height = reader.frame.height
+        XCTAssertGreaterThan(height, 50000)
+        let distance = height - clip.bounds.height
+        var drift: CGFloat = 0
+        var jump: CGFloat = 0
+        for step in 0...40 {
+            let y = (distance * CGFloat(20 - abs(20 - step)) / 20).rounded(.down)
+            clip.scroll(to: NSPoint(x: 0, y: y))
+            scroll.reflectScrolledClipView(clip)
+            reader.displayIfNeeded()
+            try await Task.sleep(for: .milliseconds(16))
+            drift = max(drift, abs(reader.frame.height - height))
+            jump = max(jump, abs(clip.bounds.minY - y))
+        }
+        XCTAssertLessThanOrEqual(drift, 1)
+        XCTAssertLessThanOrEqual(jump, 1)
+        host.rootView = ContentView(workspace: workspace).frame(width: 720, height: 660)
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertGreaterThan(reader.frame.height, height)
+        reader.scrollRangeToVisible(NSRange(location: reader.string.utf16.count - 1, length: 1))
+        XCTAssertGreaterThan(clip.bounds.maxY, reader.frame.height - 100)
+    }
+
     func testReaderSelectionAndRegeneratedNotes() async throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
         let workspace = Workspace()
