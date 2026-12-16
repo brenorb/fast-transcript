@@ -55,6 +55,17 @@ final class DocumentFindTests: XCTestCase {
         host.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(150))
         XCTAssertEqual(reader.frame.height, height, accuracy: 1)
+
+        // Keep the first visible line when just the viewport height changes.
+        clip.scroll(to: NSPoint(x: 0, y: 400))
+        scroll.reflectScrolledClipView(clip)
+        for viewportHeight: CGFloat in [530, 660] {
+            host.rootView = ContentView(workspace: workspace).frame(width: 920, height: viewportHeight)
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(150))
+            XCTAssertEqual(clip.bounds.minY, 400, accuracy: 1)
+            XCTAssertEqual(reader.frame.height, height, accuracy: 1)
+        }
     }
 
     func testReaderSelectionAndRegeneratedNotes() async throws {
