@@ -148,7 +148,8 @@ The existing options I tested had clear problems for this use case:
 - `ffmpeg`
 - `ffprobe`
 - `yt-dlp` for remote URLs, or `uvx yt-dlp`
-- `fluidaudiocli` on `PATH` if you want speaker-aware diarization
+- `fluidaudiocli` on `PATH`, in a standard installation location, or configured through
+  `FSCRIPT_DIARIZATION_BINARY` if you want speaker-aware diarization
   - when it is missing, `fscript` warns and continues without diarization
   - use `-d`, `--diarize`, or `--diarize lseend-dihard3` to require diarization explicitly
 
@@ -494,7 +495,20 @@ Environment overrides:
 ## Optional diarization
 
 `fscript` automatically enables speaker diarization when `fluidaudiocli` is available.
+`FSCRIPT_DIARIZATION_BINARY` takes precedence. Otherwise it searches `PATH`, next to the
+running `fscript` executable, its adjacent `../libexec` directory, `~/.local/bin`,
+`/opt/homebrew/bin`, and `/usr/local/bin`. Custom FluidAudio build directories must be
+provided through `FSCRIPT_DIARIZATION_BINARY`; the CLI does not search arbitrary source checkouts.
 If the helper is missing and you did not request diarization explicitly, `fscript` falls back to plain transcript segments after printing a warning on `stderr`.
+
+To require speaker labels, specify the helper and backend explicitly.
+
+```bash
+FSCRIPT_DIARIZATION_BINARY=/path/to/fluidaudiocli fscript meeting.m4a --diarize coreml --stdout
+```
+
+Speaker labels identify separate voices, not people's names; match a label to a known
+utterance before attributing it to a person.
 
 By default, it:
 
@@ -525,7 +539,7 @@ Controls:
 - `-t N` / `--threshold N` overrides the default diarization threshold for `lseend-dihard3`
 - `lseend-dihard3` does not support `--num-speakers`; use the default threshold or override it with `-t` / `--threshold`
 
-If you explicitly request `-d`, `--diarize`, or a concrete diarization model and `fluidaudiocli` is missing, `fscript` returns a clear backend error instead of silently falling back.
+If you explicitly request `-d`, `--diarize`, or a concrete diarization model and `fluidaudiocli` is missing, `fscript` returns a clear backend error before audio processing, model setup, or transcription.
 
 ## Defaults
 

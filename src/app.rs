@@ -83,6 +83,9 @@ pub(crate) fn run(raw_args: Vec<String>) -> Result<()> {
     if let Some(notice) = &args.diarization_notice {
         std::eprintln!("{notice}");
     }
+    if args.diarization.is_some() {
+        crate::diarization::require_diarization_binary()?;
+    }
     let input_source = infer_input_source(&args.input);
     crate::input::validate_source(&input_source)?;
     if args.stream {
