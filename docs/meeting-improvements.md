@@ -103,9 +103,11 @@ so the CLI event contract remains unchanged and terminal clients own their scrol
 Validation includes 1,000 growth/review/reattach traces, initial saved-document
 state, invalid geometry and fractional scrolling. A real NSHostingView/NSScrollView
 in an unshown test window verifies initial bottom alignment, growth while reviewing
-without a jump, and reattachment followed by further growth. The complete native
-suite passed all 46 checks. No capture endpoint, new permission or paid agent was
-used by these scroll checks.
+without a jump, and reattachment followed by further growth. The race test moves
+the viewport on the first document growth notification so a deferred SwiftUI
+layout still exercises the interval before queued following. The long meeting
+test checks both the native input position and the position after editing the
+last paragraph. These checks need no capture endpoint or agent.
 
 ## One installed app and GUI instance
 

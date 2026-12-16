@@ -62,11 +62,34 @@ final class TranscriptReaderTests: XCTestCase {
         // Move the clip view after growth was laid out but before any queued
         // automatic scroll can run.
         let beforeQueuedGrowth = height()
-        fixture.rows += 4
-        host.layoutSubtreeIfNeeded()
-        XCTAssertGreaterThan(height(), beforeQueuedGrowth)
-        scroll.contentView.scroll(to: NSPoint(x: 0, y: original - 1))
-        scroll.reflectScrolledClipView(scroll.contentView)
+        let document = try XCTUnwrap(scroll.documentView)
+        @MainActor final class Gesture {
+            var applied = false
+        }
+        let gesture = Gesture()
+        let previouslyPosting = document.postsFrameChangedNotifications
+        document.postsFrameChangedNotifications = true
+        // Publishing rows may defer layout until the next run-loop turn. Move
+        // synchronously on the first actual growth, ahead of the queued follow.
+        let observer = NotificationCenter.default.addObserver(
+            forName: NSView.frameDidChangeNotification, object: document, queue: nil
+        ) { _ in
+            MainActor.assumeIsolated {
+                guard document.frame.height > beforeQueuedGrowth,
+                      !gesture.applied else { return }
+                gesture.applied = true
+                scroll.contentView.scroll(to: NSPoint(x: 0, y: original - 1))
+                scroll.reflectScrolledClipView(scroll.contentView)
+            }
+        }
+        do {
+            defer {
+                NotificationCenter.default.removeObserver(observer)
+                document.postsFrameChangedNotifications = previouslyPosting
+            }
+            fixture.rows += 4
+            try await wait { height() > beforeQueuedGrowth && gesture.applied }
+        }
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertEqual(scroll.contentView.bounds.minY, original - 1, accuracy: 0.5)
         scroll.contentView.scroll(to: NSPoint(x: 0, y: height() - scroll.contentView.bounds.height))
@@ -155,9 +178,14 @@ final class TranscriptReaderTests: XCTestCase {
         XCTAssertGreaterThan(clip.bounds.minY, 2000)
         XCTAssertEqual(clip.bounds.maxY, try XCTUnwrap(scroll.documentView).frame.height, accuracy: 1)
         for step in 1...24 {
+            host.layoutSubtreeIfNeeded()
             let y = clip.bounds.minY - (step < 4 ? 2 : 65)
             clip.scroll(to: NSPoint(x: 0, y: y))
             scroll.reflectScrolledClipView(clip)
+            XCTAssertEqual(clip.bounds.minY, y, accuracy: 1, "Input at step \(step)")
+            // Keep the first small deltas concurrent with the edit. For later
+            // page motion, flush the scroll layout before the next text change.
+            if step >= 4 { host.layoutSubtreeIfNeeded() }
             workspace.meetingParagraphs[119] = try paragraph(step)
             try await Task.sleep(for: .milliseconds(45))
             XCTAssertEqual(clip.bounds.minY, y, accuracy: 1, "Movement at step \(step)")
