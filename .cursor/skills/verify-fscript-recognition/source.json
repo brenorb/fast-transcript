@@ -1,0 +1,7 @@
+{
+  "module": "Recognition",
+  "source": "src/meetings/schedule.rs",
+  "guard": "if span.core_end_frame > stable && !silence",
+  "mutation": "if false && !silence",
+  "sha256": "68dfe120314ac15ac8e45bec617d36c8ccc80aaf7b638f72fb4c4b62ac69346e"
+}

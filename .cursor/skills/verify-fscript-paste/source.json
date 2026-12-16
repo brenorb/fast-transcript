@@ -1,0 +1,7 @@
+{
+  "module": "Paste",
+  "source": "desktop/Sources/FastTranscriptApp/DictationPaste.swift",
+  "guard": "board.changeCount == revision",
+  "mutation": "true",
+  "sha256": "c3aad1e80602c2f54c2ad869cf2f3b4ecfc187a799007ab66b0697f37db368c8"
+}

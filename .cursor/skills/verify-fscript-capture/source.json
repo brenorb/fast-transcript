@@ -1,0 +1,7 @@
+{
+  "module": "Capture",
+  "source": "src/meeting_capture.rs",
+  "guard": ".compare_exchange(u64::MAX, elapsed, Ordering::SeqCst, Ordering::SeqCst);",
+  "mutation": ".swap(elapsed, Ordering::SeqCst);",
+  "sha256": "9a6cb6fc472b396cceed0166b05a669497b75977e7a636be37102eb4501d3258"
+}

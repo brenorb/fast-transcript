@@ -1,0 +1,7 @@
+{
+  "module": "Notes",
+  "source": "src/notes.rs",
+  "guard": "if !status.success() {",
+  "mutation": "if false {",
+  "sha256": "f65b1cd63ccfd3e9f335d6096c0586fdffc592bbb4430925eaca85fa768425a7"
+}

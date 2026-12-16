@@ -1,0 +1,7 @@
+{
+  "module": "RecordingStream",
+  "source": "desktop/Sources/FastTranscriptClient/RecordingStream.swift",
+  "guard": "state == .processing(id), event.data.result != nil",
+  "mutation": "true, event.data.result != nil",
+  "sha256": "ef8ff237178c8671d0fd5f0e671ef725bd1e8e5b1c847a86e10077bec518af27"
+}

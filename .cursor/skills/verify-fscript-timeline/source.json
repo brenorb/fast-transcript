@@ -1,0 +1,7 @@
+{
+  "module": "Timeline",
+  "source": "src/transcript/timeline.rs",
+  "guard": "&& (words_changed || self.state != RecordState::Committed)",
+  "mutation": "&& self.state != RecordState::Committed",
+  "sha256": "77f9dfbfe5cab968bd349850f8887c1916a5f52b9f532cb33ad3e16e0eb3aba6"
+}

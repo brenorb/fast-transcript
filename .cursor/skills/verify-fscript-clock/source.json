@@ -1,0 +1,7 @@
+{
+  "module": "Clock",
+  "source": "src/clocked_pcm.rs",
+  "guard": "if jump < -GAP_SECONDS",
+  "mutation": "if false",
+  "sha256": "4588b1376ac25d100d2ff877f9f1b9db7b137045f38a5d62fc9b45e9539ec24c"
+}

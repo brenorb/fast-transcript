@@ -1,0 +1,7 @@
+{
+  "module": "Routes",
+  "source": "src/meeting_store.rs",
+  "guard": "self.frames(interruption.track) <= interruption.last_audio_end_frame.max(first)",
+  "mutation": "self.frames(interruption.track) < interruption.last_audio_end_frame.max(first)",
+  "sha256": "4b3a15da0fae681ba75282e7d563c0b113e63dbebed5e207a11864fcea51347f"
+}

@@ -39,6 +39,7 @@ with TemporaryDirectory() as directory:
     binary.write_text(f"#!/bin/sh\nprintf '%s\\n' 'fscript {version}'\n")
     binary.chmod(0o700)
     with (
+        patch("platform.system", return_value="Linux"),
         patch.object(sys, "argv", ["build_pypi_wheel.py", "--binary", str(binary), "--out-dir", str(root / "dist")]),
         patch.object(subprocess, "run", side_effect=inspect_build) as invocations,
     ):

@@ -1,0 +1,7 @@
+{
+  "module": "Observer",
+  "source": "scripts/meeting_observer.py",
+  "guard": "if event['sequence'] <= self.sequence:",
+  "mutation": "if event['sequence'] < self.sequence:",
+  "sha256": "1c2de500f39abacfea34659fef259dfe3cbd19c4db17a82dfce1599d646bedd4"
+}

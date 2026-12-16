@@ -1,0 +1,7 @@
+{
+  "module": "Recorder",
+  "source": "src/recording.rs",
+  "guard": "Request::Start if active.is_none()",
+  "mutation": "Request::Start if true",
+  "sha256": "a5fd1e494e604428ed80c4b6a9cf8c1109787d9dff685629e0510ae926cccca9"
+}

@@ -1,0 +1,7 @@
+{
+  "module": "Process",
+  "source": "desktop/Sources/FastTranscriptClient/CLIProcess.swift",
+  "guard": "if cancelled { kill(pid, SIGTERM) }",
+  "mutation": "if false { kill(pid, SIGTERM) }",
+  "sha256": "91425de33817638f0d04a60e74ab53522dbace3d36d1000cc39685edf642ee0d"
+}

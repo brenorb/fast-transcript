@@ -1,0 +1,7 @@
+{
+  "module": "SavedReader",
+  "source": "desktop/Sources/FastTranscriptApp/SearchableDocument.swift",
+  "guard": "window.isKeyWindow, window.attachedSheet == nil",
+  "mutation": "window.isKeyWindow",
+  "sha256": "110102d5ce8da8bd019263c8cc78020e6d40b9638796a4f04c697de8a2d1d3af"
+}

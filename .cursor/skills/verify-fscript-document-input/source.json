@@ -1,0 +1,7 @@
+{
+  "module": "DocumentInput",
+  "source": "src/notes_input.rs",
+  "guard": "value[\"version\"] != 1 || value[\"type\"] != \"completed\"",
+  "mutation": "value[\"version\"] != 1",
+  "sha256": "55208057c60b65e78e984424c37ded088d0673c10136a16e9ec43a5a973b33f1"
+}

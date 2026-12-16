@@ -1,0 +1,7 @@
+{
+  "module": "ReadingChanges",
+  "source": "desktop/Sources/FastTranscriptClient/ReadingChanges.swift",
+  "guard": "changes.base_revision == revision",
+  "mutation": "true",
+  "sha256": "e27c33b8bc5b92fa1869d1c0988f31e10b232715440f4ad81133e70480a600b5"
+}

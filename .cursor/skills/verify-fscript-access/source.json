@@ -1,0 +1,7 @@
+{
+  "module": "Access",
+  "source": "src/clipboard.rs",
+  "guard": "if granted || !request {",
+  "mutation": "if granted {",
+  "sha256": "69b89fcce5be687cf2f5073195c4d196b31079b80a2e50fa10ff9a88fd45fb59"
+}

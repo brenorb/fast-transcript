@@ -1,0 +1,7 @@
+{
+  "module": "Attribution",
+  "source": "src/meetings/attribution.rs",
+  "guard": "(active.len() == 1).then",
+  "mutation": "(active.len() >= 1).then",
+  "sha256": "9f002ef85a6b055cac088f42098ebb36d4ba0a443d490bf41e6cb1152644256b"
+}

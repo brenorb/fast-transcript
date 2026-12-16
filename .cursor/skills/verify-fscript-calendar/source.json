@@ -1,0 +1,7 @@
+{
+  "module": "Calendar",
+  "source": "src/calendar.rs",
+  "guard": "if !Preferences::load()?.name_meetings",
+  "mutation": "if false",
+  "sha256": "a67da7223082c9f747fa697484097132cc452f3839cad6b1772f0abebfd6ce40"
+}

@@ -1,0 +1,7 @@
+{
+  "module": "Automatic",
+  "source": "src/meeting_watch.rs",
+  "guard": "self.active && !self.consumed && !self.suppressed",
+  "mutation": "self.active && !self.suppressed",
+  "sha256": "dc54a64c082ae8c0e8a6f68e6c10e09c2155118cce9607c12f7c696f02c76a84"
+}

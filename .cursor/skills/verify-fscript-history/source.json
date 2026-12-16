@@ -1,0 +1,7 @@
+{
+  "module": "History",
+  "source": "desktop/Sources/FastTranscriptApp/MeetingHistory.swift",
+  "guard": "!snapshot.readingText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty",
+  "mutation": "true",
+  "sha256": "39fd43de594a975b74290c3f83451f1f3e64d274dcabadcae3fed83dc521123f"
+}

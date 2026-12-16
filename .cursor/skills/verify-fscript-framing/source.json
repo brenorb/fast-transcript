@@ -1,0 +1,7 @@
+{
+  "module": "Framing",
+  "source": "desktop/Sources/FastTranscriptClient/JSONLines.swift",
+  "guard": "guard pending.allSatisfy({ [UInt8(9), 10, 13, 32].contains($0) })",
+  "mutation": "guard true",
+  "sha256": "f8c9d884b35bbad745d0a780cf7320135636673a31e1adc6efe971318cab7f39"
+}

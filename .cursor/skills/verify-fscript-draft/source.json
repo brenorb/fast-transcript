@@ -1,0 +1,7 @@
+{
+  "module": "Draft",
+  "source": "desktop/Sources/FastTranscriptApp/LiveMeetingDraft.swift",
+  "guard": "let stable = advanced ? agreement",
+  "mutation": "let stable = true ? agreement",
+  "sha256": "ec437ac7641db6dccc0bcb0b839e681afdc618ae20c8d14b28641bdc22608968"
+}

@@ -1,0 +1,7 @@
+{
+  "module": "Calls",
+  "source": "src/calls.rs",
+  "guard": "if now - *since >= CONFIRM_MS",
+  "mutation": "if now - *since >= 0",
+  "sha256": "742bc208bb301585df957ac92c676a6e21d4af0718f14bad6ad5b93fbca56f9a"
+}
