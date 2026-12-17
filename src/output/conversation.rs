@@ -108,6 +108,7 @@ fn reconcile(
             .then_with(|| a.cmp(&b))
     });
     let identities: Vec<_> = (0..channels.len()).map(identity).collect();
+    let mut displayed = identities.clone();
     let mut suppressed = vec![false; channels.len()];
     let mut retained = Vec::new();
     for (position, &winner) in candidates.iter().enumerate() {
@@ -120,7 +121,7 @@ fn reconcile(
         for &index in &candidates[position + 1..] {
             if suppressed[index]
                 || matches!((&identities[index], &identities[winner]),
-                (Some(a), Some(b)) if a != b)
+                (Some(a), Some(b)) if a != b && a != "Microphone" && b != "Microphone")
             {
                 continue;
             }
@@ -131,6 +132,14 @@ fn reconcile(
                 &tokens[winner],
             ) {
                 Echo::Confirmed => {
+                    // A fuller microphone echo inherits the remote attribution.
+                    if identities[winner].as_deref() == Some("Microphone") {
+                        if !confirmed {
+                            displayed[winner] = identities[index].clone();
+                        } else if displayed[winner] != identities[index] {
+                            displayed[winner] = None;
+                        }
+                    }
                     confirmed = true;
                     suppressed[index] = true;
                 }
@@ -155,7 +164,7 @@ fn reconcile(
         .map(|index| {
             let mut segment = channels[index].clone();
             // A capture source is not a person's identity.
-            segment.speaker = identities[index].clone();
+            segment.speaker = displayed[index].take();
             segment
         })
         .collect();
@@ -323,6 +332,33 @@ mod tests {
                 2
             );
         }
+    }
+
+    #[test]
+    fn longer_local_playback_inherits_the_remote_identity() {
+        let channels = [
+            (
+                segment(
+                    0.,
+                    4.,
+                    "Please check the report again tomorrow.",
+                    "Microphone",
+                ),
+                Some("Microphone".into()),
+            ),
+            (
+                segment(0., 4., "Check the report again tomorrow.", "System"),
+                Some("Speaker 2".into()),
+            ),
+            (
+                segment(0., 3., "I have a separate question.", "Microphone"),
+                Some("Microphone".into()),
+            ),
+        ];
+        let view = from_identified_channels(&channels);
+        assert_eq!(view.segments.len(), 2);
+        assert_eq!(view.segments[0].speaker.as_deref(), Some("Speaker 2"));
+        assert_eq!(view.segments[1].speaker.as_deref(), Some("Microphone"));
     }
 
     #[test]

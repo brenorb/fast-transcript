@@ -13,7 +13,7 @@ from tests import test_meeting_cli as meeting_tests
 WORKER = r'''#!/usr/bin/env python3
 import json, os, sys, time
 with open(os.environ['SPEAKER_PROCESS_LOG'], 'a') as log: log.write(str(os.getpid()) + '\n')
-print(json.dumps(dict(version=1, type='ready')), flush=True)
+print(json.dumps(dict(version=1, type='ready', system_only=bool(os.environ.get('SYSTEM_ONLY')))), flush=True)
 if os.environ.get('SPEAKER_FAIL'): raise SystemExit(3)
 if os.environ.get('SPEAKER_HANG'): time.sleep(60)
 position=0
@@ -21,6 +21,11 @@ for line in sys.stdin:
     request=json.loads(line)
     finish=request['action']=='finish'
     if not finish:
+        if os.environ.get("SYSTEM_ONLY"):
+            import struct
+            with open(os.environ["SPEAKER_AUDIO_LOG"]+".pcm", "ab") as f:
+                for sample in request["samples"]:
+                    f.write(struct.pack("<h", round(sample * 32768)))
         assert request['start_frame']==position
         assert 0<len(request['samples'])<=16000
         with open(os.environ['SPEAKER_AUDIO_LOG'], 'a') as log: log.write(json.dumps([position,len(request['samples'])])+'\n')
@@ -50,6 +55,18 @@ class MeetingSpeakersCLI(unittest.TestCase):
         self.env.update(FSCRIPT_MEETING_SPEAKERS_BINARY=str(worker),
                         SPEAKER_PROCESS_LOG=str(self.root / 'speaker-pids'),
                         SPEAKER_AUDIO_LOG=str(self.root / 'speaker-reads'))
+
+    def test_separate_system_pcm_and_local_identity(self):
+        self.env["SYSTEM_ONLY"] = "1"
+        process = self.meeting.spawn("--duration", 5)
+        events = self.meeting.through(process, "completed")
+        self.assertEqual(process.wait(timeout=5), 0, process.stderr.read().decode())
+        directory = Path(events[-1]["data"]["directory"])
+        self.assertEqual((self.root / "speaker-reads.pcm").read_bytes(),
+                         (directory / "system.pcm").read_bytes())
+        result = events[-1]["data"]["result"]
+        self.assertEqual({s.get("speaker") for s in result["conversation"]["segments"]},
+                         {"Microphone", "Speaker 1", "Speaker 2"})
 
     def test_one_owned_worker_splits_actual_audio_and_preserves_raw_channel_evidence(self):
         process = self.meeting.spawn('--duration', 5)

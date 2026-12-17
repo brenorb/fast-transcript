@@ -13,6 +13,10 @@ pub(crate) struct SpeakerId(u32);
 
 impl SpeakerId {
     pub fn from_label(label: &str) -> Result<Self> {
+        // A separate local source is not a remote voice cluster.
+        if label == "Microphone" {
+            return Ok(Self(u32::MAX));
+        }
         let number = label
             .strip_prefix("Speaker ")
             .and_then(|s| s.parse::<u32>().ok());
@@ -23,6 +27,9 @@ impl SpeakerId {
     }
 
     pub fn label(self) -> String {
+        if self.0 == u32::MAX {
+            return "Microphone".into();
+        }
         format!("Speaker {}", self.0)
     }
 }

@@ -3,5 +3,5 @@
   "source": "src/meetings/speakers.rs",
   "guard": "if reply.processed_frames != Some(expected)",
   "mutation": "if false",
-  "sha256": "ba89462760e11fc88691b09f7f257b14b40ec1a59592c8bb38ab1a2919856113"
+  "sha256": "e34d356909f17eaabc9b90a87258b9539e0a4caff2f5208496c56e11433324dd"
 }

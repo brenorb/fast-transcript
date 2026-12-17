@@ -21,6 +21,12 @@ source audio and original segment timestamps are not overwritten. Exporting an
 older `local-meeting-channels` document derives the view without retranscription
 or modifying the source file. Notes apply that same derivation to older inputs.
 
+Workers that advertise `system_only` receive the unattenuated system channel.
+Local cues use the source label `Microphone` (reserved timeline ID 4294967295).
+This can include multiple people near the device. A fuller microphone copy of
+system speech inherits its remote label when unambiguous. Speaker counts refer
+to the remote clusters. Older workers retain the mixed input protocol.
+
 The merge compares only microphone and system cues with compatible speaker
 labels. It prefers the fuller recognition and breaks ties in favor of system
 audio. It preserves single words, same-channel repetitions, nonoverlapping

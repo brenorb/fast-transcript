@@ -624,16 +624,19 @@ fn transcribe_meeting(
             changed |= track.advance(
                 directory,
                 &mut loaded,
-                speakers.as_ref().map_or(&[], |worker| worker.turns()),
+                speakers
+                    .as_ref()
+                    .map_or(&[], |worker| worker.turns(track.track)),
                 speakers.as_ref().map(|worker| worker.confirmation()),
                 finalized,
             )?;
             if let Some(affected) = &speaker_changed {
                 if let Some(worker) = speakers.as_ref() {
-                    changed |=
-                        track
-                            .schedule
-                            .relabel(track.position, worker.turns(), affected.clone())?;
+                    changed |= track.schedule.relabel(
+                        track.position,
+                        worker.turns(track.track),
+                        affected.clone(),
+                    )?;
                 }
             }
         }

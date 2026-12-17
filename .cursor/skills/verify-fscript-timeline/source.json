@@ -3,5 +3,5 @@
   "source": "src/transcript/timeline.rs",
   "guard": "&& (words_changed || self.state != RecordState::Committed)",
   "mutation": "&& self.state != RecordState::Committed",
-  "sha256": "77f9dfbfe5cab968bd349850f8887c1916a5f52b9f532cb33ad3e16e0eb3aba6"
+  "sha256": "35c4b305fe02179a8f5cec9b41fbb70d40caaf2420c494d2d26b6c15079f3688"
 }
