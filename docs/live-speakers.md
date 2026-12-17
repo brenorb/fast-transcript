@@ -10,21 +10,25 @@ exports and notes. Labels identify voices within a meeting, not real people.
 
 `speakers/Package.swift` pins FluidAudio to revision
 `6ef369d079500ea3360721cb83a5650e0247d721`, matching the inspected Homebrew SDK.
-The private `FastTranscriptSpeakers` executable uses the SDK's stateful LS-EEND
-DIHARD III model with a 500 ms step. Models and recurrent state stay loaded for
-one meeting. The model supports up to ten anonymous speaker slots; labels identify
-voices within that session, not real names or enrolled identities.
+The private `FastTranscriptSpeakers` worker requests only system audio via
+`system_only`. It receives contiguous 16 kHz mono samples in packets of at most
+one second. Local microphone speech is transcribed independently and identified
+by its source. Echo reconciliation runs before the reading view is published.
 
-The worker accepts contiguous 16 kHz mono float PCM in requests of at most one
-second. It explicitly declares that rate to the SDK, which resamples to the
-model's 8 kHz input. Responses contain timed anonymous speaker turns, including
-provisional turns. Returned turns are clipped to actual received audio and the
-most recent sixty seconds; `replace_from_s` tells the caller which suffix to
-replace. A finish request drains model context once. Input errors, premature EOF,
-gaps, repeats and oversized requests fail instead of silently resetting identity.
+For the first 30 seconds LS-EEND DIHARD III supplies low-latency provisional
+labels. In parallel, WeSpeaker builds persistent clusters in fixed ten-second
+windows independent of packet boundaries. At three windows, WeSpeaker takes
+over and revises the initial labels. Live updates replace at most 60 seconds.
+The worker spools system samples to an anonymous temporary file for concurrent
+positional reads during finalization. Closing the worker releases that file.
 
-This worker opens no capture devices, knows no transcript text, and stores neither
-audio nor voice embeddings. It is an implementation detail, not another public
+On Finish, calls under 30 seconds retain the short-call model. Longer sessions
+run offline VBx on the entire system track. A successful pass replaces all
+remote labels from time zero and reports `refined=true`. Empty output or an
+offline model error keeps streaming turns. Committed recognition stays intact.
+The microphone label does not identify individual people in the room.
+
+It is an implementation detail, not another public
 command. Public use remains `fscript meeting` and the app's Record meeting button.
 The shared meeting service discovers the worker beside its own CLI binary or
 in the adjacent `../libexec` directory for package-manager installations.
@@ -34,11 +38,9 @@ finds the bundled private worker without an environment override.
 tests. A CLI installation without this private helper retains its existing
 unlabeled reading view. The canonical installed app includes the worker.
 
-Weights download locally on first use. `FSCRIPT_MEETING_SPEAKERS_MODEL_DIR` can
-override the cache root; otherwise it is
-`~/Library/Application Support/fast-transcript/speakers`. This cache is separate
-from the existing offline diarization models. SDK code is pinned; the upstream
-SDK downloads model assets from the model repository's default revision.
+Weights download locally on first use. `FSCRIPT_MEETING_SPEAKERS_MODEL_DIR`
+overrides both caches. Otherwise LS-EEND uses the existing Fast Transcript
+speakers cache and the embedding models use FluidAudio's default model cache.
 
 ## Evidence and acceptance
 
@@ -67,8 +69,7 @@ real-model process check rejects invalid/oversized/incomplete input, handles an
 empty session, and requires two identities before Finish, A/B/A/B identity
 consistency, and a differential comparison of one-second and half-second audio
 arrivals. Model download/loading is reported separately from request latency.
-The report's CPU label describes the explicit CoreML compute configuration;
-it is not a memory benchmark or a measured hardware-utilization claim.
+The report records end-to-end request latency including IPC and Core ML work.
 First-use download/readiness uses the process check's 120-second watchdog;
 subsequent invalid-input checks use the warmed cache and a 20-second timeout.
 SDK download diagnostics may precede the worker's own failure diagnostic on
@@ -77,9 +78,9 @@ stdout remains exclusively the versioned JSONL protocol.
 
 The private update's `confirmed_frames` cursor is distinct from
 `processed_frames`: receipt of audio does not establish completed model
-predictions. The native worker converts the pinned SDK's `numFinalizedFrames`
+predictions. The native worker converts the initial model's `numFinalizedFrames`
 using its configured prediction-frame duration to the transport's 16 kHz input
-timeline, clamped to received audio. Finish confirms the exact retained cutoff.
+timeline, clamped to received audio. WeSpeaker confirms complete ten-second windows. Finish confirms the exact retained cutoff.
 Rust rejects confirmation beyond received audio, regression or disappearance
 after a cursor has been supplied. Existing helpers without the optional field
 are treated as unconfirmed by the single schedule and can continue with unknown
@@ -89,7 +90,7 @@ The schedule holds back two further seconds for short-gap reconciliation. Its
 real-model differential gate checks that successive speaker updates preserve
 labels in the confirmed prefix outside this holdback for both one-second and
 half-second arrivals. A stalled optional detector cannot freeze speech: after
-eight elapsed seconds without confirmed progress, with more than eight seconds
+fifteen elapsed seconds without progress on the new worker (eight on older workers), with more than eight seconds
 of unconfirmed source audio, the same schedule advances with unknown identity.
 The process test supplies twenty seconds of actual fixture audio so it exercises
 ongoing arrival beyond the eight-second window and two-second holdback.

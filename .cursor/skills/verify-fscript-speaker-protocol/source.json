@@ -3,5 +3,5 @@
   "source": "speakers/Sources/SpeakerProtocol/Protocol.swift",
   "guard": "guard !finished else",
   "mutation": "guard true else",
-  "sha256": "a76dfd032f4344fb9c668f3bab0f86850f3bb4a48ce2af30cb59d7f150207e1e"
+  "sha256": "ff4fefad64ca5226e613da349402a4dd39fcab41e957e0381559c9734cd2fecb"
 }

@@ -29,16 +29,13 @@ import SpeakerProtocol
         }
         let environment = ProcessInfo.processInfo.environment
         let cache = environment["FSCRIPT_MEETING_SPEAKERS_MODEL_DIR"].map(URL.init(fileURLWithPath:))
-            ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-                .appendingPathComponent("fast-transcript/speakers")
-        let diarizer = LSEENDDiarizer()
-        try await diarizer.initialize(variant: .dihard3, stepSize: .step500ms, cacheDirectory: cache)
+        let session = try await Session(cache: cache)
         struct Ready: Encodable {
             let version = 1
             let type = "ready"
-            let backend = "FluidAudio LS-EEND DIHARD III, 500ms"
+            let backend = "FluidAudio WeSpeaker"
+            let system_only = true
             let input_sample_rate = AudioTimeline.sampleRate
-            let max_speakers = 10
         }
         try emit(Ready())
         var timeline = AudioTimeline()
@@ -57,23 +54,15 @@ import SpeakerProtocol
             for line in try lines.append(bytes) {
                 let request = try AudioRequest.decode(line)
                 try timeline.accept(request)
+                var refined = false
                 if let samples = request.samples {
-                    // LS-EEND's native rate is 8 kHz. The transport is 16 kHz.
-                    _ = try diarizer.process(samples: samples, sourceSampleRate: Double(AudioTimeline.sampleRate))
+                    try session.append(samples)
                 } else {
-                    _ = try diarizer.finalizeSession()
+                    refined = try await session.finish()
                 }
-                let speakers = diarizer.timeline.takeSnapshot().speakers
-                let turns = speakers.values.flatMap { person in
-                    (person.finalizedSegments + person.tentativeSegments).map {
-                        SpeakerTurn(start: Double($0.startTime), end: Double($0.endTime), index: $0.speakerIndex)
-                    }
-                }
-                let confirmedFrames = Int((Double(diarizer.timeline.numFinalizedFrames)
-                    * Double(diarizer.timeline.config.frameDurationSeconds)
-                    * Double(AudioTimeline.sampleRate)).rounded(.down))
                 try emit(SpeakerUpdate(frames: timeline.frames, finished: timeline.finished,
-                                       turns: turns, confirmedFrames: confirmedFrames))
+                                       turns: session.turns, confirmedFrames: session.confirmed,
+                                       refined: refined))
                 if timeline.finished { return }
             }
         }
