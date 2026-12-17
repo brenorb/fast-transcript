@@ -14,19 +14,39 @@ fn words(text: &str) -> Vec<String> {
         .collect()
 }
 
-fn echo(a: &TranscriptSegment, aw: &[String], b: &TranscriptSegment, bw: &[String]) -> bool {
+enum Echo {
+    None,
+    Confirmed,
+    // Only suppress this fragment when another part of the same long cue
+    // independently matches the opposite channel.
+    Fragment,
+}
+
+// Candidates are ordered by length, so a is the shorter cue.
+fn echo(a: &TranscriptSegment, aw: &[String], b: &TranscriptSegment, bw: &[String]) -> Echo {
     if !matches!(
         (a.speaker.as_deref(), b.speaker.as_deref()),
         (Some("Microphone"), Some("System")) | (Some("System"), Some("Microphone"))
-    ) || aw.len().min(bw.len()) < 4
+    ) || aw.len() < 2
         || aw.len().max(bw.len()) > 512
     {
-        return false;
+        return Echo::None;
     }
     let overlap = a.end_s.min(b.end_s) - a.start_s.max(b.start_s);
     let shortest = (a.end_s - a.start_s).min(b.end_s - b.start_s);
     if !shortest.is_finite() || shortest <= 0.0 || overlap < shortest * 0.5 {
-        return false;
+        return Echo::None;
+    }
+    let aligned = (a.start_s - b.start_s).abs() <= 0.25 && (a.end_s - b.end_s).abs() <= 0.40;
+    if aw.len() < 4 {
+        if aligned && (aw == bw || (bw.len() == 3 && bw.starts_with(aw))) {
+            return Echo::Confirmed;
+        }
+        return if bw.windows(aw.len()).any(|w| w == aw) && overlap >= shortest * 0.9 {
+            Echo::Fragment
+        } else {
+            Echo::None
+        };
     }
     // Ordered word agreement tolerates a few ASR differences without removing
     // a later repetition or a different sentence that shares a few keywords.
@@ -43,7 +63,15 @@ fn echo(a: &TranscriptSegment, aw: &[String], b: &TranscriptSegment, bw: &[Strin
             diagonal = previous;
         }
     }
-    row[bw.len()] * 100 >= aw.len().min(bw.len()) * 90
+    let matched = row[bw.len()];
+    if matched * 10 >= aw.len() * 9 || (aligned && aw.len() >= 8 && matched * 100 >= aw.len() * 85)
+    {
+        Echo::Confirmed
+    } else if aw.len() >= 8 && matched * 4 >= aw.len() * 3 && overlap >= shortest * 0.9 {
+        Echo::Fragment
+    } else {
+        Echo::None
+    }
 }
 
 pub(crate) fn from_channels(channels: &[TranscriptSegment]) -> Conversation {
@@ -79,17 +107,41 @@ fn reconcile(
             .then_with(|| channels[a].start_s.total_cmp(&channels[b].start_s))
             .then_with(|| a.cmp(&b))
     });
-    let mut retained: Vec<usize> = Vec::new();
-    for index in candidates {
-        if !retained.iter().any(|&other| {
-            echo(
+    let identities: Vec<_> = (0..channels.len()).map(identity).collect();
+    let mut suppressed = vec![false; channels.len()];
+    let mut retained = Vec::new();
+    for (position, &winner) in candidates.iter().enumerate() {
+        if suppressed[winner] {
+            continue;
+        }
+        retained.push(winner);
+        let mut confirmed = false;
+        let mut fragments = Vec::new();
+        for &index in &candidates[position + 1..] {
+            if suppressed[index]
+                || matches!((&identities[index], &identities[winner]),
+                (Some(a), Some(b)) if a != b)
+            {
+                continue;
+            }
+            match echo(
                 &channels[index],
                 &tokens[index],
-                &channels[other],
-                &tokens[other],
-            )
-        }) {
-            retained.push(index);
+                &channels[winner],
+                &tokens[winner],
+            ) {
+                Echo::Confirmed => {
+                    confirmed = true;
+                    suppressed[index] = true;
+                }
+                Echo::Fragment => fragments.push(index),
+                Echo::None => {}
+            }
+        }
+        if confirmed {
+            for index in fragments {
+                suppressed[index] = true;
+            }
         }
     }
     retained.sort_by(|&a, &b| {
@@ -103,7 +155,7 @@ fn reconcile(
         .map(|index| {
             let mut segment = channels[index].clone();
             // A capture source is not a person's identity.
-            segment.speaker = identity(index);
+            segment.speaker = identities[index].clone();
             segment
         })
         .collect();
@@ -200,6 +252,76 @@ mod tests {
             end_s: end,
             text: text.into(),
             speaker: Some(source.into()),
+        }
+    }
+
+    #[test]
+    fn a_split_echo_needs_independent_agreement_and_preserves_unrelated_speech() {
+        let system = segment(0., 9., "Please check the next release before the meeting. We need a final answer on this by Friday. Thank you.", "System");
+        let first = segment(
+            0.,
+            4.,
+            "Please test the next build before the meeting.",
+            "Microphone",
+        );
+        let last = segment(8., 9., "Thank you.", "Microphone");
+        let local = segment(3., 5., "I disagree with that plan.", "Microphone");
+        for fragment in [&first, &last] {
+            assert_eq!(
+                from_channels(&[system.clone(), fragment.clone()])
+                    .segments
+                    .len(),
+                2
+            );
+        }
+        let raw = [
+            first,
+            local.clone(),
+            last,
+            system.clone(),
+            segment(
+                4.,
+                8.,
+                "We need a final answer on this by Friday.",
+                "Microphone",
+            ),
+        ];
+        let view = from_channels(&raw);
+        assert_eq!(view.segments.len(), 2);
+        assert_eq!(view.segments[0].text, system.text);
+        assert_eq!(view.segments[1].text, local.text);
+    }
+
+    #[test]
+    fn aligned_echoes_require_compatible_speakers_and_timing() {
+        for (a, b) in [
+            ("Right now", "Right now, please."),
+            (
+                "Please check the final report before our next meeting",
+                "Please check the final report before the next meeting",
+            ),
+        ] {
+            let mic = segment(0.1, 3.1, a, "Microphone");
+            let system = segment(0., 3., b, "System");
+            assert_eq!(
+                from_channels(&[mic.clone(), system.clone()]).segments.len(),
+                1
+            );
+            assert_eq!(
+                from_channels(&[segment(1., 4., a, "Microphone"), system.clone()])
+                    .segments
+                    .len(),
+                2
+            );
+            assert_eq!(
+                from_identified_channels(&[
+                    (mic, Some("Speaker 1".into())),
+                    (system, Some("Speaker 2".into()))
+                ])
+                .segments
+                .len(),
+                2
+            );
         }
     }
 

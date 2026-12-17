@@ -21,16 +21,24 @@ source audio and original segment timestamps are not overwritten. Exporting an
 older `local-meeting-channels` document derives the view without retranscription
 or modifying the source file. Notes apply that same derivation to older inputs.
 
-The merge suppresses only cross-channel near-duplicates: at least four normalized
-words, 90% ordered word agreement with the shorter segment, and overlap covering
-at least half the shorter time interval. The fuller segment wins; equal lengths
-prefer direct system audio. Short replies, same-channel repetitions, nonoverlapping
-speech and distinct statements remain. Matching is bounded to 512 words per
-segment; larger segments are retained. This is conservative text reconciliation,
-not acoustic echo cancellation or proof of a person's identity. No channel name
-is presented as a speaker identity in the reading view. Ambiguous duplicates can
-remain, and coincident very similar speech can be merged; channel JSON and audio
-remain available for review.
+The merge compares only microphone and system cues with compatible speaker
+labels. It prefers the fuller recognition and breaks ties in favor of system
+audio. It preserves single words, same-channel repetitions, nonoverlapping
+speech, different known speakers and cues longer than 512 words.
+
+- Four or more words normally require 90% ordered agreement and overlap covering
+  half the shorter interval.
+- When starts differ by at most 250 ms and ends by at most 400 ms, eight or more
+  words allow 85% agreement. Two or three words require an exact match or a
+  two-word prefix of a three-word cue.
+- When one channel splits a sentence, a confirmed match supports additional
+  fragments within the same longer cue. Each needs 90% temporal coverage and
+  either a contiguous two- or three-word match or 75% agreement on at least
+  eight words.
+
+This filter affects the reading view. Similar simultaneous speech can still
+merge, and ambiguous duplicates can remain. Raw audio and channel JSON stay
+available for review.
 
 Individual speaker labeling uses the separate shared live-speaker stage described
 below; capture-source names are not treated as people.
