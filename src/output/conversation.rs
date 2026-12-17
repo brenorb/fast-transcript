@@ -48,6 +48,18 @@ fn echo(a: &TranscriptSegment, aw: &[String], b: &TranscriptSegment, bw: &[Strin
             Echo::None
         };
     }
+    let matched = ordered_matches(aw, bw);
+    if matched * 10 >= aw.len() * 9 || (aligned && aw.len() >= 8 && matched * 100 >= aw.len() * 85)
+    {
+        Echo::Confirmed
+    } else if aw.len() >= 8 && matched * 4 >= aw.len() * 3 && overlap >= shortest * 0.9 {
+        Echo::Fragment
+    } else {
+        Echo::None
+    }
+}
+
+fn ordered_matches(aw: &[String], bw: &[String]) -> usize {
     // Ordered word agreement tolerates a few ASR differences without removing
     // a later repetition or a different sentence that shares a few keywords.
     let mut row = vec![0usize; bw.len() + 1];
@@ -63,15 +75,36 @@ fn echo(a: &TranscriptSegment, aw: &[String], b: &TranscriptSegment, bw: &[Strin
             diagonal = previous;
         }
     }
-    let matched = row[bw.len()];
-    if matched * 10 >= aw.len() * 9 || (aligned && aw.len() >= 8 && matched * 100 >= aw.len() * 85)
-    {
-        Echo::Confirmed
-    } else if aw.len() >= 8 && matched * 4 >= aw.len() * 3 && overlap >= shortest * 0.9 {
-        Echo::Fragment
-    } else {
-        Echo::None
+    row[bw.len()]
+}
+
+// The two recognizers can cut the same utterance at different times. Compare
+// the complete local cue with simultaneous direct speech before choosing any
+// pairwise winner, so a longer echo cannot erase a remote speaker change.
+fn spans_remote_speech(
+    index: usize,
+    channels: &[TranscriptSegment],
+    tokens: &[Vec<String>],
+) -> bool {
+    let mic = &channels[index];
+    let words = &tokens[index];
+    if !(4..=512).contains(&words.len()) {
+        return false;
     }
+    let mut direct = Vec::new();
+    let mut count = 0;
+    for (i, cue) in channels.iter().enumerate() {
+        if cue.speaker.as_deref() == Some("System")
+            && mic.end_s.min(cue.end_s) - mic.start_s.max(cue.start_s) > 0.1
+        {
+            if direct.len() + tokens[i].len() > 512 {
+                return false;
+            }
+            direct.extend_from_slice(&tokens[i]);
+            count += 1;
+        }
+    }
+    count >= 2 && ordered_matches(words, &direct) * 100 >= words.len() * 85
 }
 
 pub(crate) fn from_channels(channels: &[TranscriptSegment]) -> Conversation {
@@ -109,7 +142,13 @@ fn reconcile(
     });
     let identities: Vec<_> = (0..channels.len()).map(identity).collect();
     let mut displayed = identities.clone();
-    let mut suppressed = vec![false; channels.len()];
+    let mut suppressed: Vec<_> = identities
+        .iter()
+        .enumerate()
+        .map(|(i, label)| {
+            label.as_deref() == Some("Microphone") && spans_remote_speech(i, channels, &tokens)
+        })
+        .collect();
     let mut retained = Vec::new();
     for (position, &winner) in candidates.iter().enumerate() {
         if suppressed[winner] {
@@ -332,6 +371,33 @@ mod tests {
                 2
             );
         }
+    }
+
+    #[test]
+    fn local_echo_across_remote_turns_preserves_both_identities() {
+        let channels = [
+            (
+                segment(
+                    0.,
+                    6.,
+                    "Can we start now? Yes, the team is here.",
+                    "Microphone",
+                ),
+                Some("Microphone".into()),
+            ),
+            (
+                segment(0., 3., "Can we start now?", "System"),
+                Some("Speaker 1".into()),
+            ),
+            (
+                segment(3., 6., "Yes, the team is here.", "System"),
+                Some("Speaker 2".into()),
+            ),
+        ];
+        let view = from_identified_channels(&channels);
+        assert_eq!(view.segments.len(), 2);
+        assert_eq!(view.segments[0].speaker.as_deref(), Some("Speaker 1"));
+        assert_eq!(view.segments[1].speaker.as_deref(), Some("Speaker 2"));
     }
 
     #[test]

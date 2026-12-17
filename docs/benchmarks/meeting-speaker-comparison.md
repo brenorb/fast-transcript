@@ -66,3 +66,27 @@ the count went from six to zero. Compute overlap as the earlier end minus
 the later start. This is a screening metric, since real interruptions can
 overlap too. Synthetic tests separately check retention of distinct local
 speech, different known identities, one-word replies and later repetitions.
+
+## Integrated pipeline validation
+
+On the same M5 Max, replayed local copies through `meeting transcribe` with
+Parakeet Ultra and the native system-only worker. The first sample is the call
+above. The other two are different saved meetings. All completed with offline
+VBx and all returned remote labels appeared in the conversation.
+
+| Sample | Audio duration | Remote clusters | Overlapping pairs before / after cross-turn echo filtering |
+|---|---:|---:|---:|
+| Reported call | 480 s | 3 | 40 / 20 |
+| Second call | 120 s | 2 | 12 / 3 |
+| Third call | 120 s | 4 | 14 / 8 |
+
+This comparison holds the new recognition timeline fixed across both readings.
+It uses the same 400 ms overlap screen as above. Different recognition windows
+make the older mixed-channel counts unsuitable as a direct baseline. The new
+filter checks local cues against concatenated system cues when two or more
+overlap. At least 85% of the local words must match in order. This preserves
+remote turns that a single long microphone echo would otherwise combine.
+
+The worker separately passed a 28 s public two-voice return test, including
+279/280 matching sampled points across packet sizes. Repeating that audio for
+84 s exercised the transition to embedding windows and full offline replacement.
