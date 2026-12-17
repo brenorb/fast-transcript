@@ -225,3 +225,5 @@ suite on the latest image. Architecture, pinned FluidAudio revision, protocol
 properties and real-model acceptance checks are unchanged. The desktop/package
 job continues to validate the current macOS image. A queued job is never counted
 as successful acceptance.
+
+See the [dual-track speaker comparison](benchmarks/meeting-speaker-comparison.md) for results on a call with multiple remote voices.
