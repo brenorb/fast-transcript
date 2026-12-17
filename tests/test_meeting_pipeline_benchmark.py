@@ -318,23 +318,20 @@ def test_process_observer_records_real_cli_events_and_independent_model_calls(ac
     assert all(set(o) == {"at_s", "bytes", "type"} for o in observations)
 
 
-def test_speaker_work_uses_the_exact_saved_pcm_mixture_and_one_loaded_worker(accounting_session, monkeypatch):
+def test_speaker_work_uses_the_exact_saved_system_pcm_and_one_loaded_worker(accounting_session, monkeypatch):
     session = accounting_session
     worker = session.root / "speakers"
-    code = worker.read_text().replace("dict(version=1, type='ready')", "dict(version=1, type='ready', input_sample_rate=16000)")
-    code = code.replace("    request=json.loads(line)", '    request=json.loads(line)\n    if request["action"]=="audio":\n        with open(os.environ["SPEAKER_MIX_LOG"], "a") as log: log.write(json.dumps(request["samples"][:3])+"\\n")')
-    worker.write_text(code)
+    monkeypatch.setenv("SYSTEM_ONLY", "1")
     for key in ("SPEAKER_PROCESS_LOG", "SPEAKER_AUDIO_LOG"):
         monkeypatch.setenv(key, session.env[key])
-    mixed_log = session.root / "mixture"
-    monkeypatch.setenv("SPEAKER_MIX_LOG", str(mixed_log))
     directory = session.root / "speaker-measurement"
     saved = directory / "sessions" / "one"
     saved.mkdir(parents=True)
     (saved / "microphone.pcm").write_bytes(bytes.fromhex("010000400080"))
     (saved / "system.pcm").write_bytes(bytes.fromhex("000000000040"))
     measured = benchmark.measure_speaker_work(worker, session.root / "unused-models", directory)
-    assert json.loads(mixed_log.read_text()) == [1 / 65536, .25, -.25]
+    received = Path(session.env["SPEAKER_AUDIO_LOG"] + ".pcm")
+    assert received.read_bytes() == (saved / "system.pcm").read_bytes()
     assert measured["audio_requests"] == 1
     assert measured["processed_input_seconds"] == 3 / 16000
     assert measured["setup_seconds"] >= 0

@@ -176,31 +176,28 @@ def require_speaker_cache(directory):
         if not (model / name).is_file() or (model / name).stat().st_size == 0:
             raise ValueError(f"Pre-cache the pinned speaker model before timing: {model / name}")
 
+    for name in ("Embedding", "FBank", "Segmentation", "PldaRho"):
+        asset = directory / "speaker-diarization" / (name + ".mlmodelc") / "coremldata.bin"
+        if not asset.is_file() or not asset.stat().st_size:
+            raise ValueError(f"Pre-cache the speaker model before timing: {asset}")
+
 
 def measure_speaker_work(binary, models, directory):
     sessions = [p for p in (directory / "sessions").iterdir() if p.is_dir()]
     if len(sessions) != 1:
         raise ValueError("Expected exactly one retained benchmark session")
     prepared = time.monotonic()
-    tracks, hashes = [], {}
-    for name in ("microphone.pcm", "system.pcm"):
-        path = sessions[0] / name
-        data = path.read_bytes()
-        samples = array.array("h", data)
-        if sys.byteorder != "little":
-            samples.byteswap()
-        tracks.append(samples)
-        hashes[name] = hashlib.sha256(data).hexdigest()
-    # The exact retained PCM and the production mixer scale, including a short tail.
-    mixed = [0.] * max(map(len, tracks))
-    for samples in tracks:
-        for index, sample in enumerate(samples):
-            mixed[index] += sample / 65536.
+    data = (sessions[0] / "system.pcm").read_bytes()
+    hashes = {"system.pcm": hashlib.sha256(data).hexdigest()}
+    samples = array.array("h", data)
+    if sys.byteorder != "little":
+        samples.byteswap()
+    system = [sample / 32768. for sample in samples]
     preparation_seconds = time.monotonic() - prepared
-    measured = run_speaker_requests(binary, models, mixed, RATE, require_two_by_20s=False)
+    measured = run_speaker_requests(binary, models, system, RATE, require_two_by_20s=False)
     (directory / "speaker-request-seconds.json").write_text(json.dumps(measured["audio_request_seconds"]) + "\n")
-    return dict(device="local CoreML CPU (pinned SDK configuration)",
-                scope="Isolated worker on exact retained mixed PCM; request JSON encoding and input mixing excluded from request timers; no concurrent ASR",
+    return dict(device="local Core ML (SDK defaults)",
+                scope="Isolated worker on exact retained system PCM; request JSON encoding and sample conversion excluded from request timers; no concurrent ASR",
                 preparation_seconds=preparation_seconds, source_pcm_sha256=hashes,
                 **{k: v for k, v in measured.items() if k not in ("final", "before_finish", "audio_request_seconds")})
 

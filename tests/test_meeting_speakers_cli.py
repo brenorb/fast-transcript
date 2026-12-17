@@ -13,7 +13,7 @@ from tests import test_meeting_cli as meeting_tests
 WORKER = r'''#!/usr/bin/env python3
 import json, os, sys, time
 with open(os.environ['SPEAKER_PROCESS_LOG'], 'a') as log: log.write(str(os.getpid()) + '\n')
-print(json.dumps(dict(version=1, type='ready', system_only=bool(os.environ.get('SYSTEM_ONLY')))), flush=True)
+print(json.dumps(dict(version=1, type='ready', input_sample_rate=16000, system_only=bool(os.environ.get('SYSTEM_ONLY')))), flush=True)
 if os.environ.get('SPEAKER_FAIL'): raise SystemExit(3)
 if os.environ.get('SPEAKER_HANG'): time.sleep(60)
 position=0
