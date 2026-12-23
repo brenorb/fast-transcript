@@ -128,22 +128,12 @@ final class MeetingWarningTests: XCTestCase {
         let reader = try XCTUnwrap(workspace.find.reader)
         let scroll = try XCTUnwrap(reader.enclosingScrollView)
         XCTAssertGreaterThan(scroll.bounds.height, 200)
-        // Send native clicks only to this offscreen window.
-        func click(_ x: CGFloat, _ y: CGFloat) throws {
-            let point = NSPoint(x: x, y: 500 - y)
-            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
-                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                    context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
-                window.sendEvent(event)
-            }
-        }
         let top = scroll.convert(scroll.bounds, to: host).minY
         // The jump button is in the last row of the banner, above the divider.
-        try click(110, top - 36)
+        try window.testClick(x: 110, y: 500 - (top - 36))
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertEqual(reader.selectedRange(), (reader.string as NSString).range(of: "Yes. Can we ship the update on Friday?", options: .backwards))
-        try click(host.bounds.width - 46, 74) // Dismiss
+        try window.testClick(x: host.bounds.width - 46, y: 500 - 74) // Dismiss
         try await Task.sleep(for: .milliseconds(120))
         XCTAssertTrue(workspace.meeting.coverageWarnings.isEmpty)
         XCTAssertGreaterThan(scroll.bounds.height, 350)

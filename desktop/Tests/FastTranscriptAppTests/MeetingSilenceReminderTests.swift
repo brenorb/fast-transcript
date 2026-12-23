@@ -18,15 +18,6 @@ final class MeetingSilenceReminderTests: XCTestCase {
         return try XCTUnwrap(reminder.panel)
     }
 
-    private func click(_ panel: NSPanel, x: CGFloat) throws {
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: 40),
-                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: panel.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
-            panel.sendEvent(event)
-        }
-    }
-
     func testPromptRepeatsOnKeepAndFinishesOnlyOnExplicitStop() async throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
         XCTAssertEqual(MeetingSilenceReminder.interval, .seconds(300))
@@ -39,13 +30,13 @@ final class MeetingSilenceReminderTests: XCTestCase {
         let panel = try await waitForPanel(reminder)
         XCTAssertEqual(stops, 0)
         XCTAssertFalse(panel.hidesOnDeactivate)
-        try click(panel, x: 155)
+        try panel.testClick(x: 155, y: 40)
         try await Task.sleep(for: .milliseconds(50))
         XCTAssertNil(reminder.panel)
         XCTAssertEqual(controller.state, .recording)
         let next = try await waitForPanel(reminder)
         XCTAssertFalse(next === panel)
-        try click(next, x: 325)
+        try next.testClick(x: 325, y: 40)
         try await Task.sleep(for: .milliseconds(60))
         XCTAssertEqual(controller.state, .finishing)
         XCTAssertNil(reminder.panel)
