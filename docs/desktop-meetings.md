@@ -120,7 +120,8 @@ restore audio that was never recorded.
   new issues after dismissal, and multiple sources. See
   [MeetingWarningTests](../desktop/Tests/FastTranscriptAppTests/MeetingWarningTests.swift)
   and [MeetingHistoryTests](../desktop/Tests/FastTranscriptAppTests/MeetingHistoryTests.swift).
-- For native clicks use [testClick](../desktop/Tests/FastTranscriptAppTests/WindowClick.swift).
+- For controls backed by AppKit buttons, use `performClick` and wait for the
+  resulting state change. For SwiftUI clicks use [testClick](../desktop/Tests/FastTranscriptAppTests/WindowClick.swift).
   Queue the release before dispatching the press so a synchronous AppKit
   tracking loop can complete even on a runner with no human interaction.
 

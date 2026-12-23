@@ -18,6 +18,30 @@ final class MeetingSilenceReminderTests: XCTestCase {
         return try XCTUnwrap(reminder.panel)
     }
 
+    private func press(_ title: String, x: CGFloat, in panel: NSPanel) throws {
+        let content = try XCTUnwrap(panel.contentView)
+        content.layoutSubtreeIfNeeded()
+        // Some versions of SwiftUI back prominent buttons with NSButton.
+        // AppKit tracks the physical pointer for those controls during a synthetic click.
+        func nativeButton(_ view: NSView) -> NSButton? {
+            if let button = view as? NSButton,
+               button.title == title || button.accessibilityLabel() == title ||
+               button.convert(button.bounds, to: nil).contains(NSPoint(x: x, y: 40)) {
+                return button
+            }
+            for child in view.subviews {
+                if let match = nativeButton(child) { return match }
+            }
+            return nil
+        }
+        if let button = nativeButton(content) {
+            XCTAssertTrue(button.isEnabled)
+            button.performClick(nil)
+        } else {
+            try panel.testClick(x: x, y: 40)
+        }
+    }
+
     func testPromptRepeatsOnKeepAndFinishesOnlyOnExplicitStop() async throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
         XCTAssertEqual(MeetingSilenceReminder.interval, .seconds(300))
@@ -30,14 +54,20 @@ final class MeetingSilenceReminderTests: XCTestCase {
         let panel = try await waitForPanel(reminder)
         XCTAssertEqual(stops, 0)
         XCTAssertFalse(panel.hidesOnDeactivate)
-        try panel.testClick(x: 155, y: 40)
-        try await Task.sleep(for: .milliseconds(50))
+        try press("Keep recording", x: 155, in: panel)
+        let keepDeadline = ContinuousClock.now + .seconds(3)
+        while reminder.panel === panel && ContinuousClock.now < keepDeadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         XCTAssertNil(reminder.panel)
         XCTAssertEqual(controller.state, .recording)
         let next = try await waitForPanel(reminder)
         XCTAssertFalse(next === panel)
-        try next.testClick(x: 325, y: 40)
-        try await Task.sleep(for: .milliseconds(60))
+        try press("End and save meeting", x: 325, in: next)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while stops == 0 && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         XCTAssertEqual(controller.state, .finishing)
         XCTAssertNil(reminder.panel)
         XCTAssertEqual(stops, 1)
