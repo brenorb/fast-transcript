@@ -19,6 +19,19 @@ PYTHON
 
 check_manual Cargo.toml docs/cli.md docs/control-cli.md docs/fscript.1 scripts/generate_man_page.py
 
+if [ "$(uname -s)" = Darwin ] && ! git diff --cached --quiet -- desktop/Sources/FastTranscriptApp scripts/lint_desktop_notices.sh scripts/lint_desktop_notices.swift; then
+  python3 - <<'PYTHON'
+import subprocess
+import tempfile
+
+with tempfile.TemporaryDirectory() as directory:
+    files = subprocess.check_output(["git", "ls-files", "-z", "--", "desktop/Sources/FastTranscriptApp",
+                                     "scripts/lint_desktop_notices.sh", "scripts/lint_desktop_notices.swift"])
+    subprocess.run(["git", "checkout-index", "-z", "--stdin", "--prefix=" + directory + "/"], input=files, check=True)
+    subprocess.run(["bash", "scripts/lint_desktop_notices.sh"], cwd=directory, check=True)
+PYTHON
+fi
+
 staged_rust_files="$(git diff --cached --name-only --diff-filter=ACMR -- '*.rs' 'build.rs')"
 
 if [ -z "$staged_rust_files" ]; then

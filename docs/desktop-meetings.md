@@ -49,10 +49,48 @@ audio selects another session folder. This can use a newly selected model and
 needs no recording permission. The same command repairs ownerless recordings;
 interrupted capture remains interrupted after successful recognition.
 
-Coverage changes are shown beside the transcript. The source status is provisional;
-the completed document's `meeting` manifest is authoritative. Device switching or
-an interrupted recording does not establish that audible speech was lost, but
-recognition completion also does not establish full meeting coverage.
+## Reviewing recording interruptions
+
+History marks each affected meeting with its interruption count or **Recording
+interrupted**. Open that meeting to see the source, cause, and outcome. Use the
+arrows to step through the issues. **Show nearby text** selects the closest
+timed paragraph in a completed transcript. **×** hides the banner for this
+viewing. Reopening the meeting restores the report.
+
+Live warnings identify the input or output to check while the recorder retries.
+The saved report uses the [recording metadata](live-meetings.md) and replaces
+these provisional warnings. Times run from the last saved audio on the affected
+track to the first new audio or the recording cutoff. When audio overlaps, the
+report gives the detection time. An interrupted session also shows the last
+saved position on each track. Older reports can lack timing or a cause.
+
+A device change alone cannot tell us whether anyone spoke during the interval.
+Check another recording or ask a participant about missing words. Retrying
+transcription can help with speech recognition or speaker labels, but it cannot
+restore audio that was never recorded.
+
+### Rules for desktop warnings
+
+- Keep a warning with its owning document or operation. Give history rows their
+  own metadata. Test switching between a flagged meeting, History, and a clean
+  meeting.
+- Use `NoticeBanner` for persistent warnings. Require a named dismiss action,
+  readable primary text, and a visible next step. Keep the complete diagnostic
+  available under **Details** when the summary is shortened.
+- Name what failed, where it happened, and what the user can do. Use the
+  reported cause when available. Make unknowns explicit and distinguish a
+  recoverable processing error from missing input.
+- Exercise the control at 720 × 500. Check long messages, duplicate events,
+  new issues after dismissal, and multiple sources. See
+  [MeetingWarningTests](../desktop/Tests/FastTranscriptAppTests/MeetingWarningTests.swift)
+  and [MeetingHistoryTests](../desktop/Tests/FastTranscriptAppTests/MeetingHistoryTests.swift).
+
+The macOS pre-commit hook checks staged Swift sources. CI runs
+`bash scripts/lint_desktop_notices.sh` against the checkout using Xcode’s
+SwiftSyntax. It flags direct warning and error labels, empty dismissal callbacks,
+missing accessible dismiss controls and small, secondary or single-line banner
+text. Automated checks cover common patterns. Reviewers still need to verify
+the cause and recommended action against the actual failure.
 
 ## Validation
 

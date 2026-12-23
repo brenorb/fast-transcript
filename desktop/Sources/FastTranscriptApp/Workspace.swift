@@ -569,8 +569,7 @@ final class Workspace {
                 transcript = result.readingText; meetingParagraphs = result.readingParagraphs; completedURL = document
                 sourceTitle = result.meeting?.calendar_event?.title.nonempty ?? "Saved meeting"
                 meeting.manifest = result.meeting
-                meeting.coverageChanged = result.meeting?.hasCoverageChanges == true
-                status = meeting.coverageChanged ? "Saved meeting · review audio coverage" : "Saved meeting opened"
+                status = "Saved meeting opened"
             } catch {
                 if !cancelRequested { self.error = error.localizedDescription; status = "Saved audio needs attention" }
             }

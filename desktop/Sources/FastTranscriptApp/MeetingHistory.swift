@@ -6,6 +6,7 @@ struct SavedMeeting: Identifiable, Sendable {
     let title: String
     let date: Date
     let hasTranscript: Bool
+    let audioNotice: String?
     private let state: String?
 
     // The CLI can finish a transcript while the history list is visible.
@@ -16,6 +17,13 @@ struct SavedMeeting: Identifiable, Sendable {
     private struct Metadata: Decodable {
         let started_at_unix_ms: UInt64
         let state: String?
+        let route_interruptions: [MeetingManifest.RouteInterruption]?
+        var audioNotice: String? {
+            if state == "interrupted" { return "Recording interrupted" }
+            let count = route_interruptions?.count ?? 0
+            guard count > 0 else { return nil }
+            return count == 1 ? "1 audio interruption" : "\(count) audio interruptions"
+        }
         let calendar_event: MeetingManifest.CalendarEvent?
     }
 
@@ -38,7 +46,8 @@ struct SavedMeeting: Identifiable, Sendable {
             let title = metadata.calendar_event?.title.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             items.append(SavedMeeting(id: directory, title: title.isEmpty ? "Meeting" : title,
                 date: Date(timeIntervalSince1970: Double(metadata.started_at_unix_ms) / 1000),
-                hasTranscript: regularFile(directory.appendingPathComponent("transcript.json")), state: metadata.state))
+                hasTranscript: regularFile(directory.appendingPathComponent("transcript.json")),
+                audioNotice: metadata.audioNotice, state: metadata.state))
         }
         return items.sorted { $0.date > $1.date }
     }
@@ -97,6 +106,14 @@ struct MeetingHistory: View {
                                     Text(item.title).font(.headline).lineLimit(1)
                                     Text(item.date.formatted(date: .abbreviated, time: .shortened))
                                         .foregroundStyle(.secondary)
+                                    if let notice = item.audioNotice {
+                                        Label {
+                                            Text(notice).foregroundStyle(.primary)
+                                        } icon: {
+                                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                                        }
+                                        .font(.body)
+                                    }
                                 }
                                 Spacer()
                                 Text(item.hasTranscript ? "Open" : "Transcribe audio").foregroundStyle(.tint)

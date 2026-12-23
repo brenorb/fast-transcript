@@ -86,21 +86,28 @@ struct ContentView: View {
                     .accessibilityIdentifier("activeFileRange")
                 }
             }
+            if workspace.pane == .transcript {
+                let meeting = workspace.meeting
+                AudioWarnings(warnings: meeting.coverageWarnings, dismiss: meeting.dismissCoverage,
+                              showText: showNearbyText)
+                if let warning = meeting.recognitionWarning {
+                    NoticeBanner(kind: .warning, title: warning.title, message: warning.reason,
+                                 guidance: warning.action, dismiss: { meeting.recognitionWarning = nil }) {}
+                        .accessibilityIdentifier("meetingRecognitionWarning")
+                }
+            }
             notices
         }
         .padding(.horizontal, 20).padding(.vertical, 12)
     }
 
+    private var showNearbyText: ((Double) -> Void)? {
+        guard workspace.completedURL != nil, !workspace.meetingParagraphs.isEmpty else { return nil }
+        return workspace.find.showNearbyText
+    }
+
     @ViewBuilder private var notices: some View {
         Group {
-            if workspace.meeting.coverageChanged {
-                Label("Audio coverage may be incomplete. Review the saved meeting for interruptions or device changes.", systemImage: "exclamationmark.circle")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .accessibilityIdentifier("meetingCoverage")
-            }
-            if let warning = workspace.meeting.recognitionWarning {
-                Text(warning).font(.caption).foregroundStyle(.secondary)
-            }
             if let error = workspace.dictation.error {
                 errorBanner(error) { workspace.dictation.error = nil }
             } else if let error = workspace.error {
@@ -263,29 +270,12 @@ struct ContentView: View {
     }
 
     private func errorBanner(_ message: String, showSettings: Bool = false, dismiss: @escaping () -> Void) -> some View {
-        HStack(alignment: .top) {
-            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(message.components(separatedBy: "\n").first ?? message)
-                    .font(.callout).textSelection(.enabled)
-                if showSettings {
-                    Button("Open Accessibility Settings", action: workspace.paste.showSettings)
-                        .accessibilityIdentifier("openPasteSettings")
-                }
-                if message.contains("\n") {
-                    DisclosureGroup("Details") {
-                        ScrollView { Text(message).font(.caption.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
-                            .frame(maxHeight: 160)
-                    }
-                    .font(.caption)
-                }
+        NoticeBanner(kind: .error, title: "", message: message, dismiss: dismiss) {
+            if showSettings {
+                Button("Open Accessibility Settings", action: workspace.paste.showSettings)
+                    .accessibilityIdentifier("openPasteSettings")
             }
-            Spacer()
-            Button(action: dismiss) { Image(systemName: "xmark") }
-                .buttonStyle(.plain).accessibilityLabel("Dismiss error")
         }
-        .padding(12)
-        .background(.red.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
         .accessibilityIdentifier("errorMessage")
     }
 

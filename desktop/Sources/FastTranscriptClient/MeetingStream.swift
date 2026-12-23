@@ -4,6 +4,7 @@ import Foundation
 public struct MeetingManifest: Decodable, Equatable, Sendable {
     public let started_at_unix_ms: UInt64?
     public let state: String
+    public let sample_rate: UInt32?
     public let track_frames: [UInt64]
     public let route_interruptions: [RouteInterruption]?
     public let calendar_event: CalendarEvent?
@@ -15,6 +16,10 @@ public struct MeetingManifest: Decodable, Equatable, Sendable {
     public struct RouteInterruption: Decodable, Equatable, Sendable {
         public let track: String
         public let reason: String
+        public let last_audio_end_frame: UInt64?
+        public let detected_frame: UInt64?
+        public let resume_frame: UInt64?
+        public let resolved_frame: UInt64?
         public let resolution: String?
     }
 

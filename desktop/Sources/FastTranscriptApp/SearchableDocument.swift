@@ -8,6 +8,19 @@ final class DocumentFind: ObservableObject {
     @Published var available = false
     weak var reader: NSTextView?
 
+    // Capture UTF-16 ranges while rendering so repeated phrases and speaker labels
+    // cannot send a time-based jump to another occurrence of the same words.
+    fileprivate var locations: [(start: Double, end: Double, range: NSRange)] = []
+
+    func showNearbyText(_ seconds: Double) {
+        guard available, let reader, let nearest = locations.min(by: {
+            max($0.start - seconds, seconds - $0.end, 0) < max($1.start - seconds, seconds - $1.end, 0)
+        }) else { return }
+        reader.window?.makeFirstResponder(reader)
+        reader.setSelectedRange(nearest.range)
+        reader.scrollRangeToVisible(nearest.range)
+    }
+
     func perform(_ action: NSTextFinder.Action) {
         guard available, let reader, let window = reader.window, window.isKeyWindow, window.attachedSheet == nil else { return }
         if action == .showFindInterface { window.makeFirstResponder(reader) }
@@ -132,6 +145,7 @@ struct SearchableDocument: NSViewRepresentable {
             .font: NSFont.systemFont(ofSize: paragraphs.isEmpty ? 16 : 17),
             .foregroundColor: NSColor.textColor, .paragraphStyle: body
         ]
+        find.locations.removeAll(keepingCapacity: true)
         guard !paragraphs.isEmpty else { return NSAttributedString(string: text, attributes: attributes) }
         body.paragraphSpacing = 18
         let label = NSMutableParagraphStyle()
@@ -144,6 +158,8 @@ struct SearchableDocument: NSViewRepresentable {
                     .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: label
                 ]))
             }
+            find.locations.append((paragraph.start_s, paragraph.end_s,
+                                   NSRange(location: result.length, length: paragraph.text.utf16.count)))
             result.append(NSAttributedString(string: paragraph.text + (index == paragraphs.count - 1 ? "" : "\n"),
                                              attributes: attributes))
         }

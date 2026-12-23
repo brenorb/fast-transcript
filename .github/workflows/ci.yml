@@ -121,6 +121,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Check desktop warnings and dismissal controls
+        run: bash scripts/lint_desktop_notices.sh
       - name: Install native client test dependencies
         run: brew install ffmpeg
       - name: Build the shared CLI

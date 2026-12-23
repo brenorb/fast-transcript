@@ -24,6 +24,22 @@ final class MeetingHistoryTests: XCTestCase {
         XCTAssertNil(workspace.completedURL)
     }
 
+    func testHistoryMarksOnlyMeetingsWithRecordedIssues() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        for (index, json) in [
+            #"{"started_at_unix_ms":1,"state":"interrupted"}"#,
+            #"{"started_at_unix_ms":2,"state":"stopped","route_interruptions":[{"track":"system","reason":"changed"}]}"#,
+            #"{"started_at_unix_ms":3,"state":"stopped"}"#,
+        ].enumerated() {
+            let directory = root.appendingPathComponent(String(index))
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try Data(json.utf8).write(to: directory.appendingPathComponent("meeting.json"))
+        }
+        XCTAssertEqual(try SavedMeeting.load(from: root).map(\.audioNotice),
+                       [nil, "1 audio interruption", "Recording interrupted"])
+    }
+
     func testLastMeetingUsesRecordingDateAndOnlyCompletedSpeech() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
