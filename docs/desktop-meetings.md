@@ -49,6 +49,22 @@ audio selects another session folder. This can use a newly selected model and
 needs no recording permission. The same command repairs ownerless recordings;
 interrupted capture remains interrupted after successful recognition.
 
+## Five-minute recording reminder
+
+During live manual and automatic meetings, Fast Transcript asks **Is the meeting
+over?** after five minutes without newly recognized speech on either track. The
+window floats above other apps even when the transcript window is closed.
+
+- **End and save meeting** takes the same path as **Stop meeting**.
+- **Keep recording** schedules another check in five minutes.
+- New speech closes the prompt and restarts the timer. Leaving it unanswered
+  keeps recording. The reminder itself never stops a recording automatically.
+
+The timer starts at capture readiness and uses advances in recognized speech
+timestamps. Silent updates and speaker-label revisions leave it alone. Recognition
+delays or failures can cause a reminder during a conversation. The timer is
+inactive while replaying saved audio or finishing a transcript.
+
 ## Reviewing recording interruptions
 
 History marks each affected meeting with its interruption count or **Recording

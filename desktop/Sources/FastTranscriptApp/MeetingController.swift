@@ -7,8 +7,15 @@ import Observation
 @MainActor @Observable
 final class MeetingController {
     enum State { case off, starting, recording, finishing, replaying, cancelling, completed, cancelled, failed }
+    @ObservationIgnored let silenceReminder: MeetingSilenceReminder
+
+    init(reminder: MeetingSilenceReminder? = nil) {
+        silenceReminder = reminder ?? MeetingSilenceReminder()
+    }
+
     var state = State.off {
         didSet {
+            if state != .recording { silenceReminder.cancel() }
             if !isActive && manifest == nil { dismissCoverage() }
             if state == .failed || state == .cancelled { recognitionWarning = nil }
         }
@@ -209,6 +216,11 @@ final class MeetingController {
             recordingStartedAt = Date()
             state = stopRequested ? .finishing : .recording
             status = stopRequested ? "Stopping capture…" : "Recording meeting · microphone and system audio"
+            if state == .recording {
+                silenceReminder.start { [weak self] in self?.stop() }
+            }
+        case "update":
+            silenceReminder.observe(message.data)
         case "source_status":
             updateSource(message.data)
         case "recognition_error":
