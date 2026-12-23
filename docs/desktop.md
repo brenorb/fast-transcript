@@ -84,6 +84,7 @@ first transcription when needed, not during application startup or model selecti
 | Model picker | `fscript models --json`, `fscript models set NAME`. |
 | Calendar names (gear menu) | `fscript calendar connect` / `disconnect`; refresh uses `calendar status --json`. |
 | Agent picker | `fscript agents --json`, `fscript agents set NAME`. |
+| Automatic meeting names (opt-in) | `fscript notes RESULT.json --title --agent NAME --json`. |
 | Create notes | `fscript notes RESULT.json --output notes.md --json`. |
 | Export transcript | `fscript export RESULT.json --format srt --output transcript.srt`. |
 | Export notes | `fscript export notes.md --format markdown --output exported.md`. |
@@ -99,7 +100,7 @@ environment override still wins and is identified in the model menu. Notes use
 the installed agent's own login and configured model provider. Configure custom
 agent commands through fscript; ordinary use requires only Create notes.
 
-The app keeps one current job. Completed JSON transcripts and Markdown notes are
+Optional [automatic meeting names](desktop-meetings.md#automatic-meeting-names) run in the background with a separately chosen agent. The app keeps one foreground job. Completed JSON transcripts and Markdown notes are
 saved under ~/Library/Application Support/fast-transcript/desktop/UUID. Export
 chooses another destination through the native Save dialog. The CLI creates these
 files atomically. Cancel retains provisional text on screen, but does

@@ -65,6 +65,26 @@ timestamps. Silent updates and speaker-label revisions leave it alone. Recogniti
 delays or failures can cause a reminder during a conversation. The timer is
 inactive while replaying saved audio or finishing a transcript.
 
+## Automatic meeting names
+
+In **Settings → Automatic meeting names**, choose an installed agent or leave
+the selection **Off** (the default). Sign in through the agent’s own CLI. The
+selection is independent of the notes agent. Existing calendar titles take
+priority. To generate names even for scheduled meetings, turn off **Use calendar
+meeting names** in the meeting settings menu.
+
+For each new completed recording with speech and no title, the selected agent
+receives up to 6,000 characters of timed transcript text, including speaker
+labels when available. Longer meetings contribute 2,000 characters each from
+the beginning, middle and end. The agent may send this text to its provider.
+Audio stays local. Opening or reprocessing an old meeting never triggers naming.
+
+The title request runs in the background and asks for a short title in the
+main language of the discussion. History, the document header and export
+filenames use the result saved in `meeting-title.txt` beside the transcript.
+A failed request leaves the transcript and notes intact. Check agent sign-in
+and use **Retry naming** in the transcript.
+
 ## Reviewing recording interruptions
 
 History marks each affected meeting with its interruption count or **Recording

@@ -88,6 +88,14 @@ struct ContentView: View {
             }
             if workspace.pane == .transcript {
                 let meeting = workspace.meeting
+                if let document = workspace.completedURL, let detail = workspace.titles.failures[document] {
+                    NoticeBanner(kind: .warning, title: "Automatic naming failed", message: detail,
+                                 guidance: "Check the agent in Settings. Your transcript is saved.",
+                                 dismiss: { workspace.titles.failures[document] = nil }) {
+                        Button("Retry naming", action: workspace.generateMeetingTitle)
+                            .disabled(workspace.titles.agent.isEmpty)
+                    }
+                }
                 AudioWarnings(warnings: meeting.coverageWarnings, dismiss: meeting.dismissCoverage,
                               showText: showNearbyText)
                 if let warning = meeting.recognitionWarning {
@@ -145,6 +153,10 @@ struct ContentView: View {
             if workspace.refreshFailures[.calendar] != nil {
                 Text("Calendar status couldn’t be refreshed. Check Settings for details.")
             }
+            Button("Automatic meeting names…") {
+                workspace.section = .preferences
+                workspace.showingHome = true
+            }.disabled(workspace.busy)
             Button("Refresh calendar status") { Task { await workspace.refreshCalendar() } }
         } label: {
             Image(systemName: "gearshape")
@@ -312,6 +324,10 @@ private struct DocumentTitle: View {
             Text(workspace.sourceTitle)
                 .font(.headline).lineLimit(1).truncationMode(.middle)
                 .help(workspace.sourceTitle)
+            if let url = workspace.completedURL, workspace.titles.pending.contains(url) {
+                ProgressView().controlSize(.small)
+                Text("Naming meeting…")
+            }
             Spacer()
             if !workspace.notes.isEmpty {
                 Picker("Document", selection: $workspace.pane) {

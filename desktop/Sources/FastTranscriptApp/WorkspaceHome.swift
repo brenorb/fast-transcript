@@ -179,6 +179,24 @@ struct WorkspaceHome<Settings: View>: View {
             LabeledContent("Notes agent") { NotesAgentMenu(workspace: workspace) }
             LabeledContent("Meeting settings") { settings }
             Divider()
+            VStack(alignment: .leading, spacing: 6) {
+                @Bindable var titles = workspace.titles
+                Picker("Automatic meeting names", selection: $titles.agent) {
+                    Text("Off").tag("")
+                    let agents = workspace.agents?.agents ?? []
+                    ForEach(agents) { agent in
+                        Text(agent.name).tag(agent.name).disabled(!agent.available)
+                    }
+                    if !workspace.titles.agent.isEmpty && !agents.contains(where: { $0.name == workspace.titles.agent }) {
+                        Text("\(workspace.titles.agent) (unavailable)").tag(workspace.titles.agent)
+                    }
+                }
+                .disabled(workspace.busy)
+                .accessibilityIdentifier("meetingTitleAgent")
+                Text("Choosing an agent shares up to 6,000 transcript characters with its provider after each new meeting without a calendar title. Audio stays on this Mac.")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Divider()
             Text("Dictation").font(.headline)
             Toggle("Paste automatically", isOn: Binding(get: { workspace.paste.enabled }, set: { workspace.paste.setEnabled($0) }))
                 .disabled(workspace.busy)

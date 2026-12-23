@@ -53,7 +53,7 @@ struct SavedMeeting: Identifiable, Sendable {
                 let metadata = try JSONDecoder().decode(Metadata.self, from: Data(contentsOf: file))
                 let title = metadata.calendar_event?.title.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 result.items.append(SavedMeeting(id: directory,
-                    title: title.isEmpty ? "Meeting" : title,
+                    title: title.isEmpty ? MeetingTitle.read(in: directory) ?? "Meeting" : title,
                     date: Date(timeIntervalSince1970: Double(metadata.started_at_unix_ms) / 1000),
                     hasTranscript: regularFile(directory.appendingPathComponent("transcript.json")),
                     audioNotice: metadata.audioNotice, state: metadata.state))
@@ -157,7 +157,7 @@ struct MeetingHistory: View {
             }
         }
         .onDisappear { workspace.historyMessage = nil }
-        .task(id: retry) {
+        .task(id: [retry, workspace.titles.revision]) {
             let directory = workspace.meetingsDirectory
             let scan = Task.detached(priority: .userInitiated) { try SavedMeeting.scan(from: directory) }
             do {

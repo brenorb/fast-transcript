@@ -96,6 +96,7 @@ final class Workspace {
         !meeting.isActive && operation == nil && (showingHome || !hasDocument)
     }
 
+    let titles: MeetingTitles
     var historyMessage: String?
     var calendar: CalendarStatus?
     enum Setting: String, CaseIterable {
@@ -174,7 +175,8 @@ final class Workspace {
     var hasMeetingIndicator: Bool { meetingIndicatorVisible && (meeting.isActive || automatic.isRunning || automaticMeetingsEnabled) }
 
     init(installation: CLIInstallation? = nil, controlEnvironment: [String: String]? = nil,
-         paste: DictationPaste? = nil) {
+         paste: DictationPaste? = nil, defaults: UserDefaults? = nil) {
+        titles = MeetingTitles(defaults: defaults ?? Self.preferences)
         self.paste = paste ?? DictationPaste(defaults: Self.preferences)
         self.installation = installation
         self.controlEnvironment = controlEnvironment
@@ -607,7 +609,7 @@ final class Workspace {
                 guard !cancelRequested else { status = "Cancelled"; return }
                 let result = try JSONDecoder().decode(TranscriptSnapshot.self, from: data)
                 transcript = result.readingText; meetingParagraphs = result.readingParagraphs; completedURL = document
-                sourceTitle = result.meeting?.calendar_event?.title.nonempty ?? "Saved meeting"
+                sourceTitle = result.meeting?.calendar_event?.title.nonempty ?? MeetingTitle.read(in: directory) ?? "Saved meeting"
                 meeting.manifest = result.meeting
                 status = "Saved meeting opened"
             } catch {
@@ -676,11 +678,28 @@ final class Workspace {
     }
 
     private func meetingCompleted(_ message: MeetingEvent) {
-        sourceTitle = message.data.result?.meeting?.calendar_event?.title.nonempty ?? sourceTitle
+        let calendarTitle = message.data.result?.meeting?.calendar_event?.title.trimmingCharacters(in: .whitespacesAndNewlines).nonempty
+        let savedTitle = meeting.directory.flatMap { MeetingTitle.read(in: $0) }
+        sourceTitle = calendarTitle ?? savedTitle ?? sourceTitle
         completedURL = message.data.output_path.map { URL(fileURLWithPath: $0) }
         transcript = message.data.result?.readingText ?? transcript
         meetingParagraphs = message.data.result?.readingParagraphs ?? []
         status = meeting.status
+        // Only new captures opt into automatic sharing, never opens, replays or file jobs.
+        if meeting.recordingStartedAt != nil, calendarTitle == nil, savedTitle == nil {
+            generateMeetingTitle()
+        }
+    }
+
+    func generateMeetingTitle() {
+        guard let document = completedURL, let directory = meeting.directory,
+              directory.appendingPathComponent("transcript.json").path == document.path,
+              !titles.agent.isEmpty, !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        Task {
+            let title = await titles.generate(document: document) { try await self.control($0) }
+            guard !shuttingDown, let title, completedURL == document else { return }
+            sourceTitle = title
+        }
     }
 
     private func rangeArguments() -> [String] {
@@ -817,7 +836,7 @@ final class Workspace {
             formatter.dateFormat = "yyyy-MM-dd HH-mm-ss"
             parts.append(formatter.string(from: Date(timeIntervalSince1970: Double(millis) / 1000)))
         }
-        let title = meeting.manifest?.calendar_event?.title.nonempty ?? ""
+        let title = meeting.manifest?.calendar_event?.title.nonempty ?? MeetingTitle.read(in: directory) ?? ""
         let separators = CharacterSet.controlCharacters.union(.whitespacesAndNewlines)
             .union(CharacterSet(charactersIn: "/:\\"))
         let cleaned = title.components(separatedBy: separators).filter { !$0.isEmpty }.joined(separator: " ")
