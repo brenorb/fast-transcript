@@ -130,6 +130,49 @@ and plain text paths/links. File URLs become local paths before reaching the CLI
 Malformed URL bytes are rejected; Apple requires legal URL wire data
 ([URL initialization contract](https://developer.apple.com/documentation/foundation/url/init(datarepresentation:relativeto:isabsolute:))).
 
+## GUI and CLI parity
+
+Every new desktop operation needs a public `fscript` equivalent. On pushes and
+pull requests, the desktop check inventories the Swift controls and publishes
+a command table and the outstanding gaps in the GitHub Actions summary. The Rust
+job checks examples against the same routing, argument and JSONL request parsers
+used by the executable. The CLI and native suites exercise behavior with fixtures.
+
+Run both checks locally from the repository root on macOS with Xcode installed.
+
+```bash
+bash scripts/run_swift_lint.sh scripts/lint_desktop_actions.swift
+cargo test --locked --lib desktop_parity
+```
+
+1. Add a control and run the [scanner](../scripts/lint_desktop_actions.swift).
+   It prints the file, line and key for each unmapped entry. The macOS pre-commit
+   hook checks the staged Swift sources and inventory.
+2. Add that key to [the inventory](../tests/desktop_actions.json). Reuse an
+   operation only when its inputs, effects and output match. Each occurrence
+   counts, including separate menu and toolbar controls.
+3. Provide concrete argument examples without the executable name. Use
+   whitespace-free example operands, put media after `--`, and cover both toggle
+   states and each export format. A second line represents a JSONL request on
+   the owned process's stdin or a termination signal. These are parser fixtures,
+   never shell commands executed by the checker.
+4. Link a regression test as `path#test_name` and include it in a CI suite.
+   Compare the resulting output or saved state, including cancellation where
+   relevant. Reviewers must verify that the referenced test exercises the same
+   behavior. Parsing and test-name checks alone cannot prove that.
+5. Reserve the scanner's exact presentation list for navigation, rendering and
+   native window operations. For a new style of control, add a discovery fixture.
+   SwiftSyntax tracks recognized source patterns and CaseIterable choices.
+   Custom dispatch, runtime-generated options and changes inside a referenced
+   handler require explicit review.
+
+The initial exceptions cover history listing, opening the latest meeting,
+snoozing the reminder, automatic title preferences and automatic paste
+preferences. The normal check blocks additional unmapped controls. Pass
+`--strict` after `scripts/lint_desktop_actions.swift` to fail on existing gaps
+too. Move each resolved entry out of `knownGaps` and into the inventory with
+its CLI examples and tests. Stale exceptions fail the check.
+
 ## Development checks
 
 Use Xcode's developer toolchain for XCTest. Command Line Tools can build the app

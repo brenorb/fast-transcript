@@ -1,0 +1,331 @@
+[
+  {
+    "name": "Transcribe a file or URL",
+    "gui": [
+      "ContentView onDrop acceptDrop",
+      "FastTranscriptApp Button workspace.openFile",
+      "FastTranscriptApp Button workspace.pasteLink",
+      "FastTranscriptApp onOpenURL {delegate.routeOpenURL($0,workspace:workspace)}",
+      "Workspace RangeMode.all",
+      "WorkspaceHome Button workspace.openFile",
+      "WorkspaceHome onSubmit {workspace.start()}",
+      "WorkspaceHome TextField $workspace.input",
+      "WorkspaceHome Button workspace.pasteLink",
+      "WorkspaceHome Button {workspace.start()}"
+    ],
+    "cli": [
+      "--stream --json --output result.json -- audio.wav",
+      "--stream --json --output result.json -- https://example.org/audio.wav"
+    ],
+    "tests": [
+      "tests/test_streaming_cli.py#test_stream_and_batch_match_for_identical_chunk_settings_and_export",
+      "tests/test_streaming_cli.py#test_remote_emits_before_http_download_finishes"
+    ]
+  },
+  {
+    "name": "Select a source range",
+    "gui": [
+      "SourceControls Picker $workspace.rangeMode",
+      "SourceControls TextField $workspace.rangeLast",
+      "SourceControls TextField $workspace.rangeStart",
+      "SourceControls TextField $workspace.rangeEnd",
+      "Workspace RangeMode.last",
+      "Workspace RangeMode.interval"
+    ],
+    "cli": [
+      "--stream --json --output result.json --last 10 -- audio.wav",
+      "--stream --json --output result.json --start 1 -- audio.wav",
+      "--stream --json --output result.json --end 7 -- audio.wav",
+      "--stream --json --output result.json --start 1 --end 7 -- audio.wav"
+    ],
+    "tests": [
+      "tests/test_media_range_cli.py#test_local_selection_matches_independent_ffmpeg_filter",
+      "tests/test_streaming_cli.py#test_selection_keeps_source_positions"
+    ]
+  },
+  {
+    "name": "Set or reset the speech model",
+    "gui": [
+      "SourceControls Button {workspace.chooseModel(model.name)}",
+      "SourceControls Button workspace.resetModel"
+    ],
+    "cli": [
+      "models --json",
+      "models set parakeet-v3-int8 --json",
+      "models reset"
+    ],
+    "tests": [
+      "tests/test_default_model_cli.py#test_control_and_compatibility_flags_have_identical_saved_state_for_all_aliases"
+    ]
+  },
+  {
+    "name": "List or select a notes agent",
+    "gui": [
+      "SourceControls Button {workspace.chooseAgent(agent.name)}",
+      "SourceControls Button {Task{await workspace.refreshAgents()}}",
+      "SourceControls Button {workspace.chooseAgent(\"auto\")}",
+      "Workspace Setting.agents"
+    ],
+    "cli": [
+      "agents --json",
+      "agents set codex --json",
+      "agents set auto --json"
+    ],
+    "tests": [
+      "tests/test_agent_notes_cli.py#test_settings_custom_literal_argv_and_default_selection"
+    ]
+  },
+  {
+    "name": "Generate meeting notes",
+    "gui": [
+      "ContentView Button workspace.generateNotes"
+    ],
+    "cli": [
+      "notes transcript.json --output notes.md --json"
+    ],
+    "tests": [
+      "tests/test_agent_notes_cli.py#test_meeting_notes_use_the_shared_conversation_without_duplicate_channels"
+    ]
+  },
+  {
+    "name": "Retry generating a title",
+    "gui": [
+      "ContentView Button workspace.generateMeetingTitle"
+    ],
+    "cli": [
+      "notes transcript.json --title --agent codex --timeout 90 --quiet --json"
+    ],
+    "tests": [
+      "tests/test_agent_notes_cli.py#test_title_uses_bounded_excerpts_and_never_overwrites_notes"
+    ]
+  },
+  {
+    "name": "Copy transcript or notes",
+    "gui": [
+      "ContentView Button workspace.copy"
+    ],
+    "cli": [
+      "export transcript.json --format compact --copy",
+      "export transcript.json --format plain --copy",
+      "export notes.md --format markdown --copy"
+    ],
+    "tests": [
+      "tests/test_transcript_export_cli.py#test_clipboard_delivery_matches_renderer_and_never_creates_an_export_file"
+    ]
+  },
+  {
+    "name": "Export transcript or notes",
+    "gui": [
+      "ContentView Button {workspace.export()}",
+      "ContentView Button {workspace.export(format)}",
+      "Workspace ExportFormat.text",
+      "Workspace ExportFormat.plain",
+      "Workspace ExportFormat.srt",
+      "Workspace ExportFormat.vtt",
+      "Workspace ExportFormat.json"
+    ],
+    "cli": [
+      "export transcript.json --format text --output document.txt",
+      "export transcript.json --format plain --output document.txt",
+      "export transcript.json --format srt --output document.srt",
+      "export transcript.json --format vtt --output document.vtt",
+      "export transcript.json --format json --output document.json",
+      "export notes.md --format markdown --output document.md"
+    ],
+    "tests": [
+      "tests/test_transcript_export_cli.py#test_all_export_formats_match_batch_without_loading_a_model",
+      "tests/test_transcript_export_cli.py#test_explicit_markdown_export_preserves_notes_without_calling_an_agent"
+    ]
+  },
+  {
+    "name": "Start a meeting",
+    "gui": [
+      "FastTranscriptApp Button {workspace.startMeeting()}",
+      "WorkspaceHome Button {workspace.startMeeting()}"
+    ],
+    "cli": [
+      "meeting --control --json\n{\"action\":\"start\"}"
+    ],
+    "tests": [
+      "tests/test_meeting_cli.py#test_control_start_stop_and_closed_stdin_after_stop_complete"
+    ]
+  },
+  {
+    "name": "End and save a meeting",
+    "gui": [
+      "FastTranscriptApp Button workspace.meeting.stop",
+      "MeetingHeader Button meeting.stop",
+      "MeetingSilenceReminder Button {answer(true)}"
+    ],
+    "cli": [
+      "meeting --control --json\n{\"action\":\"stop\"}",
+      "meeting watch --control --json\n{\"action\":\"stop\",\"episode\":1}"
+    ],
+    "tests": [
+      "tests/test_meeting_cli.py#test_control_start_stop_and_closed_stdin_after_stop_complete",
+      "tests/test_meeting_watch_cli.py#test_control_waits_for_admission_and_manual_stop_suppresses_the_same_call"
+    ]
+  },
+  {
+    "name": "Cancel a meeting and retain audio",
+    "gui": [
+      "FastTranscriptApp Button workspace.meeting.cancel",
+      "MeetingHeader Button meeting.cancel"
+    ],
+    "cli": [
+      "meeting --control --json\n{\"action\":\"cancel\"}",
+      "meeting watch --control --json\n{\"action\":\"cancel\",\"episode\":1}",
+      "meeting auto disable --json"
+    ],
+    "tests": [
+      "tests/test_meeting_cli.py#test_cancel_during_retry_remains_bounded_and_recoverable",
+      "tests/test_meeting_watch_cli.py#test_watch_lock_is_exclusive_and_cancel_cleans_a_confirmed_blocked_model"
+    ]
+  },
+  {
+    "name": "Transcribe saved meeting audio",
+    "gui": [
+      "ContentView Button workspace.retrySavedMeeting",
+      "FastTranscriptApp Button workspace.openSavedMeeting",
+      "WorkspaceHome Button workspace.openSavedMeeting"
+    ],
+    "cli": [
+      "meeting transcribe session --json --quiet"
+    ],
+    "tests": [
+      "tests/test_meeting_cli.py#test_live_updates_precede_stop_and_final_chunks_match_saved_audio"
+    ]
+  },
+  {
+    "name": "Read a saved transcript or process its audio",
+    "gui": [
+      "MeetingHistory Button {if item.shouldOpen{workspace.openMeeting(item.id)} else{workspace.startMeeting(savedDirectory:item.id)}}"
+    ],
+    "cli": [
+      "export transcript.json --format json --stdout",
+      "meeting transcribe session --json"
+    ],
+    "tests": [
+      "tests/test_transcript_export_cli.py#test_document_completed_event_and_jsonl_stdin_produce_identical_exports",
+      "tests/test_meeting_cli.py#test_live_updates_precede_stop_and_final_chunks_match_saved_audio"
+    ]
+  },
+  {
+    "name": "Enable or disable automatic recording",
+    "gui": [
+      "ContentView Toggle Binding(get:{workspace.automaticMeetingsEnabled},set:{workspace.setAutomaticMeetings($0)})",
+      "FastTranscriptApp Toggle Binding(get:{workspace.automaticMeetingsEnabled},set:{workspace.setAutomaticMeetings($0)})"
+    ],
+    "cli": [
+      "meeting auto enable --json",
+      "meeting auto disable --json",
+      "meeting watch --control --json"
+    ],
+    "tests": [
+      "tests/test_meeting_watch_cli.py#test_preferences_are_passive_and_trace_capture_requires_both_fixtures",
+      "tests/test_meeting_watch_cli.py#test_control_waits_for_admission_and_manual_stop_suppresses_the_same_call"
+    ]
+  },
+  {
+    "name": "Read automatic recording status",
+    "gui": [
+      "ContentView Button {Task{await workspace.refreshAutomaticMeetings()}}",
+      "Workspace Setting.automatic"
+    ],
+    "cli": [
+      "meeting auto status --json"
+    ],
+    "tests": [
+      "tests/test_meeting_watch_cli.py#test_preferences_are_passive_and_trace_capture_requires_both_fixtures"
+    ]
+  },
+  {
+    "name": "Inspect calendar accounts and status",
+    "gui": [
+      "CalendarAccountsView Button {Task{await load()}}",
+      "ContentView Button {calendarAccounts=true}",
+      "ContentView Button {Task{await workspace.refreshCalendar()}}",
+      "Workspace Setting.calendar"
+    ],
+    "cli": [
+      "calendar --json",
+      "calendar status --json"
+    ],
+    "tests": [
+      "tests/test_calendar_cli.py#test_status_and_unconfigured_inspection_do_not_query_or_create_preferences"
+    ]
+  },
+  {
+    "name": "Enable or disable calendar titles",
+    "gui": [
+      "ContentView Toggle Binding(get:{workspace.calendar?.name_meetings??false},set:{workspace.setCalendarNames($0)})"
+    ],
+    "cli": [
+      "calendar connect --json",
+      "calendar disconnect --json"
+    ],
+    "tests": [
+      "tests/test_calendar_cli.py#test_connect_disconnect_and_revocation_keep_auth_and_preference_separate"
+    ]
+  },
+  {
+    "name": "Refresh or retry settings",
+    "gui": [
+      "WorkspaceHome Button {Task{for setting in Workspace.Setting.allCases{await workspace.refresh(setting)}}}",
+      "WorkspaceHome Button {Task{await workspace.retrySettings()}}"
+    ],
+    "cli": [
+      "agents --json",
+      "calendar status --json",
+      "meeting auto status --json"
+    ],
+    "tests": [
+      "tests/test_agent_notes_cli.py#test_settings_custom_literal_argv_and_default_selection",
+      "tests/test_calendar_cli.py#test_status_and_unconfigured_inspection_do_not_query_or_create_preferences",
+      "tests/test_meeting_watch_cli.py#test_preferences_are_passive_and_trace_capture_requires_both_fixtures"
+    ]
+  },
+  {
+    "name": "Start or finish dictation",
+    "gui": [
+      "FastTranscriptApp Button workspace.toggleDictation"
+    ],
+    "cli": [
+      "record --control --defer-model\n{\"action\":\"start\"}",
+      "record --control --defer-model\n{\"action\":\"stop\"}"
+    ],
+    "tests": [
+      "tests/test_recording_cli.py#test_desktop_defers_model_until_first_stop_then_reuses_it"
+    ]
+  },
+  {
+    "name": "Register hold-to-dictate shortcut",
+    "gui": [
+      "DictationShortcut RegisterEventHotKey UInt32(code),UInt32(controlKey|shiftKey),id,target,OptionBits(kEventHotKeyExclusive),&key",
+      "SourceControls Button workspace.registerDictationShortcut"
+    ],
+    "cli": [
+      "record --hotkey auto"
+    ],
+    "tests": [
+      "src/shortcut.rs#property_hold_edges_ignore_repeats_and_cannot_silently_lose_release"
+    ]
+  },
+  {
+    "name": "Cancel the current job",
+    "gui": [
+      "ContentView Button workspace.cancel"
+    ],
+    "cli": [
+      "record --control --defer-model\n{\"action\":\"cancel\"}",
+      "meeting --control --json\n{\"action\":\"cancel\"}",
+      "--stream --json --output result.json -- audio.wav\nSIGTERM",
+      "notes transcript.json --json\nSIGTERM"
+    ],
+    "tests": [
+      "tests/test_recording_cli.py#test_control_reuses_model_cancel_has_no_transcript_and_output_is_exportable",
+      "tests/test_streaming_cli.py#test_interrupt_and_termination_stop_decoder_model_and_descendants",
+      "tests/test_agent_notes_cli.py#test_cancellation_stops_agent_descendants_and_removes_scratch"
+    ]
+  }
+]

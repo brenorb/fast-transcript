@@ -11,6 +11,8 @@ mod clipboard;
 mod clocked_pcm;
 mod control;
 mod delivery;
+#[cfg(test)]
+mod desktop_parity;
 mod diarization;
 mod engine;
 mod executables;

@@ -31,7 +31,7 @@ pub(crate) struct Options {
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
-enum Request {
+pub(crate) enum Request {
     Start,
     Stop,
     Cancel,

@@ -19,7 +19,7 @@ jobs:
         run: python3 scripts/generate_man_page.py --check
       - name: Install conversion test dependency
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - name: Test
+      - name: Test Rust and validate desktop CLI commands and control requests
         run: cargo test --locked
       - name: Publish dry run
         run: cargo publish --dry-run --locked
@@ -123,6 +123,8 @@ jobs:
           python-version: "3.12"
       - name: Check desktop warnings and dismissal controls
         run: bash scripts/lint_desktop_notices.sh
+      - name: Check GUI actions against the CLI inventory
+        run: bash scripts/run_swift_lint.sh scripts/lint_desktop_actions.swift
       - name: Install native client test dependencies
         run: brew install ffmpeg
       - name: Build the shared CLI
