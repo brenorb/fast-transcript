@@ -437,6 +437,11 @@ destination operand.
 \fB\-\-stdout\fR: print notes without saving a file. A destination of \- is
 equivalent.
 .IP \(bu 2
+\fB\-\-title\fR prints a single meeting title of up to 100 characters. The
+agent receives up to 6,000 transcript characters sampled from the beginning,
+middle and end. JSON output carries the title in the notes field. This mode
+never saves a file.
+.IP \(bu 2
 \fB\-\-timeout SECONDS\fR: positive agent execution timeout; defaults to 300
 seconds.
 .IP \(bu 2

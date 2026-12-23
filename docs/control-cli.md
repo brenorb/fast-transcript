@@ -55,6 +55,7 @@ Fast Transcript never starts an interactive login flow.
 - `--input-format auto|text|json|jsonl`: transcript format; defaults to automatic detection.
 - `-o, --output PATH`: notes file or directory, instead of the optional destination operand.
 - `--stdout`: print notes without saving a file. A destination of - is equivalent.
+- `--title` prints a single meeting title of up to 100 characters. The agent receives up to 6,000 transcript characters sampled from the beginning, middle and end. JSON output carries the title in the notes field. This mode never saves a file.
 - `--timeout SECONDS`: positive agent execution timeout; defaults to 300 seconds.
 - `--json`: print completion metadata including the Markdown notes and optional saved path.
 - `-q, --quiet`: suppress status; keep results and errors.

@@ -153,6 +153,7 @@ fn command() -> Command {
             .arg(Arg::new("destination").help("Notes file or directory; - writes notes to stdout"))
             .arg(Arg::new("output").long("output").short('o').conflicts_with("destination").help("Explicit notes file or directory"))
             .arg(Arg::new("stdout").long("stdout").action(ArgAction::SetTrue).conflicts_with_all(["output", "destination"]).help("Print notes without saving a file"))
+            .arg(Arg::new("title").long("title").action(ArgAction::SetTrue).conflicts_with_all(["output", "destination"]).help("Print a short meeting title from transcript excerpts without saving notes"))
             .arg(Arg::new("agent").long("agent").help("codex, claude, omp, auto, or a saved custom command"))
             .arg(Arg::new("model").long("model").help("Override the built-in agent's language model"))
             .arg(Arg::new("input-format").long("input-format").default_value("auto").value_parser(["auto", "text", "json", "jsonl"]).help("Transcript input format"))
@@ -341,7 +342,9 @@ pub(crate) fn run(raw: Vec<String>) -> Result<()> {
             let destination = values
                 .get_one::<String>("output")
                 .or(values.get_one::<String>("destination"));
-            let stdout = values.get_flag("stdout") || destination.is_some_and(|path| path == "-");
+            let title = values.get_flag("title");
+            let stdout =
+                title || values.get_flag("stdout") || destination.is_some_and(|path| path == "-");
             let format = match values
                 .get_one::<String>("input-format")
                 .map(String::as_str)
@@ -355,6 +358,7 @@ pub(crate) fn run(raw: Vec<String>) -> Result<()> {
             let result = crate::notes::generate(crate::notes::NotesOptions {
                 input: values.get_one::<String>("input").unwrap().clone(),
                 format,
+                title,
                 agent: values.get_one::<String>("agent").cloned(),
                 model: values.get_one::<String>("model").cloned(),
                 output: destination

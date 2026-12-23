@@ -12,6 +12,7 @@ use crate::notes_input::{InputFormat, NotesTranscript};
 pub(crate) struct NotesOptions {
     pub(crate) input: String,
     pub(crate) format: InputFormat,
+    pub(crate) title: bool,
     pub(crate) agent: Option<String>,
     pub(crate) model: Option<String>,
     pub(crate) output: Option<PathBuf>,
@@ -47,7 +48,12 @@ pub(crate) fn generate(options: NotesOptions) -> Result<NotesResult> {
     let response_path = scratch.path().join("response.md");
     let args = agent.arguments(options.model.as_deref(), &response_path)?;
     let mut prompt = tempfile::NamedTempFile::new_in(scratch.path())?;
-    prompt.write_all(transcript.prompt()?.as_bytes())?;
+    let instructions = if options.title {
+        transcript.title_prompt()?
+    } else {
+        transcript.prompt()?
+    };
+    prompt.write_all(instructions.as_bytes())?;
     prompt.flush()?;
     let stdout = tempfile::NamedTempFile::new_in(scratch.path())?;
     let stderr = tempfile::NamedTempFile::new_in(scratch.path())?;
@@ -111,6 +117,14 @@ pub(crate) fn generate(options: NotesOptions) -> Result<NotesResult> {
         );
     }
     let notes = notes.trim().to_owned();
+    if options.title
+        && (notes.chars().count() > 100
+            || notes.chars().any(char::is_control)
+            || !notes.chars().any(char::is_alphanumeric)
+            || notes.starts_with('#'))
+    {
+        bail!("the agent did not return a single plain meeting title of up to 100 characters");
+    }
     let output_path = output
         .map(|path| crate::delivery::write_output_file(&notes, &path))
         .transpose()?;

@@ -90,6 +90,24 @@ class AgentNotesCLI(unittest.TestCase):
         self.assertEqual([agent["name"] for agent in result["agents"]], ["codex", "claude", "omp"])
         self.assertFalse(self.log.exists())
 
+    def test_title_uses_bounded_excerpts_and_never_overwrites_notes(self):
+        notes = self.source.with_suffix(".notes.md")
+        notes.write_text("Keep these notes")
+        self.source.write_text("é" * 2000 + "private" + "語" * 4000 + "skip me" + "z" * 2000)
+        self.env["NOTES_FIXTURE_RESPONSE"] = "Revisão da entrega"
+        result = self.run_cli("notes", self.source, "--title", "--agent", "claude", json_output=True)
+        self.assertEqual(result["notes"], "Revisão da entrega")
+        self.assertIsNone(result["output_path"])
+        record = json.loads(self.log.read_text())
+        excerpts = json.loads(record["prompt"].split("Transcript excerpts (JSON):\n")[1])
+        self.assertEqual(excerpts, ["é" * 2000, "語" * 2000, "z" * 2000])
+        self.assertEqual(record["provider"], "claude")
+        for bad in ("Title\nMore", "A" * 101, "# Notes", "!!!"):
+            self.env["NOTES_FIXTURE_RESPONSE"] = bad
+            self.run_cli("notes", self.source, "--title", success=False)
+        self.run_cli("notes", self.source, "--title", "--output", notes, success=False)
+        self.assertEqual(notes.read_text(), "Keep these notes")
+
     def test_default_file_output_and_all_builtin_adapters_have_identical_notes(self):
         default = self.run_cli("notes", self.source)
         path = self.source.with_suffix(".notes.md")
