@@ -131,14 +131,20 @@ struct ContentView: View {
     private var meetingSettings: some View {
         Menu {
             Toggle("Record calls automatically", isOn: Binding(get: { workspace.automaticMeetingsEnabled }, set: { workspace.setAutomaticMeetings($0) }))
-                .disabled(workspace.savingPreference || workspace.loading)
+                .disabled(workspace.savingPreference || workspace.loading || workspace.refreshing.contains(.automatic))
             Text(workspace.automatic.status)
+            if workspace.refreshFailures[.automatic] != nil {
+                Button("Recording status unavailable · Retry") { Task { await workspace.refreshAutomaticMeetings() } }
+            }
             Divider()
             Toggle("Use calendar meeting names", isOn: Binding(get: { workspace.calendar?.name_meetings ?? false }, set: { workspace.setCalendarNames($0) }))
-                .disabled(workspace.busy || workspace.calendar?.supported == false)
+                .disabled(workspace.busy || workspace.refreshing.contains(.calendar) || workspace.calendar?.supported == false)
             Text("Calendar access: \(workspace.calendar?.authorization.replacingOccurrences(of: "_", with: " ") ?? "unavailable")")
             Button("Calendar accounts…") { calendarAccounts = true }
                 .accessibilityIdentifier("calendarAccounts")
+            if workspace.refreshFailures[.calendar] != nil {
+                Text("Calendar status couldn’t be refreshed. Check Settings for details.")
+            }
             Button("Refresh calendar status") { Task { await workspace.refreshCalendar() } }
         } label: {
             Image(systemName: "gearshape")
@@ -232,8 +238,9 @@ struct ContentView: View {
     private var footer: some View {
         HStack(spacing: 12) {
             if workspace.busy { ProgressView().controlSize(.small) }
-            Text(workspace.dictation.isBusy ? workspace.dictation.title : workspace.status).font(.callout).foregroundStyle(.secondary)
-                .lineLimit(1).accessibilityIdentifier("jobStatus")
+            let status = workspace.dictation.isBusy ? workspace.dictation.title : workspace.status
+            Text(status).font(.body)
+                .lineLimit(2).help(status).accessibilityIdentifier("jobStatus")
             Spacer()
             if workspace.atHome && workspace.dictation.isBusy { cancelButton }
             if workspace.completedURL == nil, workspace.meeting.directory != nil,

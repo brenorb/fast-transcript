@@ -23,6 +23,10 @@ final class DictationShortcutTests: XCTestCase {
         _ = NSApplication.shared
         let workspace = Workspace()
         XCTAssertNil(workspace.shortcutLabel)
+        XCTAssertFalse(workspace.shortcutAttempted)
+        workspace.registerDictationShortcut(using: { _ in nil })
+        XCTAssertTrue(workspace.shortcutAttempted)
+        XCTAssertNil(workspace.shortcutLabel)
         workspace.registerDictationShortcut()
         let label = try XCTUnwrap(workspace.shortcutLabel)
         workspace.registerDictationShortcut()

@@ -102,6 +102,9 @@ struct NotesAgentMenu: View {
                     .disabled(!agent.available)
                 }
             }
+            if workspace.refreshFailures[.agents] != nil {
+                Button("Agent list unavailable · Retry") { Task { await workspace.refreshAgents() } }
+            }
             Button("Choose automatically") { workspace.chooseAgent("auto") }
         } label: {
             Label(workspace.agents?.default_agent ?? "Notes agent", systemImage: "sparkles")
@@ -110,7 +113,7 @@ struct NotesAgentMenu: View {
         .fixedSize()
         .help("The selected external agent uses its own login and model provider.")
         .accessibilityIdentifier("agentPicker")
-        .disabled(workspace.busy)
+        .disabled(workspace.busy || workspace.refreshing.contains(.agents))
     }
 }
 
@@ -134,14 +137,17 @@ struct DictationControls: View {
                             .padding(.horizontal, 5).padding(.vertical, 3)
                             .background(.background, in: RoundedRectangle(cornerRadius: 4))
                     }
-                }.font(.callout)
-            } else {
-                Text(Self.hint(nil)).font(.callout).foregroundStyle(.secondary)
+                }.font(.callout).accessibilityElement(children: .ignore).accessibilityLabel(Self.hint(shortcut))
+            } else if workspace.shortcutAttempted {
+                Text(Self.hint(nil)).font(.body)
                     .fixedSize(horizontal: false, vertical: true)
+                Button("Retry shortcut", action: workspace.registerDictationShortcut)
+                    .accessibilityIdentifier("retryShortcut")
+            } else {
+                Text("Setting up shortcut…")
             }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Self.hint(workspace.shortcutLabel))
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("dictationShortcut")
     }
 }

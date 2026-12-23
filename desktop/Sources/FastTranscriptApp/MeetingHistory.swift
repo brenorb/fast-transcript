@@ -27,29 +27,42 @@ struct SavedMeeting: Identifiable, Sendable {
         let calendar_event: MeetingManifest.CalendarEvent?
     }
 
-    static func load(from root: URL) throws -> [SavedMeeting] {
+    struct Scan: Sendable {
+        var items: [SavedMeeting] = []
+        var unreadable: [String] = []
+    }
+
+    static func load(from root: URL) throws -> [SavedMeeting] { try scan(from: root).items }
+
+    static func scan(from root: URL) throws -> Scan {
         let directories: [URL]
         do {
             directories = try FileManager.default.contentsOfDirectory(at: root,
                 includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey], options: .skipsHiddenFiles)
-        } catch CocoaError.fileReadNoSuchFile { return [] }
+        } catch CocoaError.fileReadNoSuchFile { return Scan() }
 
-        var items: [SavedMeeting] = []
+        var result = Scan()
         for directory in directories {
             try Task.checkCancellation()
             let file = directory.appendingPathComponent("meeting.json")
-            guard let info = try? directory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
-                  info.isDirectory == true, info.isSymbolicLink == false,
-                  regularFile(file),
-                  let data = try? Data(contentsOf: file),
-                  let metadata = try? JSONDecoder().decode(Metadata.self, from: data) else { continue }
-            let title = metadata.calendar_event?.title.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            items.append(SavedMeeting(id: directory, title: title.isEmpty ? "Meeting" : title,
-                date: Date(timeIntervalSince1970: Double(metadata.started_at_unix_ms) / 1000),
-                hasTranscript: regularFile(directory.appendingPathComponent("transcript.json")),
-                audioNotice: metadata.audioNotice, state: metadata.state))
+            do {
+                let info = try directory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+                guard info.isDirectory == true, info.isSymbolicLink == false else { continue }
+                let attributes = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+                guard attributes.isRegularFile == true, attributes.isSymbolicLink == false else { continue }
+                let metadata = try JSONDecoder().decode(Metadata.self, from: Data(contentsOf: file))
+                let title = metadata.calendar_event?.title.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                result.items.append(SavedMeeting(id: directory,
+                    title: title.isEmpty ? "Meeting" : title,
+                    date: Date(timeIntervalSince1970: Double(metadata.started_at_unix_ms) / 1000),
+                    hasTranscript: regularFile(directory.appendingPathComponent("transcript.json")),
+                    audioNotice: metadata.audioNotice, state: metadata.state))
+            } catch {
+                result.unreadable.append("\(directory.lastPathComponent)/meeting.json — \(error.localizedDescription)")
+            }
         }
-        return items.sorted { $0.date > $1.date }
+        result.items.sort { $0.date > $1.date }
+        return result
     }
 
     static func latestWithSpeech(in root: URL) throws -> URL? {
@@ -82,15 +95,30 @@ struct SavedMeeting: Identifiable, Sendable {
 struct MeetingHistory: View {
     let workspace: Workspace
     @State private var items: [SavedMeeting]?
-    @State private var failed = false
+    @State private var problem: String?
+    @State private var retry = 0
+    @State private var dismissed = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Meeting history").font(.largeTitle.bold())
-            if failed {
-                ContentUnavailableView("Couldn’t read saved meetings", systemImage: "folder.badge.questionmark")
-            } else if let items {
-                if items.isEmpty {
+            if let problem, !dismissed {
+                NoticeBanner(kind: .warning, title: "Some recordings couldn’t be listed", message: problem,
+                             guidance: "Check folder access and the files in Details, then retry.",
+                             dismiss: { dismissed = true }) {
+                    Button("Retry") { retry += 1 }
+                    Button("Show folder") { NSWorkspace.shared.open(workspace.meetingsDirectory) }
+                }
+            } else if problem != nil {
+                Button("Retry unreadable meetings") { retry += 1 }
+            } else if let message = workspace.historyMessage {
+                NoticeBanner(kind: .warning, title: "No matching transcript", message: message,
+                             dismiss: { workspace.historyMessage = nil }) {}
+            }
+            if let items {
+                if items.isEmpty && problem != nil {
+                    Spacer()
+                } else if items.isEmpty {
                     ContentUnavailableView("No meetings yet", systemImage: "clock",
                         description: Text("Meetings recorded on this Mac will appear here."))
                 } else {
@@ -128,13 +156,24 @@ struct MeetingHistory: View {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .task {
+        .onDisappear { workspace.historyMessage = nil }
+        .task(id: retry) {
             let directory = workspace.meetingsDirectory
-            let scan = Task.detached(priority: .userInitiated) { try SavedMeeting.load(from: directory) }
+            let scan = Task.detached(priority: .userInitiated) { try SavedMeeting.scan(from: directory) }
             do {
-                items = try await withTaskCancellationHandler { try await scan.value } onCancel: { scan.cancel() }
+                let result = try await withTaskCancellationHandler { try await scan.value } onCancel: { scan.cancel() }
+                try Task.checkCancellation()
+                dismissed = false
+                items = result.items
+                let count = result.unreadable.count
+                problem = count == 0 ? nil : "\(count) unreadable meeting \(count == 1 ? "file" : "files") in \(directory.path)\n" + result.unreadable.joined(separator: "\n")
             } catch is CancellationError {
-            } catch { failed = true }
+            } catch {
+                guard !Task.isCancelled else { return }
+                dismissed = false
+                items = []
+                problem = "Couldn’t open \(directory.path)\n\(error.localizedDescription)"
+            }
         }
     }
 }

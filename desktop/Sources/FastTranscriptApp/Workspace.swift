@@ -96,7 +96,15 @@ final class Workspace {
         !meeting.isActive && operation == nil && (showingHome || !hasDocument)
     }
 
+    var historyMessage: String?
     var calendar: CalendarStatus?
+    enum Setting: String, CaseIterable {
+        case agents = "Agents", calendar = "Calendar", automatic = "Automatic recording"
+    }
+    private(set) var refreshFailures: [Setting: String] = [:]
+    private(set) var refreshing: Set<Setting> = []
+    var settingsIssueDismissed = false
+
     @ObservationIgnored private var controlJobs: [UUID: (process: CLIProcess, task: Task<Data, Error>)] = [:]
     @ObservationIgnored private let controlEnvironment: [String: String]?
     let dictation = DictationController()
@@ -106,6 +114,7 @@ final class Workspace {
     var meetingIndicatorVisible = true
     @ObservationIgnored private var shuttingDown = false
     private var shortcut: DictationShortcut?
+    private(set) var shortcutAttempted = false
     var shortcutLabel: String? { shortcut?.label }
     let find = DocumentFind()
     let paste: DictationPaste
@@ -185,8 +194,11 @@ final class Workspace {
         automatic.onReservationExpired = { [weak self] in self?.meeting.endAutomatic() }
         automatic.onEnded = { [weak self] message in
             guard let self else { return }
-            meeting.endAutomatic(error: message)
-            if let message, !shuttingDown { error = message }
+            if meeting.ownsAutomaticSession {
+                meeting.endAutomatic(error: message)
+            } else if let message, !shuttingDown {
+                error = message
+            }
         }
     }
 
@@ -238,14 +250,41 @@ final class Workspace {
         models = catalog
     }
 
-    func refreshAgents() async {
-        let catalog = try? await JSONDecoder().decode(AgentCatalog.self, from: control(["agents", "--json"]))
-        agents = catalog?.version == 1 ? catalog : nil
+    func refreshAgents() async { await refresh(.agents) }
+    func refreshCalendar() async { await refresh(.calendar) }
+    func refreshAutomaticMeetings() async { await refresh(.automatic) }
+
+    /// A failed refresh preserves the last confirmed value. Passive status reads
+    /// never restart a failed watcher or request calendar permission.
+    func refresh(_ setting: Setting) async {
+        guard installation != nil, !shuttingDown, refreshing.insert(setting).inserted else { return }
+        defer { refreshing.remove(setting) }
+        do {
+            switch setting {
+            case .agents:
+                let catalog = try JSONDecoder().decode(AgentCatalog.self, from: await control(["agents", "--json"]))
+                guard catalog.version == 1 else { throw ClientError("Unsupported agent catalog. Update the app.") }
+                agents = catalog
+            case .calendar:
+                let result = try JSONDecoder().decode(CalendarStatus.self, from: await control(["calendar", "status", "--json"]))
+                guard result.version == 1 else { throw ClientError("Unsupported calendar response. Update the app.") }
+                calendar = result
+            case .automatic:
+                let data = try await control(["meeting", "auto", "status", "--json"])
+                let result = try JSONDecoder().decode(AutomaticMeetingPreference.self, from: data)
+                guard result.version == 1 else { throw ClientError("Unsupported recording preference. Update the app.") }
+                automaticMeetingsEnabled = result.enabled
+            }
+            refreshFailures[setting] = nil
+        } catch {
+            guard !shuttingDown else { return }
+            refreshFailures[setting] = error.localizedDescription
+            settingsIssueDismissed = false
+        }
     }
 
-    func refreshCalendar() async {
-        let state = try? await JSONDecoder().decode(CalendarStatus.self, from: control(["calendar", "status", "--json"]))
-        calendar = state?.version == 1 ? state : nil
+    func retrySettings() async {
+        for setting in Setting.allCases where refreshFailures[setting] != nil { await refresh(setting) }
     }
 
     /// The existing CLI inventories local calendars; this never requests access.
@@ -254,15 +293,8 @@ final class Workspace {
         guard state.version == 1 else { throw ClientError("Unsupported calendar response. Update the app.") }
         guard !shuttingDown, !Task.isCancelled else { throw CancellationError() }
         calendar = state
+        refreshFailures[.calendar] = nil
         return state
-    }
-
-    /// Refresh is passive: it never restarts a failed/cancelled watch generation.
-    func refreshAutomaticMeetings() async {
-        if let data = try? await control(["meeting", "auto", "status", "--json"]),
-           let preference = try? JSONDecoder().decode(AutomaticMeetingPreference.self, from: data), preference.version == 1 {
-            automaticMeetingsEnabled = preference.enabled
-        }
     }
 
     func setAutomaticMeetings(_ enabled: Bool) {
@@ -275,6 +307,7 @@ final class Workspace {
                 guard !shuttingDown else { return }
                 let preference = try JSONDecoder().decode(AutomaticMeetingPreference.self, from: data)
                 guard preference.version == 1 else { throw ClientError("Unsupported automatic meeting preference.") }
+                refreshFailures[.automatic] = nil
                 automaticMeetingsEnabled = preference.enabled
                 error = nil
                 if preference.enabled { startAutomaticWatcher() }
@@ -328,6 +361,7 @@ final class Workspace {
                 let state = try JSONDecoder().decode(CalendarStatus.self, from: data)
                 guard state.version == 1 else { throw ClientError("Unsupported calendar response. Update the app.") }
                 calendar = state
+                refreshFailures[.calendar] = nil
                 error = nil
                 status = state.name_meetings ? "Calendar meeting names enabled" : "Calendar meeting names disabled"
             } catch {
@@ -478,8 +512,13 @@ final class Workspace {
     }
 
     func registerDictationShortcut() {
+        registerDictationShortcut(using: DictationShortcut.init)
+    }
+
+    func registerDictationShortcut(using register: (@escaping (Bool) -> Void) -> DictationShortcut?) {
         guard shortcut == nil, !shuttingDown else { return }
-        shortcut = DictationShortcut { [weak self] pressed in self?.holdShortcut(pressed) }
+        shortcutAttempted = true
+        shortcut = register { [weak self] pressed in self?.holdShortcut(pressed) }
     }
 
     func holdShortcut(_ pressed: Bool) {
@@ -527,7 +566,7 @@ final class Workspace {
             case .success(nil):
                 section = .history
                 showingHome = true
-                status = "No completed meetings with recognized speech yet."
+                historyMessage = "No completed meeting with speech was found. Choose Transcribe audio on a recording below, or record a new meeting."
             case .failure(let failure):
                 error = failure.localizedDescription
             }
@@ -548,6 +587,7 @@ final class Workspace {
             return
         }
         showingHome = false
+        historyMessage = nil
         meeting.clearPresentation()
         meeting.directory = directory
         completedURL = nil; notesURL = nil; transcript = ""; notes = ""; meetingParagraphs = []; pane = .transcript
@@ -777,7 +817,7 @@ final class Workspace {
             formatter.dateFormat = "yyyy-MM-dd HH-mm-ss"
             parts.append(formatter.string(from: Date(timeIntervalSince1970: Double(millis) / 1000)))
         }
-        let title = meeting.manifest?.calendar_event?.title ?? ""
+        let title = meeting.manifest?.calendar_event?.title.nonempty ?? ""
         let separators = CharacterSet.controlCharacters.union(.whitespacesAndNewlines)
             .union(CharacterSet(charactersIn: "/:\\"))
         let cleaned = title.components(separatedBy: separators).filter { !$0.isEmpty }.joined(separator: " ")

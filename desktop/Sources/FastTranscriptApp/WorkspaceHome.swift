@@ -74,7 +74,7 @@ struct WorkspaceHome<Settings: View>: View {
                 case .meetings: meetings
                 case .transcribe: files
                 case .history: MeetingHistory(workspace: workspace)
-                case .preferences: preferences
+                case .preferences: ScrollView { preferences }
                 }
             }
             .padding(28)
@@ -152,8 +152,29 @@ struct WorkspaceHome<Settings: View>: View {
     }
 
     private var preferences: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Text("Settings").font(.largeTitle.bold())
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Settings").font(.largeTitle.bold())
+                Spacer()
+                Button("Refresh", systemImage: "arrow.clockwise") {
+                    Task {
+                        for setting in Workspace.Setting.allCases { await workspace.refresh(setting) }
+                    }
+                }
+                .disabled(workspace.busy || !workspace.refreshing.isEmpty)
+            }
+            if !workspace.refreshFailures.isEmpty && !workspace.settingsIssueDismissed {
+                let failed = Workspace.Setting.allCases.filter { workspace.refreshFailures[$0] != nil }
+                let names = failed.map(\.rawValue).joined(separator: ", ")
+                let details = failed.compactMap { workspace.refreshFailures[$0] }.joined(separator: "\n")
+                NoticeBanner(kind: .warning, title: "Couldn’t refresh settings",
+                             message: "\(names) · Last known values shown where available.\n\(details)",
+                             guidance: "Retry to check the current settings.",
+                             dismiss: { workspace.settingsIssueDismissed = true }) {
+                    Button("Retry") { Task { await workspace.retrySettings() } }
+                        .disabled(!workspace.refreshing.isEmpty)
+                }
+            }
             LabeledContent("Speech model") { ModelMenu(workspace: workspace) }
             LabeledContent("Notes agent") { NotesAgentMenu(workspace: workspace) }
             LabeledContent("Meeting settings") { settings }

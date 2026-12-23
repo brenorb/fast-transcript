@@ -229,10 +229,15 @@ failure. See [automatic controls and acceptance](automatic-meetings.md#desktop-c
 Meetings opens recording and saved audio. Transcribe accepts a file, link or
 time range. Dropping media and File menu commands work from any idle page.
 Settings contains automatic paste, speech model, notes agent and meeting options.
+If a settings refresh fails, the last confirmed values stay visible. Retry in
+Settings to check the current values. If registration of the global dictation
+shortcut fails, use **Retry shortcut** or **File → Start dictation**.
 Home keeps the current document accessible through Return to transcript.
 Recording and reading use the full window.
 
 History lists meetings from the desktop meetings folder by recording date.
+Unreadable meeting files appear in Details alongside the readable recordings.
+Use **Show folder** to inspect them, then **Retry** to refresh the list.
 Opening a transcript reads the saved result. Transcribe audio runs recognition
 on the selected folder when only the recording remains. File imports and
 dictation clips are outside this meeting history.

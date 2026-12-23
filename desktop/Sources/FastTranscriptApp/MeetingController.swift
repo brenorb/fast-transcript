@@ -76,6 +76,7 @@ final class MeetingController {
     @ObservationIgnored private var externalCancel: (() -> Void)?
     @ObservationIgnored private var externalCompletion: MeetingEvent?
 
+    var ownsAutomaticSession: Bool { externalSession }
     var isActive: Bool { [.starting, .recording, .finishing, .replaying, .cancelling].contains(state) }
     var canStop: Bool { !savedMode && [.starting, .recording].contains(state) }
     var indicatorTitle: String {
