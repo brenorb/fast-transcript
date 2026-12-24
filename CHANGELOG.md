@@ -7,6 +7,8 @@ this version has not been tagged or published as a stable desktop release.
 Native automatic-call/calendar acceptance and signed distribution remain open in
 the [delivery ledger](docs/app-roadmap.md).
 
+- Split long recognition segments into readable SRT/VTT cues: at most two balanced lines of 42 characters and 7 seconds per cue, broken at word boundaries (preferring punctuation), with each piece timed in proportion to its characters.
+
 - Add hold-to-talk dictation, Control–Shift–Space, warm local inference, and native paste through the shared recording CLI.
 - Record local meetings with separate microphone/system tracks, incremental text, durable audio recovery, shared CLI/desktop controls, and a monochrome ✍️ menu-bar icon.
 - Add passive process-attributed call detection, optional local calendar titles, and explicit opt-in automatic recording with shared admission, deduplication, stop and cancellation rules.

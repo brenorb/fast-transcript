@@ -61,7 +61,9 @@ class TranscriptExportCLI(unittest.TestCase):
         original = self.source.read_bytes()
         for format in ['text', 'plain', 'compact', 'speakers', 'srt', 'vtt']:
             output = self.export(self.source, '--format', format, '--stdout').stdout.decode()
-            self.assertEqual(output.count(speech), 1, format)
+            # Subtitle cues wrap long lines, so compare the cue text with line breaks undone.
+            readable = output.replace('\n', ' ') if format in ('srt', 'vtt') else output
+            self.assertEqual(readable.count(speech), 1, format)
             self.assertNotIn('Microphone:', output)
             self.assertNotIn('System:', output)
         document = json.loads(self.export(self.source, '--format', 'json', '--stdout').stdout)
