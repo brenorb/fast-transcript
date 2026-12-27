@@ -603,6 +603,42 @@ class MeetingCLI(unittest.TestCase):
             self.assertIn(b'cannot read meeting manifest', result.stderr)
             self.assertFalse((self.root / 'workers').exists())
 
+    def stop_meeting(self, *args):
+        return subprocess.run([str(fixture.BINARY), 'stop', *args], capture_output=True, text=True, env=self.env, cwd=self.root, timeout=15)
+
+    def test_stop_finishes_the_active_meeting_from_another_process(self):
+        idle = self.stop_meeting()
+        self.assertEqual(idle.returncode, 1)
+        self.assertIn('no meeting is being recorded', idle.stderr)
+        for args in ((), ('--json',)):
+            process = self.spawn('--duration', '30')
+            prefix = self.through(process, 'recording')
+            directory = Path(prefix[-1]['data']['directory']).resolve()
+            stopped = self.stop_meeting(*args)
+            self.assertEqual(stopped.returncode, 0, stopped.stderr)
+            printed = json.loads(stopped.stdout)['transcript'] if args else stopped.stdout.strip()
+            self.assertEqual(Path(printed).resolve(), directory / 'transcript.json')
+            result = json.loads((directory / 'transcript.json').read_text())
+            self.assertEqual(result['meeting']['state'], 'stopped')
+            self.assertEqual(self.finish(process, prefix)[-1]['type'], 'completed')
+            self.assertFalse((directory / '.stop').exists())
+        # The previous session is still named in the lock file, but it is over.
+        self.assertEqual(self.stop_meeting().returncode, 1)
+
+    def test_stop_without_waiting_returns_before_slow_transcription(self):
+        self.env['MEETING_INFERENCE_DELAY'] = '3'
+        process = self.spawn('--duration', '30')
+        prefix = self.through(process, 'recording')
+        directory = Path(prefix[-1]['data']['directory']).resolve()
+        time.sleep(1)
+        began = time.monotonic()
+        stopped = self.stop_meeting('--no-wait')
+        self.assertLess(time.monotonic() - began, 2)
+        self.assertEqual(stopped.returncode, 0, stopped.stderr)
+        self.assertEqual(Path(stopped.stdout.strip()).resolve(), directory)
+        self.assertFalse((directory / 'transcript.json').exists())
+        self.assertEqual(self.finish(process, prefix)[-1]['type'], 'completed')
+
     @unittest.skipUnless(os.name == 'posix', 'POSIX signal supervision')
     def test_first_interrupt_finishes_and_second_interrupt_cancels_owned_workers(self):
         process = self.spawn('--duration', '30')

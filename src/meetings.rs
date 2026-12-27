@@ -37,6 +37,35 @@ pub(crate) struct Options {
     pub(crate) saved_directory: Option<PathBuf>,
 }
 
+/// Finish the active recording from another terminal, script or agent.
+pub(crate) fn stop(wait: bool, json: bool) -> Result<()> {
+    let directory =
+        crate::meeting_store::active_session()?.context("no meeting is being recorded")?;
+    crate::meeting_store::request_stop(&directory)?;
+    let transcript = directory.join("transcript.json");
+    if wait {
+        eprintln!("finishing {}", directory.display());
+        while crate::meeting_store::is_owned(&directory) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        if !transcript.is_file() {
+            bail!(
+                "recording ended without a transcript; its audio is kept. Run fscript meeting transcribe {}",
+                directory.display()
+            );
+        }
+    }
+    let output = if json {
+        serde_json::json!({"version":1,"directory":directory,"transcript":wait.then_some(transcript)})
+            .to_string()
+    } else if wait {
+        transcript.display().to_string()
+    } else {
+        directory.display().to_string()
+    };
+    crate::delivery::write_stdout(&mut io::stdout().lock(), format_args!("{output}\n"))
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Request {
@@ -146,7 +175,7 @@ fn run_session(options: &Options, events: &mut Events) -> Result<()> {
             _ => bail!("meeting control requires start before stop or cancel"),
         }
     }
-    let _live_lease = if options.saved_directory.is_none() {
+    let mut live_lease = if options.saved_directory.is_none() {
         Some(crate::meeting_store::Lock::profile(
             "capture",
             "meeting capture is already active for this profile",
@@ -180,6 +209,9 @@ fn run_session(options: &Options, events: &mut Events) -> Result<()> {
     } else {
         let capture = Capture::start(&directory, options.duration, signalled)?;
         controller.attach(Arc::clone(&capture.stop));
+        if let Some(lease) = &mut live_lease {
+            lease.announce(&directory)?;
+        }
         Some(capture)
     };
     events.send(
@@ -231,7 +263,16 @@ fn run_session(options: &Options, events: &mut Events) -> Result<()> {
     let mut announced = false;
     let mut saved = saved_session.is_some();
     let mut completed = false;
+    let stop_request = directory.join(crate::meeting_store::STOP_REQUEST);
+    let mut stop_checked = Instant::now();
     loop {
+        if capture.is_some() && stop_checked.elapsed() >= Duration::from_millis(100) {
+            stop_checked = Instant::now();
+            if stop_request.exists() {
+                let _ = std::fs::remove_file(&stop_request);
+                controller.finish(false);
+            }
+        }
         if let Some(capture) = &capture {
             while let Ok(notice) = capture.events.try_recv() {
                 let label = if notice["track"] == "microphone" {

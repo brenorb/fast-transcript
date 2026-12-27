@@ -16,6 +16,7 @@ coverage are documented below and in the [desktop acceptance](desktop-meetings.m
 ```sh
 fscript meeting
 fscript meeting --duration 60 --json
+fscript stop
 fscript meeting --control --json
 fscript meeting status ./meetings/SESSION --json
 fscript meeting recover ./meetings/SESSION --json

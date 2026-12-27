@@ -98,13 +98,17 @@ pub(crate) struct Lock {
 }
 
 impl Lock {
-    pub(crate) fn profile(kind: &str, description: &str) -> Result<Self> {
+    fn profile_path(kind: &str) -> Result<PathBuf> {
         let preferences = crate::meeting_watch::preferences_path();
         let name = preferences
             .file_name()
             .context("meeting preference path has no filename")?
             .to_string_lossy();
-        let path = preferences.with_file_name(format!("{name}.{kind}.lock"));
+        Ok(preferences.with_file_name(format!("{name}.{kind}.lock")))
+    }
+
+    pub(crate) fn profile(kind: &str, description: &str) -> Result<Self> {
+        let path = Self::profile_path(kind)?;
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             std::fs::create_dir_all(parent)?;
         }
@@ -130,6 +134,15 @@ impl Lock {
             let _ = file;
             bail!("meeting ownership requires Unix");
         }
+    }
+
+    /// Name the session this profile lock belongs to, for `fscript stop`.
+    pub(crate) fn announce(&mut self, directory: &Path) -> Result<()> {
+        let owner = serde_json::to_vec(&std::path::absolute(directory)?)?;
+        self._file.set_len(0)?;
+        self._file.seek(SeekFrom::Start(0))?;
+        self._file.write_all(&owner)?;
+        Ok(())
     }
 
     fn acquire(directory: &Path, create: bool) -> Result<Self> {
@@ -169,6 +182,39 @@ impl Drop for Lock {
             }
         }
     }
+}
+
+/// Present while another process has asked the recorder to finish.
+pub(crate) const STOP_REQUEST: &str = ".stop";
+
+/// The session being recorded by this profile, or None when nothing is.
+pub(crate) fn active_session() -> Result<Option<PathBuf>> {
+    // Holding the lock ourselves proves that its last announcement is stale.
+    if Lock::profile("capture", "a meeting is being recorded").is_ok() {
+        return Ok(None);
+    }
+    let owner =
+        std::fs::read(Lock::profile_path("capture")?).context("cannot read the active meeting")?;
+    let directory = serde_json::from_slice(&owner)
+        .context("the active meeting has not started, or was started by an older fscript")?;
+    Ok(Some(directory))
+}
+
+/// Ask the recorder to finish exactly like its own Stop. It owns the session,
+/// so this never signals a process or changes audio.
+pub(crate) fn request_stop(directory: &Path) -> Result<()> {
+    options()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(directory.join(STOP_REQUEST))
+        .context("cannot request the meeting to stop")?;
+    Ok(())
+}
+
+/// A session is owned until its recording and transcription have ended.
+pub(crate) fn is_owned(directory: &Path) -> bool {
+    Lock::acquire(directory, false).is_err()
 }
 
 pub(crate) fn inspect(directory: &Path) -> Result<Manifest> {
