@@ -573,9 +573,12 @@ fn transcribe_meeting(
         None,
         serde_json::json!({"model":loaded.metadata,"load_seconds":loaded.load_seconds}),
     )?;
+    let interrupted = final_frames.map_or_else(Vec::new, |frames| {
+        interrupted_records(directory, &loaded.metadata, frames)
+    });
     let mut tracks = [
-        LiveTrack::new(Track::Microphone)?,
-        LiveTrack::new(Track::System)?,
+        LiveTrack::new(Track::Microphone, &interrupted)?,
+        LiveTrack::new(Track::System, &interrupted)?,
     ];
     let mut publication = Publication::default();
     loop {
@@ -686,7 +689,7 @@ struct LiveTrack {
 }
 
 impl LiveTrack {
-    fn new(track: Track) -> Result<Self> {
+    fn new(track: Track, interrupted: &[crate::transcript::timeline::Record]) -> Result<Self> {
         match std::env::var("FSCRIPT_MEETING_PIPELINE").as_deref() {
             Err(std::env::VarError::NotPresent) | Ok("canonical") => {},
             Ok("legacy") => bail!("the legacy meeting pipeline was removed; use a preserved baseline binary for comparisons"),
@@ -695,7 +698,7 @@ impl LiveTrack {
         Ok(Self {
             track,
             position: 0,
-            schedule: schedule::Schedule::new(track),
+            schedule: schedule::Schedule::resume(track, interrupted),
         })
     }
 
@@ -769,6 +772,34 @@ impl LiveTrack {
             Ok(schedule::Recognition::Decoded(outcome))
         })
     }
+}
+
+/// Committed recognition from a run that ended before its final transcript.
+/// Meeting audio is append-only, so equal bounds identify equal samples. A
+/// completed session, another model or an unreadable checkpoint starts afresh.
+fn interrupted_records(
+    directory: &Path,
+    model: &crate::types::ModelMetadata,
+    frames: [u64; 2],
+) -> Vec<crate::transcript::timeline::Record> {
+    if directory.join("transcript.json").exists() {
+        return Vec::new();
+    }
+    let Some(result) = std::fs::read(directory.join("transcript.partial.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<BenchmarkResult>(&bytes).ok())
+    else {
+        return Vec::new();
+    };
+    if result.model.as_ref() != Some(model) {
+        return Vec::new();
+    }
+    let mut records = result.timeline.map_or_else(Vec::new, |t| t.records);
+    records.retain(|r| {
+        r.state == crate::transcript::timeline::RecordState::Committed
+            && r.core_end_frame <= frames[r.source_id.index()]
+    });
+    records
 }
 
 fn snapshot(
@@ -913,9 +944,11 @@ fn publish(
 ) -> Result<()> {
     let (changes, reading_changes) =
         update_canonical(tracks, publication, options.args.clean_output)?;
-    if publication
-        .checkpoint
-        .is_none_or(|(saved, _)| saved.elapsed() >= Duration::from_secs(5))
+    // Keep a fuller earlier checkpoint until this run has caught up with it.
+    if tracks.iter().all(|track| track.schedule.caught_up())
+        && publication
+            .checkpoint
+            .is_none_or(|(saved, _)| saved.elapsed() >= Duration::from_secs(5))
     {
         let projection = publication.reading.as_ref().unwrap().projection();
         let mut result = snapshot(options, directory, tracks, loaded, false, &projection)?;
@@ -1036,7 +1069,7 @@ mod tests {
                 .collect();
             writer.append(Track::Microphone, 0, &samples).unwrap();
             writer.finish().unwrap();
-            let mut track = LiveTrack::new(Track::Microphone).unwrap();
+            let mut track = LiveTrack::new(Track::Microphone, &[]).unwrap();
             let mut loaded = engine();
             while track.position < length as u64 {
                 random = random.wrapping_mul(6364136223846793005).wrapping_add(1);
@@ -1077,8 +1110,8 @@ mod tests {
             .unwrap();
         writer.finish().unwrap();
         let mut tracks = [
-            LiveTrack::new(Track::Microphone).unwrap(),
-            LiveTrack::new(Track::System).unwrap(),
+            LiveTrack::new(Track::Microphone, &[]).unwrap(),
+            LiveTrack::new(Track::System, &[]).unwrap(),
         ];
         let mut loaded = engine();
         while tracks[0].position < 3 * crate::SAMPLE_RATE as u64 {

@@ -125,7 +125,7 @@ pub(crate) struct TranscriptSegment {
     pub(crate) speaker: Option<String>,
 }
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, PartialEq, Serialize)]
 pub(crate) struct ModelMetadata {
     pub(crate) name: String,
     pub(crate) source_url: String,
