@@ -66,8 +66,14 @@ pub(crate) fn run(
         command.process_group(0);
         if finish_on_interrupt {
             // Queue an early finish signal until the worker installs its handler.
+            // Only the supervisor interprets SIGINT: name-based tools such as
+            // `pkill -INT fscript` also reach the workers, which inherit this
+            // and would otherwise die before the transcript is finished.
             unsafe {
                 command.pre_exec(|| {
+                    if libc::signal(libc::SIGINT, libc::SIG_IGN) == libc::SIG_ERR {
+                        return Err(std::io::Error::last_os_error());
+                    }
                     let mut mask: libc::sigset_t = std::mem::zeroed();
                     libc::sigemptyset(&mut mask);
                     libc::sigaddset(&mut mask, libc::SIGUSR1);
