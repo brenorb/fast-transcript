@@ -97,6 +97,12 @@ ongoing arrival beyond the eight-second window and two-second holdback.
 It requires a cue ending after nine seconds; a new cue can legitimately start
 before eight seconds because the recognizer retains half a second of left context.
 
+Saved audio is already complete, so speaker detection reads it independently of
+recognition. Meanwhile the microphone, a single local voice, is recognized behind
+the confirmed cursor, and `transcript.partial.json` advances with it. System audio
+follows once its speaker boundaries are final. A stalled or failed detector lifts
+this limit.
+
 The local pinned-model gate passed with confirmed-prefix comparisons enabled:
 both voices remained persistent before Finish, and one-second versus half-second
 arrivals agreed on 279/280 sampled timeline points. This validates the tested

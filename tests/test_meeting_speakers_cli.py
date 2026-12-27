@@ -30,11 +30,13 @@ for line in sys.stdin:
         assert 0<len(request['samples'])<=16000
         with open(os.environ['SPEAKER_AUDIO_LOG'], 'a') as log: log.write(json.dumps([position,len(request['samples'])])+'\n')
         position+=len(request['samples'])
+        time.sleep(float(os.environ.get('SPEAKER_DELAY', 0)))
     duration=position/16000
     turns=[dict(start_s=0,end_s=min(2,duration),speaker='Speaker 1')]
     if duration>2: turns.append(dict(start_s=2,end_s=duration,speaker='Speaker 2'))
     turns=[t for t in turns if t['end_s']>t['start_s']]
-    print(json.dumps(dict(version=1,type='completed' if finish else 'update',processed_frames=position,replace_from_s=0,turns=turns)), flush=True)
+    confirmed=dict(confirmed_frames=position) if os.environ.get('SPEAKER_CONFIRM') else {}
+    print(json.dumps(dict(version=1,type='completed' if finish else 'update',processed_frames=position,replace_from_s=0,turns=turns,**confirmed)), flush=True)
     if finish: break
 '''
 
@@ -139,6 +141,43 @@ class MeetingSpeakersCLI(unittest.TestCase):
             result = replay_events[-1]['data']['result']
             self.assertEqual(result['speaker_diarization']['detected_speaker_count'], 2)
             self.assertEqual({s.get('speaker') for s in result['conversation']['segments']}, {'Speaker 1', 'Speaker 2'})
+
+    def replay_saved_audio(self, **environment):
+        process = self.meeting.spawn('--duration', 3)
+        events = self.meeting.through(process, 'completed')
+        self.assertEqual(process.wait(timeout=5), 0)
+        directory = Path(events[-1]['data']['directory'])
+        manifest_path = directory / 'meeting.json'
+        manifest = json.loads(manifest_path.read_text())
+        manifest['track_frames'] = [150 * 16000, 130 * 16000 + 123]
+        manifest_path.write_text(json.dumps(manifest))
+        for name, frames in zip(('microphone.pcm', 'system.pcm'), manifest['track_frames']):
+            (directory / name).write_bytes(b'\x01\x02' * frames)
+        self.env.update(SYSTEM_ONLY='1', SPEAKER_CONFIRM='1', **environment)
+        replay = subprocess.run([str(meeting_tests.fixture.BINARY), 'meeting', 'transcribe', str(directory),
+                                 '--model', 'ultra', '--json'], env=self.env, cwd=self.root,
+                                capture_output=True, text=True, timeout=30)
+        self.assertEqual(replay.returncode, 0, replay.stderr)
+        return manifest, [json.loads(line) for line in replay.stdout.splitlines()]
+
+    def test_saved_microphone_is_recognized_while_speaker_detection_is_still_running(self):
+        manifest, replay_events = self.replay_saved_audio(SPEAKER_DELAY='0.05')
+        updates = [e['data']['timeline_changes']['upsert'] for e in replay_events if e['type'] == 'update']
+        first_system = next(i for i, u in enumerate(updates) if any(r['source_id'] == 'system' for r in u))
+        early = [r for u in updates[:first_system] for r in u]
+        # Local speech does not wait for detection. Remote speech does, because
+        # its boundaries may still change, and is then published in steps.
+        self.assertGreaterEqual(max((r['core_end_frame'] for r in early), default=0), 48 * 16000)
+        self.assertGreater(sum(any(r['source_id'] == 'system' for r in u) for u in updates), 2)
+        timeline = replay_events[-1]['data']['result']['timeline']
+        self.assertEqual(timeline['source_frames'],
+                         dict(zip(('microphone', 'system'), manifest['track_frames'])))
+
+    def test_speakers_survive_detection_ending_during_recognition(self):
+        # The helper answers everything and exits while the caller is still busy.
+        _, replay_events = self.replay_saved_audio(MEETING_INFERENCE_DELAY='0.1')
+        self.assertNotIn('Speaker labels unavailable', json.dumps(replay_events))
+        self.assertIn('speaker_diarization', replay_events[-1]['data']['result'])
 
     @unittest.skipUnless(sys.platform == 'darwin', 'Default native-worker discovery is macOS-specific')
     def test_a_public_fscript_symlink_finds_the_private_worker_beside_its_actual_binary(self):

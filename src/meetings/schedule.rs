@@ -42,6 +42,8 @@ pub(super) struct Schedule {
     // Coalesced transport changes since publication, not a second transcript.
     pending: BTreeMap<String, Option<Record>>,
     published_draft: BTreeSet<String>,
+    /// Saved audio skips the revisable tail, which would be recognized again.
+    pub skip_draft: bool,
 }
 
 impl Schedule {
@@ -59,6 +61,7 @@ impl Schedule {
             revision: 0,
             pending: BTreeMap::new(),
             published_draft: BTreeSet::new(),
+            skip_draft: false,
         }
     }
     /// Stable coverage is supplied by the caller. Commit only a closed speaker
@@ -107,7 +110,11 @@ impl Schedule {
             self.pending.insert(span.id.clone(), Some(span.clone()));
             self.committed.push(span);
         }
-        let end = available.min(self.through.saturating_add(WINDOW));
+        let end = if self.skip_draft {
+            self.through
+        } else {
+            available.min(self.through.saturating_add(WINDOW))
+        };
         for mut span in self.partition(self.through, end, available, turns)? {
             self.recognize(&mut span, &mut decode)?;
             if let Some(old) = previous_draft.iter().find(|old| old.id == span.id) {

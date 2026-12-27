@@ -7,6 +7,7 @@ this version has not been tagged or published as a stable desktop release.
 Native automatic-call/calendar acceptance and signed distribution remain open in
 the [delivery ledger](docs/app-roadmap.md).
 
+- Transcribe saved microphone audio while speaker detection is still running, with partial checkpoints throughout.
 - Finish the transcript when SIGINT reaches meeting or recording workers as well as their supervisor.
 - Add hold-to-talk dictation, Control–Shift–Space, warm local inference, and native paste through the shared recording CLI.
 - Record local meetings with separate microphone/system tracks, incremental text, durable audio recovery, shared CLI/desktop controls, and a monochrome ✍️ menu-bar icon.
