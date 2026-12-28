@@ -1,0 +1,89 @@
+namespace fscript
+
+priv fn execute(program: str, args: Vec<str>) -> str needs { std.sys.Process } fails { std.sys.IoError, Problem } {
+    let cmd = std.sys.command(program)
+    cmd.args = args.clone()
+    let result = std.sys.Process.run_status(cmd)?
+    if result.status != (std.sys.Exit.Code { code: 0 }) {
+        fail Problem { message: "$program failed: ${result.stderr}" }
+    }
+    result.stdout
+}
+
+priv fn prepare(o: Options, tmp: str) -> str needs { std.sys.Process, std.sys.Fs, std.sys.Env }
+    fails { std.sys.IoError, Problem } {
+    if o.input.starts_with("https://") || o.input.starts_with("http://") {
+        let dest = "$tmp/source.media"
+        let tool = std.sys.Env.var("FSCRIPT_YT_DLP_BINARY") ?? "yt-dlp"
+        let _ = execute(tool,["--ignore-config","--no-playlist","-f","bestaudio/best","-o",dest.clone(),"--",o.input.clone()])?
+        return dest
+    }
+    if o.input == "-" { return "-" }
+    let path = std.sys.Fs.resolve(o.input)?
+    if !std.sys.Fs.exists(path)? { fail Problem { message: "input does not exist: $path" } }
+    path
+}
+
+@derive(std.Json)
+priv struct Turn {
+    startTimeSeconds: f64
+    endTimeSeconds: f64
+    speakerId: str = ""
+    speaker: str = ""
+}
+
+@derive(std.Json)
+priv struct Speakers { segments: Vec<Turn> }
+
+priv fn assign(mut segments: Vec<Segment>, turns: Vec<Turn>, offset: f64) {
+    for i in 0..segments.len() {
+        let scores = Map.new<str,f64>()
+        let best = 0.0
+        for turn in turns {
+            let speaker = if turn.speakerId.is_empty() { turn.speaker.clone() } else { turn.speakerId.clone() }
+            let a = std.num.max(segments[i].start_s,offset+turn.startTimeSeconds)
+            let b = std.num.min(segments[i].end_s,offset+turn.endTimeSeconds)
+            if a >= b || speaker.is_empty() { continue }
+            let total = (scores.get(speaker) ?? 0.0) + (b-a)
+            scores.insert(speaker.clone(),total)
+            if total > best { segments[i].speaker = speaker.clone(); best = total }
+        }
+    }
+}
+
+priv fn label_speakers(o: Options, tmp: str, path: str, offset: f64, mut r: Transcript)
+    needs { std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, Problem, std.Malformed, std.json.Bad } {
+    if o.backend == "none" { return }
+    let name = std.sys.Env.var("FSCRIPT_DIARIZATION_BINARY") ?? "fluidaudiocli"
+    let .Some(tool) = std.sys.which(name,.AllowScripts) else {
+        if o.backend == "auto" {
+            std.sys.Stdio.eprintln("warning: FluidAudio not found, omitting speaker labels")
+            return
+        }
+        fail Problem { message: "speaker diarization requires $name" }
+    }
+    let wav = "$tmp/selected.wav"
+    let out = "$tmp/speakers.json"
+    let _ = execute("ffmpeg",["-nostdin","-v","error","-i",path.clone(),"-ss","$offset","-t","${r.audio_seconds}","-vn","-ar","16000","-ac","1",wav.clone()])?
+    let args: Vec<str> = if o.backend == "lseend-dihard3" {
+        ["lseend",wav.clone(),"--variant","dihard3","--output",out.clone()]
+    } else {
+        ["process",wav.clone(),"--mode","offline","--output",out.clone()]
+    }
+    if !o.speakers.is_empty() { args.push("--num-speakers"); args.push(o.speakers.clone()) }
+    if !o.threshold.is_empty() { args.push("--threshold"); args.push(o.threshold.clone()) }
+    let _ = execute(tool,args)?
+    let result = std.json.decode<Speakers>(std.sys.Fs.read_text(out)?)?
+    assign(mut r.segments,result.segments,offset)
+}
+
+test "sum speaker overlap in the selected source interval" {
+    let lines: Vec<Segment> = [Segment { start_s: 10.0, end_s: 15.0, text: "test" }]
+    assign(mut lines,[
+        Turn { speakerId:"A", startTimeSeconds:0.0, endTimeSeconds:1.0 },
+        Turn { speakerId:"B", startTimeSeconds:1.0, endTimeSeconds:3.0 },
+        Turn { speakerId:"A", startTimeSeconds:3.0, endTimeSeconds:5.0 }
+    ],10.0)
+    assert lines[0].speaker == "A"
+}

@@ -1,0 +1,12 @@
+Package {
+    name: "fscript"
+    version: "0.1.0"
+    entry: "fscript.main"
+    ffi: Ffi {
+        symbols: ["ft_*"]
+        macos: Link {
+            lib_dirs: ["build/lib"]
+            libs: ["tensors", "c++"]
+        }
+    }
+}

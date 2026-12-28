@@ -1,0 +1,87 @@
+namespace fscript
+
+priv fn run(o: Options) needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env, Graphs }
+    fails { std.sys.IoError, std.Malformed, Problem, std.json.Bad } {
+    if o.export_only {
+        let r = std.json.decode<Transcript>(std.sys.Fs.read_text(o.input)?)?
+        let _ = deliver(o,r)?
+        return
+    }
+    let jsonl = o.stream && o.format == "json"
+    let wall = std.sys.Clock.now()
+    if jsonl { event(0,"started","{\"input_source\":${std.json.encode(o.input)}}")? }
+    let base = "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support/fast-transcript/models/parakeet-tdt-0.6b-v3-int8"
+    let dir = if o.dir.is_empty() { std.sys.Env.var("FSCRIPT_MODEL_DIR") ?? base.clone() } else { o.dir.clone() }
+    let offset = o.start
+    let tmp = std.r#test.TempDir.with_prefix("fscript")?
+    defer tmp.close_quiet()
+    let path = prepare(o,tmp.path())?
+    if dir == base && !std.sys.Fs.exists("$dir/vocab.txt")? {
+        let root = std.path.parent(std.sys.Process.self_path()?) ?? "."
+        let _ = execute("/bin/sh",["$root/model.sh"])?
+    }
+    let start = std.sys.Clock.now()
+    if !o.quiet { std.sys.Stdio.eprintln("Loading Parakeet v3 on CPU…") }
+    let vocab = vocabulary(std.sys.Fs.read_text("$dir/vocab.txt")?)?
+    if Graphs.load(dir) < 0 { fail Problem { message: "could not load Parakeet from $dir" } }
+    defer Graphs.close()
+    let r = Transcript {
+        input_source: o.input.clone(), model_dir: dir.clone(), audio_path: o.input.clone(),
+        chunk_seconds: o.chunk, chunk_overlap_seconds: o.overlap, load_seconds: elapsed(start),
+    }
+    let child = launch(o,path,mut offset)?
+    try {
+        if jsonl { event(1,"ready","{\"model\":${std.json.encode(r.model)},\"source_start_s\":$offset,\"model_ready_seconds\":${r.load_seconds}}")? }
+        decode(mut child,mut r,o,vocab,offset)?
+    } catch {
+        Problem { message } => { child.abort(); fail Problem { message: message.clone() } },
+        std.sys.IoError { path, kind } => { child.abort(); fail std.sys.IoError { path: path.clone(), kind: kind } },
+    }
+    if child.close_exit()? != (std.sys.Exit.Code { code: 0 }) { fail Problem { message: "media decoding failed" } }
+    r.total_inside_seconds = r.load_seconds + r.transcribe_seconds
+    r.realtime_speedup = r.audio_seconds/r.total_inside_seconds
+    r.seconds_per_audio_second = r.total_inside_seconds/r.audio_seconds
+    label_speakers(o,tmp.path(),path,offset,mut r)?
+    let saved_path = deliver(o,r)?
+    if jsonl {
+        let saved = if saved_path.is_empty() { "null" } else { std.json.encode(saved_path) }
+        event(r.chunk_count+2,"completed","{\"result\":${std.json.encode(r)},\"output_path\":$saved,\"metrics\":{\"wall_seconds\":${elapsed(wall)},\"model_ready_seconds\":${r.load_seconds}}}")?
+    } else if o.stream { std.sys.Stdio.write_out("\n")? }
+}
+
+priv fn help() -> str {
+    """
+Fast Transcript • Blood edition
+Usage: fscript INPUT [OUTPUT] [OPTIONS]
+       fscript export TRANSCRIPT.json --format srt --stdout
+
+  --text[=plain|compact|timestamps]  --json  --srt  --vtt
+  --stream              incremental text or JSONL
+  --start TIME --end TIME | --last TIME  (seconds, MM:SS, HH:MM:SS)
+  --chunk SECONDS --overlap SECONDS      (120 and 2 by default)
+  --model-dir PATH      local Parakeet TDT v3 int8 ONNX bundle
+  --stdout | -o PATH    '-' for stdin or stdout
+  --quiet  --raw  --no-diarization
+"""
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, Graphs } {
+        let args = std.os.args()
+        try {
+            if args.is_empty() || args[0] == "help" || args[0] == "--help" || args[0] == "-h" {
+                std.sys.Stdio.write_out(help())?
+            } else if args[0] == "--version" || args[0] == "-V" {
+                std.sys.Stdio.write_out("fscript 0.1.0 (Blood)\n")?
+            } else {
+                run(options(args)?)?
+            }
+            0
+        } catch {
+            Problem { message } => { std.sys.Stdio.eprintln("error: $message"); 1 },
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("error: $path ($kind)"); 1 },
+            std.Malformed { .. } => { std.sys.Stdio.eprintln("error: expected UTF-8"); 1 },
+            std.json.Bad { at, .. } => { std.sys.Stdio.eprintln("error: invalid transcript near byte $at"); 1 },
+        }
+    }
+}

@@ -1,0 +1,123 @@
+namespace fscript
+
+priv fn elapsed(from_ns: u64) -> f64 needs { std.sys.Clock } {
+    (std.sys.Clock.now() - from_ns).to_f64() / 1000000000.0
+}
+
+priv fn event(sequence: u64, kind: str, data: str) needs { std.sys.Stdio, std.sys.Process } fails { std.sys.IoError } {
+    let pid = std.sys.Process.pid()
+    std.sys.Stdio.write_out("{\"version\":1,\"job_id\":\"blood-$pid\",\"sequence\":$sequence,\"type\":\"$kind\",\"data\":$data}\n")?
+}
+
+priv fn launch(o: Options, path: str, mut offset: f64) -> std.sys.IoChild
+    needs { std.sys.Process } fails { Problem, std.sys.IoError } {
+    let input = if path == "-" { "pipe:0" } else { path.clone() }
+    if o.last > 0.0 {
+        if o.input == "-" { fail Problem { message: "--last needs seekable input" } }
+        let probe = std.sys.command("ffprobe")
+        probe.args = ["-v","error","-show_entries","format=duration","-of","csv=p=0",path.clone()]
+        let output = std.sys.Process.run_status(probe)?
+        let duration = std.num.parse_f64(output.stdout.trim()) ?? -1.0
+        if !(duration > 0.0 && duration < 1000000000.0) { fail Problem { message: "cannot determine media duration" } }
+        offset = std.num.max(0.0, duration-o.last)
+    }
+    let cmd = std.sys.command("ffmpeg")
+    cmd.args = ["-nostdin","-v","error","-xerror","-i",input.clone()]
+    if offset > 0.0 { cmd.args.push("-ss"); cmd.args.push("$offset") }
+    if o.end > 0.0 { cmd.args.push("-t"); cmd.args.push("${o.end-offset}") }
+    for a in ["-vn","-ar","16000","-ac","1","-f","s16le","pipe:1"] { cmd.args.push(a.clone()) }
+    std.sys.spawn_io(cmd, std.sys.SpawnOptions {
+        stdin: if o.input == "-" { .Inherit } else { .Null },
+        stdout: .Capture, stderr: .Inherit, own_group: true, reset_sigpipe: true,
+    })?
+}
+
+priv fn append_word(mut text: str, word: str) {
+    if !text.is_empty() { text.push(" ") }
+    text.push(word)
+}
+
+// Split overlap at its midpoint. Word onsets decide ownership, so the
+// transcript already sent to a streaming client stays a stable prefix.
+priv fn merge(mut r: Transcript, words: Vec<Segment>, base: f64, left: f64, right: f64, clean: bool) -> str {
+    let raw = ""
+    let sentence = ""
+    let first = 0.0
+    let end = 0.0
+    let last = ""
+    let repeats: u64 = 0
+    let at_seam = left > 0.0 && !r.text.is_empty()
+    let tail = if at_seam { r.text.rfind(" ") ?? 0 } else { 0 }
+    let previous = if at_seam { r.text[tail..r.text.len()].trim() } else { "" }
+    for w in words {
+        let word = w.text.trim()
+        if word.is_empty() { continue }
+        append_word(mut raw, word)
+        if w.start_s < left || w.start_s >= right { continue }
+        if at_seam {
+            at_seam = false
+            if w.start_s < left + 0.24 && previous == word { continue }
+        }
+        if last == word { repeats += 1 } else { last = word.clone(); repeats = 1 }
+        if clean && repeats >= 4 && word.len() <= 3 { continue }
+        if sentence.is_empty() { first = base + w.start_s }
+        append_word(mut sentence,word)
+        append_word(mut r.text,word)
+        end = base + std.num.min(right,w.end_s)
+        if word.ends_with(".") || word.ends_with("!") || word.ends_with("?") || end-first >= 12.0 {
+            r.segments.push(Segment { start_s: first, end_s: end, text: sentence.clone() })
+            sentence = ""
+        }
+    }
+    if !sentence.is_empty() { r.segments.push(Segment { start_s: first, end_s: end, text: sentence.clone() }) }
+    raw
+}
+
+priv fn decode(mut child: std.sys.IoChild, mut r: Transcript, o: Options, vocab: Vec<str>, offset: f64)
+    needs { Graphs, std.sys.Clock, std.sys.Stdio, std.sys.Process } fails { std.sys.IoError, Problem } {
+    let pcm = std.bytes.Bytes.new()
+    let block = (o.chunk*16000.0+0.5).to_u64()*2
+    let overlap = (o.overlap*16000.0+0.5).to_u64()*2
+    let pos: u64 = 0
+    let eof = false
+    loop {
+        let width = if o.stream && !o.explicit_chunk && r.text.is_empty() { 64000 } else { block }
+        while pcm.len() <= width && !eof { eof = child.read_stdout_some(mut pcm)? == 0 }
+        let n = std.num.min(width,pcm.len())
+        if n == 0 { fail Problem { message: "no audio in selected interval" } }
+        let final_block = eof && n == pcm.len()
+        let start = offset + pos.to_f64()/32000.0
+        let dur = n.to_f64()/32000.0
+        let prev = r.text.len()
+        let begin = std.sys.Clock.now()
+        let words = recognize(pcm.view_of()[0..n],vocab)?
+        let dt = elapsed(begin)
+        let half = overlap.to_f64()/64000.0
+        let raw = merge(mut r,words,start,if pos == 0 { 0.0 } else { half },if final_block { dur } else { dur-half },o.clean)
+        let chunk = Chunk { index: r.chunk_count, start_s: start, end_s: start+dur, audio_seconds: dur, transcribe_seconds: dt, text: raw.clone() }
+        r.chunk_count += 1
+        r.transcribe_seconds += dt
+        r.audio_seconds = (pos+n).to_f64()/32000.0
+        if o.stream {
+            if o.format == "json" {
+                event(r.chunk_count+1,"update","{\"provisional\":true,\"text\":${std.json.encode(r.text)},\"segments\":${std.json.encode(r.segments)},\"chunk\":${std.json.encode(chunk)}}")?
+            } else {
+                std.sys.Stdio.write_out(r.text[prev..r.text.len()])?
+            }
+        }
+        r.chunks.push(move chunk)
+        if final_block { break }
+        let next = std.bytes.Bytes.new()
+        next.push_bytes(pcm.view_of()[n-overlap..pcm.len()])
+        pcm = move next
+        pos += n-overlap
+    }
+}
+
+test "overlap midpoint owns each onset once" {
+    let w: Vec<Segment> = [Segment { start_s: 0.1, end_s: 1.0, text: "one" }, Segment { start_s: 1.0, end_s: 2.0, text: "two" }]
+    let r = Transcript {}
+    let _ = merge(mut r,w,3.0,0.0,1.0,true)
+    let _ = merge(mut r,w,3.0,1.0,2.0,true)
+    assert r.text == "one two" && r.segments[1].start_s == 4.0
+}

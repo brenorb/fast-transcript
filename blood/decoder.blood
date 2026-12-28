@@ -1,0 +1,86 @@
+namespace fscript
+
+priv extern service Graphs {
+    fn close() = "ft_close"
+    fn load(path: [u8]) -> i64 = "ft_load"
+    fn encode(pcm: [u8]) -> i64 = "ft_encode"
+    fn step(frame: u64, previous: i32, accepted: bool, mut scores: [f32]) -> i64 = "ft_step"
+}
+
+priv struct Problem { message: str }
+
+@derive(std.Json)
+priv struct Segment {
+    start_s: f64
+    end_s: f64
+    text: str
+    @std.Json(omit_empty) speaker: str = ""
+}
+
+priv fn vocabulary(data: str) -> Vec<str> fails { Problem } {
+    let vocab: Vec<str> = []
+    for line in data.lines() {
+        if line.is_empty() { continue }
+        let i = line.rfind(" ") ?? 0
+        if i == 0 || line[i+1..line.len()] != "${vocab.len()}" {
+            fail Problem { message: "invalid vocabulary line $line" }
+        }
+        vocab.push(line[0..i].clone().replace("▁", " "))
+    }
+    if vocab.len() != 8193 || vocab[8192] != "<blk>" {
+        fail Problem { message: "expected Parakeet v3 vocabulary" }
+    }
+    vocab
+}
+
+priv fn argmax(scores: [f32]) -> u64 {
+    let best: u64 = 0
+    for i in 1..scores.len() {
+        if scores[i] >= scores[best] { best = i }
+    }
+    best
+}
+
+// The joint graph predicts the next piece and a candidate recurrent state.
+// Accept the state only on nonblank emissions, with a cap on stalls.
+priv fn recognize(pcm: [u8], vocab: Vec<str>) -> Vec<Segment> needs { Graphs } fails { Problem } {
+    let frames = Graphs.encode(pcm)
+    if frames < 0 { fail Problem { message: "encoder failed" } }
+    let words: Vec<Segment> = []
+    let blank = vocab.len() - 1
+    let previous = blank
+    let emitted: u64 = 0
+    let t: u64 = 0
+    let accept = false
+    let scores = Vec.filled<f32>(vocab.len(), 0.0)
+    let duration = pcm.len().to_f64() / 32000.0
+    while t < frames.to_u64() {
+        if Graphs.step(t, previous.to_i32(), accept, mut scores) < 0 {
+            fail Problem { message: "decoder failed" }
+        }
+        let token = argmax(scores)
+        accept = token != blank
+        if accept {
+            let piece = vocab[token]
+            let at = std.num.clamp(t.to_f64() * 0.08 - 0.25, 0.0, duration)
+            let n = words.len()
+            if n == 0 || piece.starts_with(" ") {
+                if n > 0 { words[n-1].end_s = at }
+                words.push(Segment { start_s: at, end_s: duration, text: piece.trim() })
+            } else {
+                words[n-1].text.push(piece)
+            }
+            previous = token
+            emitted += 1
+        }
+        if token == blank || emitted == 10 {
+            t += 1
+            emitted = 0
+        }
+    }
+    words
+}
+
+test "choose highest score and break ties like Parakeet" {
+    assert argmax([-1.0, 0.0, 0.0, -2.0]) == 2
+}

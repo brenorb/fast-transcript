@@ -1,0 +1,121 @@
+namespace fscript
+
+@derive(std.Json)
+priv struct Chunk {
+    index: u64
+    start_s: f64
+    end_s: f64
+    audio_seconds: f64
+    transcribe_seconds: f64
+    text: str
+}
+
+@derive(std.Json)
+priv struct Metadata {
+    name: str = "parakeet-v3-int8"
+    device: str = "cpu"
+    runtime: str = "onnx"
+}
+
+@derive(std.Json)
+priv struct Transcript {
+    input_source: str = ""
+    audio_path: str = ""
+    prepared_audio_path: str = "pipe:1"
+    used_ffmpeg_normalization: bool = true
+    model_dir: str = ""
+    model: Metadata = Metadata {}
+    used_local_model: bool = true
+    transcript_source: str = "local-audio-local-model"
+    audio_seconds: f64 = 0.0
+    load_seconds: f64 = 0.0
+    transcribe_seconds: f64 = 0.0
+    total_inside_seconds: f64 = 0.0
+    realtime_speedup: f64 = 0.0
+    seconds_per_audio_second: f64 = 0.0
+    chunk_seconds: f64 = 0.0
+    chunk_overlap_seconds: f64 = 0.0
+    chunk_count: u64 = 0
+    chunks: Vec<Chunk> = []
+    segments: Vec<Segment> = []
+    text: str = ""
+}
+
+priv fn pad(n: u64, width: u64) -> str {
+    let s = "$n"
+    while s.len() < width { s = "0$s" }
+    s
+}
+
+priv fn stamp(seconds: f64, sep: str) -> str {
+    let ms = (seconds * 1000.0 + 0.5).to_u64()
+    let t = if sep.is_empty() { seconds.to_u64() } else { ms / 1000 }
+    let clock = "${pad(t/3600,2)}:${pad(t/60%60,2)}:${pad(t%60,2)}"
+    if sep.is_empty() { clock } else { "$clock$sep${pad(ms%1000,3)}" }
+}
+
+priv fn render(r: Transcript, format: str) -> str {
+    if format == "json" { return "${std.json.encode(r)}\n" }
+    if format == "compact" { return "${r.text}\n" }
+    let out = if format == "vtt" { "WEBVTT\n\n" } else { "" }
+    let n: u64 = 0
+    for s in r.segments {
+        if s.text.is_empty() { continue }
+        if format == "srt" || format == "vtt" {
+            if s.start_s >= s.end_s { continue }
+            if n > 0 { out.push("\n") }
+            n += 1
+            let sep = if format == "srt" { "," } else { "." }
+            if format == "srt" { out.push("$n\n") }
+            out.push("${stamp(s.start_s,sep)} --> ${stamp(s.end_s,sep)}\n")
+        } else if format != "plain" {
+            out.push("${stamp(s.start_s,"")} - ")
+        }
+        if !s.speaker.is_empty() { out.push("${s.speaker}: ") }
+        out.push("${s.text}\n")
+    }
+    out
+}
+
+priv fn output_name(input: str, format: str) -> str {
+    let name = std.path.file_name(input) ?? "stdin"
+    let dot = name.rfind(".") ?? 0
+    let stem = if dot == 0 { name.clone() } else { name[0..dot].clone() }
+    match format {
+        "srt" | "vtt" => "$stem.$format",
+        "json" => "$stem.transcript.json",
+        "speakers" => "$stem.speakers.txt",
+        _ => "$stem.txt",
+    }
+}
+
+priv fn deliver(o: Options, r: Transcript) -> str needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, Problem } {
+    if o.output == "-" || (o.output.is_empty() && (o.input == "-" || o.stream)) {
+        if !o.stream { std.sys.Stdio.write_out(render(r,o.format))? }
+        return ""
+    }
+    let name = output_name(o.input, o.format)
+    let path = o.output.clone()
+    if path.is_empty() {
+        path = std.path.join(std.path.parent(o.input) ?? ".",name)
+    } else if path.ends_with("/") || (std.sys.Fs.exists(path)? && std.sys.Fs.stat(path)?.kind == .Dir) {
+        path = std.path.join(path,name)
+    }
+    let full = std.sys.Fs.resolve(path)?
+    if o.input != "-" && full == std.sys.Fs.resolve(o.input)? {
+        fail Problem { message: "output would replace input" }
+    }
+    std.sys.Fs.make_dir_all(std.path.parent(full) ?? ".")?
+    std.sys.Fs.write_atomic(full, render(r,o.format))?
+    if !o.stream { std.sys.Stdio.write_out("$full\n")? }
+    full
+}
+
+test "timestamps round through minute and hour boundaries" {
+    assert stamp(3599.9999, ",") == "01:00:00,000"
+    assert stamp(59.9999, "") == "00:00:59"
+    assert output_name("foo/a.b.wav","json") == "a.b.transcript.json"
+    let r = Transcript { segments: [Segment { start_s: 3.2, end_s: 4.01, text: "Olá!" }] }
+    assert render(r,"srt") == "1\n00:00:03,200 --> 00:00:04,010\nOlá!\n"
+    assert render(r,"vtt") == "WEBVTT\n\n00:00:03.200 --> 00:00:04.010\nOlá!\n"
+}
