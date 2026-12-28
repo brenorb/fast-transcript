@@ -1,0 +1,129 @@
+namespace fscript
+
+@derive(std.Json)
+priv struct Hello {
+    ready: bool
+    device: str
+    model_dir: str
+    load_seconds: f64
+}
+
+@derive(std.Json)
+priv struct Span { start: f64, end: f64, text: str }
+
+@derive(std.Json)
+priv struct Answer { text: str, segments: Vec<Span> = [] }
+
+priv fn receive(mut process: std.sys.IoChild) -> str fails { std.sys.IoError, Problem } {
+    let line = std.bytes.Bytes.new()
+    loop {
+        if process.read_stdout_some(mut line)? == 0 || line.len() > 16777216 {
+            fail Problem { message: "speech worker stopped or exceeded its reply limit" }
+        }
+        if line.view_of()[line.len()-1] == 10 { break }
+    }
+    let text = line.to_str() ?? ""
+    let cursor = std.json.Cursor.new(text)
+    if (try cursor.field("error")) is .Ok(error) {
+        fail Problem { message: error.as_str() ?? "model worker returned an error" }
+    }
+    text
+}
+
+
+priv fn start_worker(o: Options, root: str, mut r: Transcript) -> std.sys.IoChild
+    needs { std.sys.Process, std.sys.Env, std.sys.Fs } fails { std.sys.IoError, Problem } {
+    let photon = o.model != "phonon-2"
+    let repo = if photon { "moondream/${o.model}" } else { "FermionResearch/Phonon-2" }
+    let revision = match o.model {
+        "parakeet-redux" => "af60db939ebab3ca8b95b5983174e669599a2352",
+        "parakeet-ultra" => "510e6f5a1c4619f39c72b083c091476935734e65",
+        _ => "98125795b6dda72f5c6eee9ba33d19815df65dcb18b50a357bf9f73c9935309e",
+    }
+    let cache = std.sys.Env.var("FSCRIPT_RUNTIME_DIR") ?? "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support/fast-transcript/runtimes"
+    let tag = if photon { "sdk-201bd0aa6a5a837c" } else { "sdk-3a2a6c524f7d2e5f" }
+    let py = std.sys.Env.var("FSCRIPT_PYTHON_BINARY") ?? "$cache/$tag/bin/python"
+    let cmd = std.sys.command(py)
+    if std.sys.Env.var("FSCRIPT_PYTHON_BINARY").is_none() && !std.sys.Fs.exists(py)? {
+        cmd = std.sys.command("uv")
+        cmd.args = ["run","--no-project","--python","3.12","--with","torch==2.14.0"]
+        let packages = if photon {
+            "moondream==2.4.1 kestrel==0.8.1 tokenizers==0.23.3"
+        } else {
+            "fermion-research==0.2.3 transformers==5.17.0 soundfile==0.14.0 scipy==1.18.1 zstandard==0.25.0 mlx==0.32.3 mlx-audio==0.5.7 mlx-lm==0.31.3"
+        }
+        for p in packages.split(" ") { cmd.args.push("--with"); cmd.args.push(p.clone()) }
+        cmd.args.push("python")
+    }
+    for arg in ["-u","$root/python_worker.py",repo.clone(),revision.clone(),o.device.clone(),o.dir.clone()] {
+        cmd.args.push(arg.clone())
+    }
+    let process = std.sys.spawn_io(cmd,std.sys.SpawnOptions {
+        stdin:.Pipe, stdout:.Capture, stderr:.Inherit, own_group:true, reset_sigpipe:true,
+    })?
+    errdefer process.abort()
+    let msg = receive(mut process)?
+    let hello = std.json.decode<Hello>(msg) catch {
+        std.json.Bad { .. } => fail Problem { message:"invalid worker startup response" },
+    }
+    if !hello.ready { fail Problem { message:"model worker is not ready" } }
+    r.model_dir = hello.model_dir.clone()
+    r.load_seconds = hello.load_seconds
+    r.model = Metadata { name:o.model.clone(), runtime:if photon { "photon" } else { "phonon" },
+                         device:hello.device.clone(), source_url:"https://huggingface.co/$repo" }
+    move process
+}
+
+priv fn wav(pcm: [u8]) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    b.push_str("RIFF")
+    b.push_u32_le(pcm.len().to_u32()+36)
+    b.push_str("WAVEfmt ")
+    b.push_u32_le(16)
+    b.push_u16_le(1)
+    b.push_u16_le(1)
+    b.push_u32_le(16000)
+    b.push_u32_le(32000)
+    b.push_u16_le(2)
+    b.push_u16_le(16)
+    b.push_str("data")
+    b.push_u32_le(pcm.len().to_u32())
+    b.push_bytes(pcm)
+    std.bytes.Bytes.into_vec(move b)
+}
+
+priv fn infer(mut worker: Option<std.sys.IoChild>, pcm: [u8], vocab: Vec<str>, file: str) -> Vec<Segment>
+    needs { std.sys.Fs, std.sys.Process, Graphs } fails { std.sys.IoError, Problem } {
+    let .Some(process) = std.mem.replace(mut worker,.None) else { return recognize(pcm,vocab)? }
+    errdefer process.abort()
+    std.sys.Fs.write(file,wav(pcm))?
+    process.write_all("{\"audio_path\":${std.json.encode(file)}}\n")?
+    let reply = receive(mut process)?
+    let answer = std.json.decode<Answer>(reply) catch {
+        std.json.Bad { .. } => fail Problem { message:"invalid speech worker transcript" },
+    }
+    let words: Vec<Segment> = []
+    for s in answer.segments {
+        // SDKs can return whole sentences. Avoid losing a complete sentence
+        // when only its opening words fall inside a previous chunk.
+        let pieces = s.text.trim().split(" ")
+        let width = (s.end-s.start)/std.num.max(pieces.len(),1).to_f64()
+        for i in 0..pieces.len() {
+            words.push(Segment { start_s:s.start+width*i.to_f64(), end_s:s.start+width*(i+1).to_f64(), text:pieces[i].clone() })
+        }
+    }
+    if words.is_empty() && !answer.text.is_empty() {
+        words.push(Segment { start_s:0.0, end_s:pcm.len().to_f64()/32000.0, text:answer.text.clone() })
+    }
+    stop(std.mem.replace(mut worker,.Some(move process)))
+    words
+}
+
+priv fn stop(move worker: Option<std.sys.IoChild>) needs { std.sys.Process } {
+    if move worker is .Some(process) { process.abort() }
+}
+
+test "SDK receives signed mono PCM without resampling" {
+    let data = wav([1,2,3,4])
+    assert data.len() == 48 && data[44] == 1 && data[47] == 4
+}

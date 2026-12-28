@@ -1,0 +1,78 @@
+namespace fscript
+
+@derive(std.Json)
+priv struct Saved { model: str }
+
+@derive(std.Json)
+priv struct Preset { name: str, runtime: str, advice: str }
+
+priv fn canonical(name: str) -> str fails { Problem } {
+    match name {
+        "onnx" | "default" | "parakeet-v3-int8" => "parakeet-v3-int8",
+        "redux" | "parakeet-redux" => "parakeet-redux",
+        "ultra" | "parakeet-ultra" => "parakeet-ultra",
+        "phonon" | "phonon-2" => "phonon-2",
+        _ => fail Problem { message: "unknown model $name" },
+    }
+}
+
+priv fn settings() -> str needs { std.sys.Env } {
+    std.sys.Env.var("FSCRIPT_CONFIG_FILE") ?? "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support/fast-transcript/default-model.json"
+}
+
+priv fn preference() -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, Problem, std.Malformed } {
+    let file = settings()
+    if !std.sys.Fs.exists(file)? { return "" }
+    let contents = std.sys.Fs.read_text(file)?
+    let saved = std.json.decode<Saved>(contents) catch {
+        std.json.Bad { .. } => fail Problem { message:"invalid model settings, run fscript models reset" },
+    }
+    canonical(saved.model)?
+}
+
+priv fn models(args: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, Problem, std.Malformed } {
+    let all: Vec<Preset> = [
+        Preset { name:"parakeet-v3-int8", runtime:"onnx", advice:"Native CPU transcription with INT8 weights" },
+        Preset { name:"parakeet-redux", runtime:"photon", advice:"Smaller Photon model" },
+        Preset { name:"parakeet-ultra", runtime:"photon", advice:"Higher accuracy Photon model" },
+        Preset { name:"phonon-2", runtime:"phonon", advice:"Phonon with MLX support" },
+    ]
+    let fields: Vec<str> = []
+    for arg in args {
+        if arg != "--json" && arg != "--quiet" && arg != "-q" { fields.push(arg.clone()) }
+    }
+    let op = match fields[0] {
+        "--set-default-model" => "set",
+        "--get-default-model" => "get",
+        "--reset-default-model" => "reset",
+        _ => fields.get(1) ?? "list",
+    }
+    let n: u64 = if fields[0] == "models" && fields.len() > 1 { 2 } else { 1 }
+    let file = settings()
+    if op == "set" && fields.len() == n+1 {
+        let value = Saved { model:canonical(fields[n])? }
+        std.sys.Fs.make_dir_all(std.path.parent(file) ?? ".")?
+        std.sys.Fs.write_atomic(file,std.json.encode(value))?
+    } else if op == "reset" && fields.len() == n {
+        if std.sys.Fs.exists(file)? { std.sys.Fs.remove(file)? }
+    } else if (op != "list" && op != "get") || fields.len() != n {
+        fail Problem { message:"usage: fscript models [get | set NAME | reset] [--json]" }
+    }
+    let pref = preference()?
+    let effective = if pref.is_empty() { "parakeet-v3-int8" } else { pref.clone() }
+    if args.contains("--json") {
+        let saved = if pref.is_empty() { "null" } else { std.json.encode(pref) }
+        std.sys.Stdio.write_out("{\"version\":1,\"saved_default\":$saved,\"effective_model\":${std.json.encode(effective)},\"environment_override\":null,\"models\":${std.json.encode(all)}}\n")?
+    } else if op == "list" {
+        for m in all { std.sys.Stdio.write_out("${m.name}  ${m.advice}\n")? }
+    } else if op == "get" || !(args.contains("-q") || args.contains("--quiet")) {
+        std.sys.Stdio.write_out("$effective\n")?
+    }
+}
+
+test "model names match sdk presets" {
+    assert canonical("default")? == "parakeet-v3-int8"
+    assert canonical("ultra")? == "parakeet-ultra"
+    assert (try canonical("bogus")).is_err()
+}

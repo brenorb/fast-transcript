@@ -1,0 +1,38 @@
+namespace fscript
+
+// Keep the platform controls in the same foreground process. In particular,
+// Ctrl-C and the recording control pipe must reach the process owning capture.
+priv fn is_platform(args: Vec<str>) -> bool {
+    for a in args {
+        match a {
+            "--quiet" | "-q" | "--json" => continue,
+            "notes" | "agents" | "calls" | "meeting" | "calendar" | "record"
+                | "permissions" | "skill" | "--manual" | "--man-page" => return true,
+            "export" => return args.contains("--copy") || args.contains("--paste-target")
+                || args.contains("--help") || args.contains("markdown"),
+            _ => return false,
+        }
+    }
+    false
+}
+
+priv fn platform(args: Vec<str>) needs { std.sys.Process, std.sys.Env, std.sys.ProcSys }
+    fails { std.sys.IoError, std.Malformed, Problem } {
+    let folder = std.path.parent(std.sys.Process.self_path()?) ?? "."
+    let file = "$folder/fscript-platform"
+    let argv: Vec<str> = [file.clone()]
+    for arg in args { argv.push(arg.clone()) }
+    let env = std.sys.EnvMap.from(std.sys.Env.vars())?
+    std.sys.exec_replace(file, argv, env) catch {
+        std.os.Errno { .. } => fail Problem { message: "this command needs the platform helper. Run ./build.sh --with-platform" },
+    }
+}
+
+test "platform commands respect literal paths" {
+    assert is_platform(["--json","meeting","watch"])
+    assert is_platform(["export","notes.md","--format","markdown"])
+    assert !is_platform(["export","recording.json","--format","vtt"])
+    assert !is_platform(["--","meeting"])
+    assert !is_platform(["record.mp3","--stream"])
+    assert !is_platform(["--output","calendar","a.mp3"])
+}

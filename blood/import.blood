@@ -1,0 +1,52 @@
+namespace fscript
+
+@derive(std.Json)
+priv struct Completion { result: Transcript }
+
+@derive(std.Json)
+priv struct FinalEvent { data: Completion }
+
+// Accept a saved document or the complete sequence from --stream --json.
+// Reject interrupted streams, even when the last update contains usable text.
+priv fn document(source: str) -> Transcript fails { Problem, std.json.Bad } {
+    if (try std.json.Cursor.new(source).field("text")) is .Ok(_) {
+        return std.json.decode<Transcript>(source)?
+    }
+    let id = ""
+    let next: u64 = 0
+    let done = false
+    let result = Transcript {}
+    for line in source.split("\n") {
+        if line.trim().is_empty() { continue }
+        let row = std.json.Cursor.new(line)
+        let job = row.field("job_id")?.as_str()?
+        let kind = row.field("type")?.as_str()?
+        if next == 0 { id = job.clone() }
+        if done || id.is_empty() || job != id || row.field("version")?.as_u64()? != 1
+            || row.field("sequence")?.as_u64()? != next || (next == 0) != (kind == "started") {
+            fail Problem { message:"invalid event order or job ID" }
+        }
+        match kind {
+            "started" | "ready" | "update" => {},
+            "completed" => {
+                let _ = row.field("data")?.field("result")?.field("text")?
+                result = std.json.decode<FinalEvent>(line)?.data.result.clone()
+                done = true
+            },
+            _ => fail Problem { message: "cannot export event '$kind'" },
+        }
+        next += 1
+    }
+    if !done { fail Problem { message:"expected a completed transcript" } }
+    result
+}
+
+test "import only complete, ordered transcript streams" {
+    let start = "{\"version\":1,\"type\":\"started\",\"job_id\":\"a\",\"sequence\":0,\"data\":{}}"
+    let end = "{\"version\":1,\"type\":\"completed\",\"job_id\":\"a\",\"sequence\":1,\"data\":{\"result\":{\"text\":\"done\"}}}"
+    assert document("$start\n$end\n")?.text == "done"
+    for data in [start.clone(),end.clone(),"$start\n$end\n$end","{}"] {
+        let invalid: Option<Transcript> = try document(data)
+        assert invalid.is_none()
+    }
+}

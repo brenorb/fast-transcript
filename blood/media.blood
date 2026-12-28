@@ -18,7 +18,16 @@ priv fn prepare(o: Options, tmp: str) -> str needs { std.sys.Process, std.sys.Fs
         let _ = execute(tool,["--ignore-config","--no-playlist","-f","bestaudio/best","-o",dest.clone(),"--",o.input.clone()])?
         return dest
     }
-    if o.input == "-" { return "-" }
+    if o.input == "-" {
+        let dest = "$tmp/stdin.media"
+        let spool = std.sys.spawn_io(std.sys.command("/bin/cat"),std.sys.SpawnOptions {
+            stdin:.Inherit, stdout:.File { path:dest.clone() }, stderr:.Inherit, own_group:true, reset_sigpipe:true,
+        })?
+        if spool.close_exit()? != (std.sys.Exit.Code { code:0 }) || std.sys.Fs.stat(dest)?.len == 0 {
+            fail Problem { message:"expected media on stdin" }
+        }
+        return dest
+    }
     let path = std.sys.Fs.resolve(o.input)?
     if !std.sys.Fs.exists(path)? { fail Problem { message: "input does not exist: $path" } }
     path

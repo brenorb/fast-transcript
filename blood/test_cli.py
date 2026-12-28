@@ -13,7 +13,7 @@ CLIP = REPO / "tests/fixtures/jfk.wav"
 
 
 def run(*args, data=None, ok=True):
-    p = subprocess.run([CLI, *args], input=data, capture_output=True, timeout=90)
+    p = subprocess.run([CLI, *args], env=dict(os.environ, FSCRIPT_CONFIG_FILE=str(ROOT / "build/unused-test-settings.json")), input=data, capture_output=True, timeout=90)
     if (p.returncode == 0) != ok:
         raise AssertionError((p.returncode, p.stdout, p.stderr))
     return p.stdout.decode()
@@ -22,9 +22,26 @@ def run(*args, data=None, ok=True):
 class Transcription(unittest.TestCase):
     def test_errors(self):
         for flags in (["--end", "0"], ["--chunk", "3", "--overlap", "3"],
-                      ["--unknown"], ["--start", "4", "--end", "3"],
+                      ["--unknown"], ["--srt", "--json"], ["--last", "5", "--start", "0"], ["--start", "4", "--end", "3"],
                       ["--start", "nan"], ["--last", "-1"]):
             self.assertFalse(run(CLIP, *flags, ok=False))
+
+    def test_models(self):
+        with tempfile.TemporaryDirectory() as directory:
+            env = dict(os.environ, FSCRIPT_CONFIG_FILE=str(Path(directory) / "settings.json"))
+            def models(*args):
+                raw = subprocess.check_output([CLI,"models",*args,"--json"], env=env)
+                return json.loads(raw)
+            self.assertEqual(models()["effective_model"], "parakeet-v3-int8")
+            self.assertEqual(models("set","ultra")["saved_default"], "parakeet-ultra")
+            self.assertEqual(models("get")["effective_model"], "parakeet-ultra")
+            self.assertIsNone(models("reset")["saved_default"])
+
+    def test_stream_failure(self):
+        out = run("/does/not/exist.wav", "--stream", "--json", ok=False)
+        events = [json.loads(line) for line in out.splitlines()]
+        self.assertEqual([e["type"] for e in events], ["started","error"])
+        self.assertEqual(events[-1]["sequence"],1)
 
     def test_stdin_and_ranges(self):
         data = CLIP.read_bytes()
@@ -51,18 +68,43 @@ class Transcription(unittest.TestCase):
             self.assertEqual(path.read_bytes(), CLIP.read_bytes())
 
     def test_stream(self):
-        events = [json.loads(line) for line in
-                  run(CLIP, "--stream", "--json", "-D").splitlines()]
+        raw = run(CLIP, "--stream", "--json", "-D")
+        events = [json.loads(line) for line in raw.splitlines()]
         self.assertEqual([e["sequence"] for e in events], list(range(len(events))))
         self.assertEqual(events[0]["type"], "started")
         self.assertEqual(events[1]["type"], "ready")
         self.assertEqual(events[-1]["type"], "completed")
         doc = events[-1]["data"]["result"]
         self.assertGreater(doc["chunk_count"], 1)
+        self.assertIn("fellow americans", doc["text"].lower())
+        self.assertTrue(doc["text"].lower().endswith("for your country."))
         self.assertEqual(events[-2]["data"]["text"], doc["text"])
         self.assertTrue(all(doc["text"].startswith(e["data"]["text"])
                             for e in events[2:-1]))
         self.assertAlmostEqual(doc["audio_seconds"], 11.0)
+        self.assertEqual(json.loads(run("export", "-", "--format", "json",
+                                        data=raw.encode())), doc)
+        run("export", "-", data=raw.splitlines()[0].encode(), ok=False)
+
+    def test_worker_reuse(self):
+        with tempfile.TemporaryDirectory() as directory:
+            worker = Path(directory) / "python"
+            worker.write_text("""#!/usr/bin/env python3
+import json, sys, wave
+print(json.dumps(dict(ready=True, load_seconds=0.1, device="cpu", model_dir="test")), flush=True)
+for n, line in enumerate(sys.stdin, 1):
+    with wave.open(json.loads(line)["audio_path"]) as wav:
+        assert (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) == (16000, 1, 2)
+    span = dict(start=1.4, end=1.8, text=f"chunk{n}")
+    print(json.dumps(dict(text=span["text"], segments=[span])), flush=True)
+""")
+            worker.chmod(0o700)
+            env = dict(os.environ, FSCRIPT_PYTHON_BINARY=str(worker))
+            raw = subprocess.check_output([CLI, CLIP, "--stream", "--model", "ultra",
+                                           "--json", "-D"], env=env, timeout=30)
+            doc = json.loads(raw.splitlines()[-1])["data"]["result"]
+            self.assertEqual(doc["model"]["runtime"], "photon")
+            self.assertEqual(doc["text"], "chunk1 chunk2")
 
 
 if __name__ == "__main__":

@@ -4,6 +4,8 @@ priv struct Options {
     input: str = ""
     output: str = ""
     dir: str = ""
+    model: str = ""
+    device: str = "auto"
     format: str = "speakers"
     chunk: f64 = 120.0
     overlap: f64 = 2.0
@@ -37,6 +39,8 @@ priv fn seconds(value: str) -> f64 fails { Problem } {
 priv fn options(args: Vec<str>) -> Options fails { Problem } {
     let o = Options {}
     let literal = false
+    let format_given = false
+    let range_given = false
     let i: u64 = 0
     if args.len() > 0 && args[0] == "export" {
         o.export_only = true
@@ -53,6 +57,15 @@ priv fn options(args: Vec<str>) -> Options fails { Problem } {
             else { fail Problem { message: "extra argument $arg" } }
             continue
         }
+        if arg == "--json" || arg == "--srt" || arg == "--vtt" || arg == "--text"
+            || arg.starts_with("--text=") || arg == "--speakers" || arg.starts_with("--speakers=") || arg == "--format" {
+            if format_given { fail Problem { message: "choose one output format" } }
+            format_given = true
+        }
+        if !o.output.is_empty() && (arg == "--stdout" || arg == "--output" || arg == "-o") {
+            fail Problem { message: "choose one destination" }
+        }
+        if arg == "--start" || arg == "--end" { range_given = true }
         match arg {
             "--stdout" => { o.output = "-" },
             "--stream" => { o.stream = true },
@@ -84,12 +97,13 @@ priv fn options(args: Vec<str>) -> Options fails { Problem } {
                     "--output" | "-o" => { o.output = v.clone() },
                     "--model-dir" => { o.dir = v.clone() },
                     "--model" => {
-                        if v != "onnx" && v != "default" && v != "parakeet-v3-int8" {
-                            fail Problem { message: "unsupported model $v" }
-                        }
+                        o.model = canonical(v)?
                     },
                     "--device" => {
-                        if v != "cpu" && v != "auto" { fail Problem { message: "expected cpu or auto" } }
+                        if v != "cpu" && v != "auto" && v != "mps" && v != "mlx" && v != "cuda" {
+                            fail Problem { message:"unknown device $v" }
+                        }
+                        o.device = v.clone()
                     },
                     "-n" | "--num-speakers" => {
                         let count = std.num.parse_u64(v) ?? 0
@@ -111,7 +125,7 @@ priv fn options(args: Vec<str>) -> Options fails { Problem } {
                     "--format" => {
                         match v {
                             "text" => { o.format = "timestamps" },
-                            "srt" | "vtt" | "plain" | "compact" | "json" => { o.format = v.clone() },
+                            "srt" | "vtt" | "plain" | "compact" | "speakers" | "json" => { o.format = v.clone() },
                             _ => fail Problem { message: "unknown format $v" },
                         }
                     },
@@ -121,11 +135,14 @@ priv fn options(args: Vec<str>) -> Options fails { Problem } {
         }
     }
     if o.input.is_empty() { fail Problem { message: "expected a recording" } }
-    if o.last > 0.0 && (o.start > 0.0 || o.end > 0.0) || o.end > 0.0 && o.end <= o.start {
+    if o.last > 0.0 && range_given || o.end > 0.0 && o.end <= o.start {
         fail Problem { message: "invalid start, end or last combination" }
     }
+    if o.stream && (o.export_only || o.format == "vtt" || o.format == "srt") {
+        fail Problem { message: "stream expects audio input with text or JSON output" }
+    }
     if o.backend == "auto" && (o.stream || o.format != "speakers") { o.backend = "none" }
-    if o.stream && !o.explicit_chunk { o.chunk = 8.0; o.overlap = 0.5 }
+    if o.stream && !o.explicit_chunk { o.chunk = 12.0; o.overlap = 2.0 }
     if o.chunk < 0.01 || o.chunk > 600.0 || o.chunk - o.overlap < 0.001 {
         fail Problem { message: "expected chunk between 0.01 and 600 seconds and smaller overlap" }
     }

@@ -6,6 +6,12 @@ archive="${FSCRIPT_MODEL_PACKAGE:-$HOME/Library/Caches/fast-transcript/parakeet-
 parent=$(dirname "$dir")
 mkdir -p "$parent"
 stage=$(mktemp -d "$parent/.parakeet.XXXXXXXX")
+cleanup() {
+    # Only files created under our unique staging directory.
+    if [ -f "$stage/model.tgz" ]; then unlink "$stage/model.tgz"; fi
+    rmdir "$stage" 2>/dev/null || true
+}
+trap cleanup EXIT
 if [ ! -f "$archive" ]; then
     archive="$stage/model.tgz"
     curl -fL --retry 3 -o "$archive" 'https://huggingface.co/brenorb/parakeet-tdt-0.6b-v3-int8-onnx-bundle/resolve/main/parakeet-v3-int8.tar.gz?download=1'

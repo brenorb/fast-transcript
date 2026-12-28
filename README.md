@@ -2,6 +2,19 @@
 
 **`fast-transcript` transcribes large audio and video recordings locally, with a native macOS interface and a noninteractive CLI.**
 
+## Blood edition
+
+This branch builds the [Blood transcription engine and CLI](blood/README.md) on Apple silicon with macOS 15 or newer. The native Parakeet v3 path runs locally with FFmpeg and ONNX Runtime. Install [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26) and run from the repository root.
+
+```sh
+./blood/build.sh
+./blood/build/fscript tests/fixtures/jfk.wav --model onnx --text --stdout
+```
+
+Run `./blood/desktop.sh` with Xcode and Rust installed to build the Swift app with the Blood helper. Recording, meeting and system integrations use a separately named Rust companion. See the [benchmark, setup and compatibility notes](blood/README.md) for details.
+
+## Release version
+
 Native macOS builds require macOS 14.2 or later.
 
 On the development machine, this project handled **30 minutes in 2!*** while staying around **2.51 GB RSS** on the long run. In the same local test set, it beat **`mlx-whisper`**, **`insanely-fast-whisper`**, and **`parakeet-mlx`**.

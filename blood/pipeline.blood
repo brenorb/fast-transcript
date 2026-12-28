@@ -11,9 +11,8 @@ priv fn event(sequence: u64, kind: str, data: str) needs { std.sys.Stdio, std.sy
 
 priv fn launch(o: Options, path: str, mut offset: f64) -> std.sys.IoChild
     needs { std.sys.Process } fails { Problem, std.sys.IoError } {
-    let input = if path == "-" { "pipe:0" } else { path.clone() }
     if o.last > 0.0 {
-        if o.input == "-" { fail Problem { message: "--last needs seekable input" } }
+
         let probe = std.sys.command("ffprobe")
         probe.args = ["-v","error","-show_entries","format=duration","-of","csv=p=0",path.clone()]
         let output = std.sys.Process.run_status(probe)?
@@ -22,12 +21,14 @@ priv fn launch(o: Options, path: str, mut offset: f64) -> std.sys.IoChild
         offset = std.num.max(0.0, duration-o.last)
     }
     let cmd = std.sys.command("ffmpeg")
-    cmd.args = ["-nostdin","-v","error","-xerror","-i",input.clone()]
+    cmd.args = ["-nostdin","-v","error","-xerror"]
     if offset > 0.0 { cmd.args.push("-ss"); cmd.args.push("$offset") }
+    cmd.args.push("-i")
+    cmd.args.push(path.clone())
     if o.end > 0.0 { cmd.args.push("-t"); cmd.args.push("${o.end-offset}") }
     for a in ["-vn","-ar","16000","-ac","1","-f","s16le","pipe:1"] { cmd.args.push(a.clone()) }
     std.sys.spawn_io(cmd, std.sys.SpawnOptions {
-        stdin: if o.input == "-" { .Inherit } else { .Null },
+        stdin: .Null,
         stdout: .Capture, stderr: .Inherit, own_group: true, reset_sigpipe: true,
     })?
 }
@@ -73,24 +74,25 @@ priv fn merge(mut r: Transcript, words: Vec<Segment>, base: f64, left: f64, righ
     raw
 }
 
-priv fn decode(mut child: std.sys.IoChild, mut r: Transcript, o: Options, vocab: Vec<str>, offset: f64)
-    needs { Graphs, std.sys.Clock, std.sys.Stdio, std.sys.Process } fails { std.sys.IoError, Problem } {
+priv fn decode(mut child: std.sys.IoChild, mut r: Transcript, o: Options, vocab: Vec<str>, offset: f64, mut worker: Option<std.sys.IoChild>, tmp: str, mut seq: u64)
+    needs { Graphs, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Process } fails { std.sys.IoError, Problem } {
     let pcm = std.bytes.Bytes.new()
     let block = (o.chunk*16000.0+0.5).to_u64()*2
     let overlap = (o.overlap*16000.0+0.5).to_u64()*2
     let pos: u64 = 0
     let eof = false
     loop {
-        let width = if o.stream && !o.explicit_chunk && r.text.is_empty() { 64000 } else { block }
-        while pcm.len() <= width && !eof { eof = child.read_stdout_some(mut pcm)? == 0 }
-        let n = std.num.min(width,pcm.len())
+        let width = if o.stream && !o.explicit_chunk && pos == 0 { 160000 } else { block }
+        let lookahead: u64 = if o.stream && !o.explicit_chunk { 64000 } else { 0 }
+        while pcm.len() <= width+lookahead && !eof { eof = child.read_stdout_some(mut pcm)? == 0 }
+        let n = if eof { pcm.len() } else { width }
         if n == 0 { fail Problem { message: "no audio in selected interval" } }
         let final_block = eof && n == pcm.len()
         let start = offset + pos.to_f64()/32000.0
         let dur = n.to_f64()/32000.0
         let prev = r.text.len()
         let begin = std.sys.Clock.now()
-        let words = recognize(pcm.view_of()[0..n],vocab)?
+        let words = infer(mut worker,pcm.view_of()[0..n],vocab,"$tmp/chunk.wav")?
         let dt = elapsed(begin)
         let half = overlap.to_f64()/64000.0
         let raw = merge(mut r,words,start,if pos == 0 { 0.0 } else { half },if final_block { dur } else { dur-half },o.clean)
@@ -100,6 +102,7 @@ priv fn decode(mut child: std.sys.IoChild, mut r: Transcript, o: Options, vocab:
         r.audio_seconds = (pos+n).to_f64()/32000.0
         if o.stream {
             if o.format == "json" {
+                seq = r.chunk_count+2
                 event(r.chunk_count+1,"update","{\"provisional\":true,\"text\":${std.json.encode(r.text)},\"segments\":${std.json.encode(r.segments)},\"chunk\":${std.json.encode(chunk)}}")?
             } else {
                 std.sys.Stdio.write_out(r.text[prev..r.text.len()])?
@@ -120,4 +123,15 @@ test "overlap midpoint owns each onset once" {
     let _ = merge(mut r,w,3.0,0.0,1.0,true)
     let _ = merge(mut r,w,3.0,1.0,2.0,true)
     assert r.text == "one two" && r.segments[1].start_s == 4.0
+}
+
+test "keep deliberate repetitions away from a drifting seam" {
+    let r = Transcript { text:"por exemplo." }
+    let w: Vec<Segment> = [
+        Segment { start_s:1.03, end_s:1.43, text:"exemplo." },
+        Segment { start_s:1.43, end_s:1.63, text:"Sim," },
+        Segment { start_s:1.63, end_s:2.1, text:"sim." }
+    ]
+    let _ = merge(mut r,w,236.0,1.0,4.0,true)
+    assert r.text == "por exemplo. Sim, sim."
 }
