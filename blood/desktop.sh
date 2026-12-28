@@ -25,6 +25,8 @@ cp build/onnxruntime-osx-arm64-1.24.2/ThirdPartyNotices.txt "$resources/ONNXRunt
 /usr/libexec/PlistBuddy -c 'Set :LSMinimumSystemVersion 15.0' "$app/Contents/Info.plist"
 codesign --force --sign - "$helpers/lib/libonnxruntime.1.24.2.dylib"
 codesign --force --sign - "$helpers/fscript"
+codesign --force --sign - "$helpers/model.sh"
+codesign --force --sign - "$helpers/python_worker.py"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 "$helpers/fscript" --version
