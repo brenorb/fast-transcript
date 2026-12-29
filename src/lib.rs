@@ -47,6 +47,7 @@ mod system_capture;
 mod transcribe;
 mod transcript;
 mod types;
+mod updates;
 mod vocabulary;
 
 use anyhow::Result;

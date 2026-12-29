@@ -78,6 +78,7 @@ fn command() -> Command {
         .arg(Arg::new("json").long("json").global(true).action(ArgAction::SetTrue).help("Print machine-readable results or live session events"))
         .arg(Arg::new("manual").long("manual").global(true).action(ArgAction::SetTrue).help("Read the complete offline control manual"))
         .arg(Arg::new("man-page").long("man-page").action(ArgAction::SetTrue).help("Export the control manual for man(1)"))
+        .subcommand(Command::new("updates").about("Check GitHub for a macOS release for this architecture"))
         .subcommand(crate::library::storage::command())
         .subcommand(crate::library::batch::command())
         .subcommand(crate::vocabulary::command())
@@ -268,6 +269,7 @@ pub(crate) fn run(raw: Vec<String>) -> Result<()> {
     }
     let json = matches.get_flag("json");
     match matches.subcommand() {
+        Some(("updates", _)) => print(&crate::updates::run(json)?),
         Some(("storage", values)) => print(&crate::library::storage::run(values, json)?),
         Some(("batch", values)) => print(&crate::library::batch::run(values, json)?),
         Some(("vocabulary", values)) => print(&crate::vocabulary::run(values, json)?),

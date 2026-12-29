@@ -170,6 +170,10 @@ struct FastTranscriptApp: App {
         .windowResizability(.contentMinSize)
         .commands {
             DocumentFindCommands(find: workspace.find)
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…", action: workspace.checkUpdates)
+                    .disabled(workspace.checkingUpdates || workspace.loading)
+            }
             CommandGroup(replacing: .newItem) {
                 Button("Search library…", action: workspace.showLibrary)
                     .keyboardShortcut("k").disabled(workspace.busy)

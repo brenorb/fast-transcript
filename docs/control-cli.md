@@ -429,3 +429,7 @@ Use `fscript library --meetings --older-than-days 90 --json` to review audio_byt
 * `fscript storage SESSION --restore BACKUP` takes the specific backup folder, checks matching meeting metadata and track sizes, and fills missing audio without overwriting existing tracks or later edits. Keep the backup secure. Matching metadata and sizes cannot prove that someone has not altered a backup.
 
 Storage actions require an idle session. Choose an existing folder outside the recording for backups. They are ordinary files without added encryption. Use ./storage for a file named storage.
+
+## Desktop update check
+
+`fscript updates --json` contacts the public GitHub releases API only on request. It checks 30 recent releases for a stable macOS package of this architecture with a matching checksum sidecar. It skips developer artifacts, drafts, prereleases and CLI-only releases. The result includes a release page when a package matches. Asset names alone do not validate a download. No files are installed, no credentials are sent and the request includes no library content. Use ./updates for media named updates.

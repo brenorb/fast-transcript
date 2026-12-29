@@ -534,5 +534,18 @@
       "tests/test_meeting_cli.py#test_storage_archive_backup_restore_and_refuse_unsafe_sessions",
       "tests/test_transcript_export_cli.py#test_library_review_and_split"
     ]
+  },
+  {
+    "name": "Check for a matching desktop release and show its page",
+    "gui": [
+      "Workspace addButton withTitle:\"Open release page\"",
+      "FastTranscriptApp Button workspace.checkUpdates"
+    ],
+    "cli": [
+      "updates --json"
+    ],
+    "tests": [
+      "src/updates.rs#desktop_updates_require_a_stable_matching_package_and_checksum"
+    ]
   }
 ]

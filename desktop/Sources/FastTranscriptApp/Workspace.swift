@@ -91,6 +91,40 @@ enum ExportFormat: String, CaseIterable, Identifiable {
 final class Workspace {
     var section = HomeSection.meetings
     var showingLibrary = false
+    var checkingUpdates = false
+    func checkUpdates() {
+        guard !checkingUpdates else { return }
+        checkingUpdates = true
+        Task {
+            defer { checkingUpdates = false }
+            let alert = NSAlert()
+            var release: URL?
+            do {
+                struct Report: Decodable {
+                    let installed: String
+                    let latest, release_page, artifact: String?
+                    let newer: Bool
+                }
+                let data = try await libraryOutput(["updates"])
+                let report = try JSONDecoder().decode(Report.self, from: data)
+                if report.newer, let tag = report.latest, let page = report.release_page, let name = report.artifact {
+                    release = URL(string: page)
+                    alert.messageText = "Fast Transcript \(tag) is available"
+                    alert.informativeText = "You have \(report.installed). Download \(name) from the release page. Quit the app before replacing it in Applications."
+                    alert.addButton(withTitle: "Open release page")
+                    alert.addButton(withTitle: "Later")
+                } else {
+                    alert.messageText = "Fast Transcript \(report.installed)"
+                    alert.informativeText = report.latest == nil ? "No desktop package for this Mac was found in recent releases." : "No newer desktop release was found for this Mac."
+                }
+            } catch {
+                alert.messageText = "Couldn’t check for updates"
+                alert.informativeText = error.localizedDescription
+            }
+            guard !shuttingDown else { return }
+            if alert.runModal() == .alertFirstButtonReturn, let release { NSWorkspace.shared.open(release) }
+        }
+    }
     var showingBatch = false
     var pendingBatch: [String] = []
     var processingBatch = false
