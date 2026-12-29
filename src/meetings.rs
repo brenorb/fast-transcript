@@ -567,7 +567,7 @@ fn transcribe_meeting(
             None
         }
     };
-    let mut loaded = crate::engine::load_engine(&options.args.model)?;
+    let mut loaded = crate::engine::load_meeting_engine(&options.args.model)?;
     events.send(
         "model_ready",
         None,
@@ -577,6 +577,11 @@ fn transcribe_meeting(
         LiveTrack::new(Track::Microphone)?,
         LiveTrack::new(Track::System)?,
     ];
+    if final_frames.is_none() && std::env::var("FSCRIPT_FAST_DRAFT").as_deref() == Ok("1") {
+        for track in &mut tracks {
+            track.schedule.fast_draft = true;
+        }
+    }
     let mut publication = Publication::default();
     loop {
         let mut progress = false;
@@ -699,12 +704,17 @@ impl LiveTrack {
         })
     }
 
-    // Keep bounded, verified reads and the established replay arrival cadence.
+    // A slow cold start can leave several seconds on disk. In the experimental
+    // live path read that backlog in one bounded pass, avoiding obsolete drafts.
+    // Saved replays retain the established 100ms cadence.
     // Recognition reads its own actual input interval from durable PCM.
     fn feed(&mut self, directory: &Path, available: u64) -> Result<()> {
-        let count = available
-            .saturating_sub(self.position)
-            .min(crate::SAMPLE_RATE as u64 / 10) as usize;
+        let limit = if self.schedule.fast_draft {
+            schedule::WINDOW
+        } else {
+            crate::SAMPLE_RATE as u64 / 10
+        };
+        let count = available.saturating_sub(self.position).min(limit) as usize;
         if count == 0 {
             return Ok(());
         }
@@ -1009,6 +1019,33 @@ mod tests {
                 artifact_sha256: None,
             },
         }
+    }
+
+    #[test]
+    fn live_backlog_avoids_stale_drafts_and_keeps_original_samples() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("session");
+        let mut writer = crate::meeting_store::Writer::create(&directory).unwrap();
+        let count = 3 * crate::SAMPLE_RATE;
+        writer
+            .append(Track::Microphone, 0, &vec![7; count])
+            .unwrap();
+        writer.finish().unwrap();
+        let mut track = LiveTrack::new(Track::Microphone).unwrap();
+        track.schedule.fast_draft = true;
+        track.feed(&directory, count as u64).unwrap();
+        assert_eq!(track.position, count as u64);
+        let mut loaded = engine();
+        track
+            .advance(&directory, &mut loaded, &[], None, false)
+            .unwrap();
+        track
+            .advance(&directory, &mut loaded, &[], None, true)
+            .unwrap();
+        let records: Vec<_> = track.schedule.records().collect();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].input_start_frame, 0);
+        assert_eq!(records[0].core_end_frame, count as u64);
     }
 
     #[test]

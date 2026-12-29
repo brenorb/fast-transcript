@@ -11,6 +11,7 @@ import math
 import os
 from pathlib import Path
 import platform
+import random
 import selectors
 import subprocess
 import sys
@@ -26,7 +27,7 @@ from scripts.meeting_observer import MeetingObserver
 
 RATE = 16000
 CASES = ("alternating", "echo", "overlap", "pauses", "long")
-EXTRA_CASES = ("three-voices",)
+EXTRA_CASES = ("three-voices", "noisy-overlap")
 JFK_TEXT = "And so, my fellow Americans, ask not what your country can do for you. Ask what you can do for your country."
 
 
@@ -88,6 +89,7 @@ def prepare_case(directory, kind, voices, long_repeats=6):
         raise ValueError("Unknown case or nonpositive repeat count")
     directory.mkdir(parents=True, exist_ok=False)
     turns, position = [], 0
+    overlap = kind in ("overlap", "noisy-overlap")
     gap = 4 * RATE if kind == "pauses" else RATE
     repeats = long_repeats if kind == "long" else 1
     sequence = ("pt", "jfk", "ls-0", "pt", "ls-1", "jfk") if kind == "three-voices" else ("pt", "jfk", "pt", "jfk")
@@ -98,7 +100,7 @@ def prepare_case(directory, kind, voices, long_repeats=6):
             turns.append(dict(speaker=speaker, audio_key=key, source="microphone" if key == "pt" else "system",
                               start_frame=position, end_frame=position + count,
                               text=voices[key]["text"]))
-            position += count + (-2 * RATE if kind == "overlap" else gap)
+            position += count + (-2 * RATE if overlap else gap)
     frames = max(turn["end_frame"] for turn in turns) + RATE
     tracks = {source: array.array("h", [0]) * frames for source in ("microphone", "system")}
     for turn in turns:
@@ -107,9 +109,17 @@ def prepare_case(directory, kind, voices, long_repeats=6):
         for index, sample in enumerate(tracks["system"][:-2400]):
             at = index + 2400
             tracks["microphone"][at] = max(-32768, min(32767, tracks["microphone"][at] + round(sample * 0.35)))
+    if kind == "noisy-overlap":
+        rng = random.Random(8128)
+        # Independent stationary noise per track at 12 dB signal/noise RMS,
+        # including the silent portions of each track in the signal power.
+        for samples in tracks.values():
+            sigma = math.sqrt(sum(s*s for s in samples) / frames) / (10 ** (12/20))
+            for index, sample in enumerate(samples):
+                samples[index] = max(-32768, min(32767, sample + round(rng.gauss(0, sigma))))
     for source, samples in tracks.items():
         write_pcm(directory / f"{source}.wav", samples)
-    reference = dict(case=kind, sample_rate=RATE, frames=frames, overlapping=kind == "overlap",
+    reference = dict(case=kind, sample_rate=RATE, frames=frames, overlapping=overlap,
                      turns=turns, sources={key: {k: v for k, v in value.items() if k != "pcm"}
                                            for key, value in voices.items()})
     (directory / "reference.json").write_text(json.dumps(reference, ensure_ascii=False, indent=2) + "\n")
@@ -352,6 +362,8 @@ def main():
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--model", default="parakeet-ultra")
+    parser.add_argument("--buffer-meetings", action="store_true")
+    parser.add_argument("--fast-draft", action="store_true")
     parser.add_argument("--pipeline", choices=("legacy", "canonical"), default="canonical")
     parser.add_argument("--speaker-model-dir", type=Path)
     parser.add_argument("--case", choices=(*CASES, *EXTRA_CASES), action="append")
@@ -366,7 +378,8 @@ def main():
     speaker_models = args.speaker_model_dir.absolute() if args.speaker_model_dir else Path.home() / "Library/Application Support/fast-transcript/speakers"
     require_speaker_cache(speaker_models)
     voices = sources(third_voice="three-voices" in (args.case or ()))
-    report = dict(protocol="meeting-pipeline-baseline-v1", pipeline=args.pipeline, binary=str(binary), binary_sha256=digest(binary),
+    report = dict(protocol="meeting-pipeline-baseline-v1", pipeline=args.pipeline, fast_draft=args.fast_draft,
+                  buffer_meetings=args.buffer_meetings, binary=str(binary), binary_sha256=digest(binary),
                   machine=subprocess.check_output(["sysctl", "-n", "machdep.cpu.brand_string"], text=True).strip(),
                   architecture=platform.machine(), macos=platform.mac_ver()[0],
                   cache_scope="Fresh processes with existing download caches; filesystem cache uncontrolled; no build/download in timings",
@@ -383,7 +396,9 @@ def main():
             reference = prepare_case(directory, kind, voices, args.long_repeats)
             print(f"Running {directory.name}: {reference['frames'] / RATE:.1f}s", flush=True)
             metrics = run_case(binary, directory, reference, args.model, speaker_models,
-                               extra_environment={"FSCRIPT_MEETING_PIPELINE": args.pipeline})
+                               extra_environment={"FSCRIPT_MEETING_PIPELINE": args.pipeline,
+                                                  "FSCRIPT_BUFFER_MEETINGS": str(int(args.buffer_meetings)),
+                                                  "FSCRIPT_FAST_DRAFT": str(int(args.fast_draft))})
             metrics["repetition"] = repetition + 1
             report["runs"].append(metrics)
             (output / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
