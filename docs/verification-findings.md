@@ -3,7 +3,7 @@
 [Source map](state-machines.md) · [User flows](user-flows.md)
 
 These existing failures were reproduced against product revision `6909826`.
-The speaker timestamp and empty-suite failures have since been fixed. The wheel naming issue remains open. Default configurations expose the first two. The third
+All three have since been fixed. The diagrams describe the historical failures. Default configurations expose the first two. The third
 requires the alternate wheel name configuration. For each diagram the numbered
 path is pstack's shortest counterexample. The charts omit same-label steps.
 
@@ -15,8 +15,7 @@ path is pstack's shortest counterexample. The charts omit same-label steps.
 
 ## Reproduce
 
-Run these from the repo root. The Rust test is expected to fail. It only edits a
-fresh scratch checkout. On the current checkout the Rust regression is built in and should pass. The validator fixture now requires rejection. The wheel fixture still demonstrates the historical failure.
+Run these from the repo root. The Rust regression now passes. The validator fixture requires rejection of an empty suite. The wheel fixture requires the staged launcher to execute successfully, including when the build input has a custom name.
 
 ```sh
 skills=.cursor/skills
