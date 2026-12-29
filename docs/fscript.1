@@ -108,7 +108,16 @@ contents to stdout.
 \fB\-\-stdout\fR: write transcript contents to stdout. A positional
 destination of \fB\-\fR is equivalent.
 .IP \(bu 2
-\fB\-\-raw\fR: disable repeated\-word cleanup.
+\fB\-\-raw\fR: disable repeated\-word cleanup. With overlapping chunks, JSON
+segments can cover the same time range. The next segment's start can precede
+the previous end, and start times need not be globally sorted. For example,
+\fB\-\-json \-\-raw \-\-chunk 2 \-\-overlap 0.5\fR can return 0–2 seconds
+followed by 1.5–3.5 seconds. Keep original times for playback and speaker
+overlap. Sort a copy by start time for a chronological index and use the
+maximum end seen so far to detect gaps. If an external importer requires
+consecutive, disjoint rows, reconcile duplicates and simultaneous speech
+before flattening the timeline. \fB\-\-overlap 0\fR avoids extra audio at
+chunk boundaries but cannot rule out simultaneous speakers.
 .IP \(bu 2
 \fB\-c, \-\-clean\fR: enable repeated\-word cleanup, the default.
 .IP \(bu 2

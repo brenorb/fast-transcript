@@ -108,6 +108,12 @@ class MediaRangeCLI(unittest.TestCase):
         self.assertEqual(result.returncode == 0, success, result.stderr.decode())
         return json.loads(result.stdout) if success else result
 
+    def test_raw_overlapping_segments_preserve_source_intervals(self):
+        result = self.run_cli(self.source, "--raw", "--chunk", "2", "--overlap", ".5")
+        intervals = [(row["start_s"], row["end_s"]) for row in result["segments"]]
+        self.assertEqual(intervals, [(0, 2), (1.5, 3.5), (3, 5), (4.5, 6)])
+        self.assertEqual(max(end for _, end in intervals), result["audio_seconds"])
+
     def test_batch_queues_nested_files_reuses_model_and_recovers_failures(self):
         store = self.root / "library"
         folder = self.root / "input"
