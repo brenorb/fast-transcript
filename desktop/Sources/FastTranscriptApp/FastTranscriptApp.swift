@@ -171,6 +171,8 @@ struct FastTranscriptApp: App {
         .commands {
             DocumentFindCommands(find: workspace.find)
             CommandGroup(replacing: .newItem) {
+                Button("Search library…", action: workspace.showLibrary)
+                    .keyboardShortcut("k").disabled(workspace.busy)
                 Button("Open audio or video…", action: workspace.openFile)
                     .keyboardShortcut("o")
                     .disabled(workspace.busy)

@@ -90,6 +90,14 @@ enum ExportFormat: String, CaseIterable, Identifiable {
 @MainActor @Observable
 final class Workspace {
     var section = HomeSection.meetings
+    var showingLibrary = false
+    var noteTemplate = "meeting"
+    var libraryRoot: URL { dataDirectory() }
+    func showLibrary() { if !busy { showingLibrary = true } }
+    func libraryOutput(_ arguments: [String]) async throws -> Data {
+        try await control(["--json"] + arguments)
+    }
+
     var hasDocument: Bool { completedURL != nil || !transcript.isEmpty || meeting.directory != nil }
     var showingHome = false
     var atHome: Bool {
@@ -581,19 +589,25 @@ final class Workspace {
     }
 
     func openMeeting(_ directory: URL) {
+        let reviewed = directory.appendingPathComponent("reviewed.json")
+        let document = SavedMeeting.regularFile(reviewed) ? reviewed : directory.appendingPathComponent("transcript.json")
+        openDocument(document, title: nil, isMeeting: true, session: directory)
+    }
+
+    func openDocument(_ document: URL, title: String?, isMeeting: Bool, seconds: Double? = nil, showNotes: Bool = false, session: URL? = nil) {
         guard canStartMeeting, let installation else { return }
-        let document = directory.appendingPathComponent("transcript.json")
+        let directory = session ?? document.deletingLastPathComponent()
         let hasTranscript = SavedMeeting.regularFile(document)
-        guard hasTranscript || SavedMeeting.hasSavedAudio(in: directory) else {
+        guard hasTranscript || (isMeeting && SavedMeeting.hasSavedAudio(in: directory)) else {
             error = "This meeting has no available transcript or audio. Choose another meeting in History."
             return
         }
         showingHome = false
         historyMessage = nil
         meeting.clearPresentation()
-        meeting.directory = directory
+        meeting.directory = isMeeting ? directory : nil
         completedURL = nil; notesURL = nil; transcript = ""; notes = ""; meetingParagraphs = []; pane = .transcript
-        sourceTitle = "Saved meeting"; error = nil
+        sourceTitle = title ?? "Saved meeting"; error = nil
         guard hasTranscript else {
             status = "Recording saved on this Mac"
             return
@@ -609,9 +623,16 @@ final class Workspace {
                 guard !cancelRequested else { status = "Cancelled"; return }
                 let result = try JSONDecoder().decode(TranscriptSnapshot.self, from: data)
                 transcript = result.readingText; meetingParagraphs = result.readingParagraphs; completedURL = document
-                sourceTitle = result.meeting?.calendar_event?.title.nonempty ?? MeetingTitle.read(in: directory) ?? "Saved meeting"
-                meeting.manifest = result.meeting
-                status = "Saved meeting opened"
+                sourceTitle = title ?? result.meeting?.calendar_event?.title.nonempty ?? MeetingTitle.read(in: directory) ?? "Saved meeting"
+                meeting.manifest = isMeeting ? result.meeting : nil
+                let saved = directory.appendingPathComponent("notes.md")
+                if SavedMeeting.regularFile(saved), let content = try? String(contentsOf: saved, encoding: .utf8) {
+                    notes = content
+                    notesURL = saved
+                    if showNotes { pane = .notes }
+                }
+                find.pendingTime = showNotes ? nil : seconds
+                status = document.lastPathComponent == "reviewed.json" ? "Reviewed copy · notes may predate edits" : (isMeeting ? "Saved meeting opened" : "Saved transcript opened")
             } catch {
                 if !cancelRequested { self.error = error.localizedDescription; status = "Saved audio needs attention" }
             }
@@ -793,7 +814,7 @@ final class Workspace {
             do {
                 await dictation.shutdown()
                 let output = completedURL.deletingLastPathComponent().appendingPathComponent("notes.md")
-                let data = try await process.output(executable: installation.executable, arguments: ["notes", completedURL.path, "--output", output.path, "--json"])
+                let data = try await process.output(executable: installation.executable, arguments: ["notes", completedURL.path, "--template", noteTemplate, "--output", output.path, "--json"])
                 if cancelRequested { status = "Notes cancelled"; return }
                 notes = try JSONDecoder().decode(NotesResponse.self, from: data).notes
                 notesURL = output

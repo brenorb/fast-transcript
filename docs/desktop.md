@@ -166,8 +166,7 @@ cargo test --locked --lib desktop_parity
    Custom dispatch, runtime-generated options and changes inside a referenced
    handler require explicit review.
 
-The initial exceptions cover history listing, opening the latest meeting,
-snoozing the reminder, automatic title preferences and automatic paste
+The remaining exceptions cover snoozing the reminder, automatic title preferences and automatic paste
 preferences. The normal check blocks additional unmapped controls. Pass
 `--strict` after `scripts/lint_desktop_actions.swift` to fail on existing gaps
 too. Move each resolved entry out of `knownGaps` and into the inventory with
@@ -303,3 +302,11 @@ Command-G moves forward, Shift-Command-G moves backward and Escape closes the ba
 During live capture the reader keeps following incoming text.
 
 Create notes is unavailable when the completed transcript has no recognized text.
+
+## Local library and transcript review
+
+Use **⌘K** or **Search library** to find a meeting, an imported file, a speaker, or a line in saved notes. The library scans the local desktop directory on demand and returns one result per document. The total covers the displayed folders’ direct files. Select a result to open its notes or jump to the nearest matching timed paragraph. Use ⌘F to find other occurrences. The CLI equivalents are `fscript library`, `fscript library --meetings` and `fscript library --latest`.
+
+**Review** lists timed speech in a completed document. Select a passage, change its text or speaker, optionally rename every occurrence of that label or start a paragraph, then choose **Save edit**. Giving two labels the same name merges their displayed identity. The app opens the reviewed copy on subsequent visits. Original recordings and original JSON remain available in their session folder. Existing notes may need regeneration. Choose a template from the list menu beside the agent before creating notes.
+
+After a gap of five minutes without recognized speech, Review marks the next passage **Long gap**. **Split before here** creates two transcript copies in the library. Verify the suggested boundary first. A gap can be caused by recognition failure. Both copies use original source time and the audio remains in the parent recording. See [review commands](control-cli.md#library-and-review).

@@ -89,6 +89,9 @@ final class Actions: SyntaxVisitor {
 let presentation: [String: [String]] = [
     "Window, sheet and sidebar navigation": [
         "CalendarAccountsView Button {dismiss()}",
+        "LibraryPanel Button {dismiss()}",
+        "LibraryPanel Button {dismiss()}",
+        "LibraryPanel Button {select(i,in:content)}",
         "ContentView onChange {workspace.showingHome=false}",
         "ContentView onChange {workspace.showingHome=false}",
         "ContentView Button {workspace.showingHome=true}",
@@ -132,15 +135,6 @@ let presentation: [String: [String]] = [
 
 // Existing product gaps only. Remove the exact sites when adding their CLI contracts.
 let knownGaps: [String: [String]] = [
-    "List or rescan desktop meeting history": [
-        "MeetingHistory Button {retry+=1}",
-        "MeetingHistory Button {retry+=1}",
-        "WorkspaceHome HomeSection.history",
-    ],
-    "Find the most recent meeting with speech": [
-        "FastTranscriptApp Button workspace.openLastMeeting",
-        "WorkspaceHome Button workspace.openLastMeeting",
-    ],
     "Snooze the five-minute recording reminder": [
         "MeetingSilenceReminder Button {answer(false)}",
     ],

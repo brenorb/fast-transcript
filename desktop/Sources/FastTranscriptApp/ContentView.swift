@@ -9,6 +9,7 @@ struct ContentView: View {
     @State private var advanced = false
     @State private var dropTarget = false
     @State private var calendarAccounts = false
+    @State private var reviewing = false
 
     var body: some View {
         ZStack {
@@ -58,6 +59,10 @@ struct ContentView: View {
         .onChange(of: workspace.completedURL) { workspace.showingHome = false }
         .onChange(of: workspace.meeting.isActive) { workspace.showingHome = false }
         .onDrop(of: [.fileURL, .url, .plainText], isTargeted: $dropTarget, perform: acceptDrop)
+        .sheet(isPresented: $workspace.showingLibrary) { LibraryPanel(workspace: workspace) }
+        .sheet(isPresented: $reviewing) {
+            if let url = workspace.completedURL { ReviewPanel(workspace: workspace, document: url) }
+        }
         .sheet(isPresented: $calendarAccounts) { CalendarAccountsView(workspace: workspace) }
     }
 
@@ -73,6 +78,10 @@ struct ContentView: View {
                     Button("Home", systemImage: "sidebar.left") { workspace.showingHome = true }
                         .disabled(workspace.busy)
                     DocumentTitle(workspace: workspace)
+                    if workspace.completedURL != nil && workspace.pane == .transcript {
+                        Button("Review…", systemImage: "pencil") { reviewing = true }
+                            .disabled(workspace.busy)
+                    }
                     if workspace.hasCancellableJob { cancelButton }
                     meetingSettings
                 }
@@ -260,6 +269,15 @@ struct ContentView: View {
                 retryMeetingButton
             }
             if !workspace.atHome && workspace.completedURL != nil {
+                Menu {
+                    Picker("Notes template", selection: $workspace.noteTemplate) {
+                        ForEach(["meeting", "technical", "lecture", "interview", "business"], id: \.self) {
+                            Text($0.capitalized).tag($0)
+                        }
+                    }
+                } label: { Image(systemName: "list.bullet.rectangle") }
+                .menuStyle(.borderlessButton).fixedSize()
+                .help("Notes template · " + workspace.noteTemplate).accessibilityLabel("Notes template")
                 NotesAgentMenu(workspace: workspace)
                 Button("Create notes", systemImage: "sparkles", action: workspace.generateNotes)
                     .disabled(!workspace.canGenerateNotes)

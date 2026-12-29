@@ -7,6 +7,7 @@ import SwiftUI
 final class DocumentFind: ObservableObject {
     @Published var available = false
     weak var reader: NSTextView?
+    var pendingTime: Double?
 
     // Capture UTF-16 ranges while rendering so repeated phrases and speaker labels
     // cannot send a time-based jump to another occurrence of the same words.
@@ -130,6 +131,13 @@ struct SearchableDocument: NSViewRepresentable {
         scroll.needsLayout = true
         reader.setAccessibilityIdentifier(paragraphs.isEmpty ? "transcriptText" : "meetingTranscript")
         reader.textStorage?.setAttributedString(render())
+        if let time = find.pendingTime {
+            find.pendingTime = nil
+            DispatchQueue.main.async { [weak reader] in
+                guard find.reader === reader else { return }
+                find.showNearbyText(time)
+            }
+        }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView scroll: DocumentScrollView, context: Context) -> CGSize? {

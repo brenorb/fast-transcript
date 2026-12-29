@@ -327,5 +327,85 @@
       "tests/test_streaming_cli.py#test_interrupt_and_termination_stop_decoder_model_and_descendants",
       "tests/test_agent_notes_cli.py#test_cancellation_stops_agent_descendants_and_removes_scratch"
     ]
+  },
+  {
+    "name": "Search local files, meeting transcripts and notes",
+    "gui": [
+      "LibraryPanel TextField $query",
+      "FastTranscriptApp Button workspace.showLibrary",
+      "WorkspaceHome Button workspace.showLibrary",
+      "LibraryPanel Button {open(item)}"
+    ],
+    "cli": [
+      "library --json",
+      "library --json -- draft",
+      "export transcript.json --format json --stdout"
+    ],
+    "tests": [
+      "tests/test_transcript_export_cli.py#test_library_review_and_split"
+    ]
+  },
+  {
+    "name": "List saved meeting sessions",
+    "gui": [
+      "MeetingHistory Button {retry+=1}",
+      "MeetingHistory Button {retry+=1}",
+      "WorkspaceHome HomeSection.history"
+    ],
+    "cli": [
+      "library --meetings --json"
+    ],
+    "tests": [
+      "tests/test_transcript_export_cli.py#test_library_review_and_split"
+    ]
+  },
+  {
+    "name": "Find the latest meeting with speech",
+    "gui": [
+      "FastTranscriptApp Button workspace.openLastMeeting",
+      "WorkspaceHome Button workspace.openLastMeeting"
+    ],
+    "cli": [
+      "library --latest --json"
+    ],
+    "tests": [
+      "tests/test_transcript_export_cli.py#test_library_review_and_split"
+    ]
+  },
+  {
+    "name": "Edit wording and speakers or split at a passage",
+    "gui": [
+      "ContentView Button {reviewing=true}",
+      "LibraryPanel TextField $speaker",
+      "LibraryPanel Toggle $renameAll",
+      "LibraryPanel TextEditor $text",
+      "LibraryPanel Toggle $paragraph",
+      "LibraryPanel Button {save(split:true)}",
+      "LibraryPanel Button {save(split:false)}"
+    ],
+    "cli": [
+      "review transcript.json --json",
+      "review transcript.json --cue 2 --speaker Ana --all --text-file correction.txt --paragraph",
+      "review reviewed.json --cue 3 --split"
+    ],
+    "tests": [
+      "tests/test_transcript_export_cli.py#test_library_review_and_split"
+    ]
+  },
+  {
+    "name": "Choose notes template",
+    "gui": [
+      "ContentView Picker $workspace.noteTemplate"
+    ],
+    "cli": [
+      "notes transcript.json --template meeting",
+      "notes transcript.json --template technical",
+      "notes transcript.json --template business",
+      "notes transcript.json --template lecture",
+      "notes transcript.json --template interview"
+    ],
+    "tests": [
+      "tests/test_agent_notes_cli.py#test_note_templates"
+    ]
   }
 ]

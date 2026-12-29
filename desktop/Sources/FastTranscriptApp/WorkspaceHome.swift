@@ -33,6 +33,9 @@ struct WorkspaceHome<Settings: View>: View {
                     Text("Fast Transcript").font(.headline)
                 }
                 .padding(.horizontal, 10).padding(.bottom, 20)
+                Button("Search library", systemImage: "magnifyingglass", action: workspace.showLibrary)
+                    .buttonStyle(.plain).padding(.horizontal, 10).padding(.bottom, 6)
+                    .disabled(workspace.busy).help("Search meetings, imports and notes (⌘K)")
                 ForEach(HomeSection.allCases, id: \.self) { section in
                     if section == .preferences { Spacer() }
                     Button {
