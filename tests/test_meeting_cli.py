@@ -110,6 +110,9 @@ class MeetingCLI(unittest.TestCase):
         events = self.finish(process, prefix)
         result = events[-1]['data']['result']
         self.assertEqual(events[-1]['type'], 'completed')
+        routes = {e["data"]["track"]: e["data"]["device"] for e in events
+                  if e["type"] == "source_status" and e["data"]["state"] == "ready"}
+        self.assertEqual(routes, {"microphone": "Test audio", "system": "Test audio"})
         self.assertEqual(result['chunk_seconds'], 8)
         self.assertEqual(result['chunk_overlap_seconds'], .5)
         self.assertEqual(result['preview_transcribe_seconds'], 0)

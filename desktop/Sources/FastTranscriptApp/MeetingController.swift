@@ -32,6 +32,7 @@ final class MeetingController {
             coverageWarnings = manifest.map(MeetingWarning.saved) ?? []
         }
     }
+    private(set) var devices: [String: String] = [:]
     private var reconnecting: [String: MeetingWarning] = [:]
     private(set) var coverageWarnings: [MeetingWarning] = []
     var recognitionWarning: MeetingWarning?
@@ -41,7 +42,10 @@ final class MeetingController {
     private func updateSource(_ data: MeetingEvent.Payload) {
         guard let track = data.track else { return }
         switch data.state {
+        case "ready":
+            devices[track] = data.device
         case "reconnecting":
+            devices[track] = nil
             guard reconnecting[track] == nil else { return }
             let warning = MeetingWarning.live(track: track, reason: data.reason)
             reconnecting[track] = warning
@@ -54,6 +58,7 @@ final class MeetingController {
     }
 
     private func clearWarnings() {
+        devices = [:]
         reconnecting = [:]
         coverageWarnings = []
         recognitionWarning = nil

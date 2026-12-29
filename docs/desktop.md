@@ -324,3 +324,9 @@ Choose File queue on the Transcribe screen to reopen the queue. Dropping local f
 ### Keep or archive audio
 
 Open Library → Storage to review meeting audio usage. Filter by age to plan retention. Back up saves an additional copy. Archive saves and verifies a copy and then removes the two original PCM tracks. Choose a private external drive to free local space. Restore audio asks for the specific backup folder shown in Storage. Existing transcripts remain searchable throughout. Never disconnect the destination while a transfer is running.
+
+### Check what is recording
+
+The meeting header shows the microphone and system output names when available. Each time beside a device is the last saved audio position from the recording manifest, sampled every two seconds. The main clock shows elapsed recording time. A waiting or stationary Mac audio track can mean the output is idle. A device name alone does not guarantee that words are audible. Reconnection and coverage warnings still identify interrupted routes.
+
+In `fscript meeting --control --json`, a ready source_status event may include a device display name. The capture helper checks the active device identity before providing it. Display names and hardware IDs are unnecessary for replay and are omitted from the meeting manifest.
