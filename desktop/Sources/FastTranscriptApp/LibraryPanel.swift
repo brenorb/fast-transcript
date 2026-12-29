@@ -5,7 +5,8 @@ struct LibraryReport: Decodable {
     struct Entry: Decodable, Identifiable {
         let title, path, preview: String
         let bytes, audio_bytes, modified: Int64
-        let meeting, notes: Bool
+        let meeting, notes, has_text: Bool
+        let archive: String?
         let seconds: Double?
         var id: String { path }
         var url: URL { URL(fileURLWithPath: path) }
@@ -23,6 +24,7 @@ struct LibraryPanel: View {
     @State private var report: LibraryReport?
     @State private var problem: String?
     @State private var asking = false
+    @State private var storage = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -30,6 +32,7 @@ struct LibraryPanel: View {
             HStack {
                 Text("Library").font(.title.bold())
                 Spacer()
+                Button("Storage…") { storage = true }
                 Button("Ask meetings…") { asking = true }
                     .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .help("Preview the passages that match your question on this Mac")
@@ -73,11 +76,13 @@ struct LibraryPanel: View {
             Spacer(minLength: 0)
         }
         .padding(22).frame(width: 630, height: 465)
+        .sheet(isPresented: $storage) { StoragePanel(workspace: workspace) }
         .sheet(isPresented: $asking) {
             MeetingMemory(workspace: workspace, question: query, closeLibrary: { dismiss() })
         }
         .onAppear { focused = true }
-        .task(id: query) {
+        .task(id: storage ? nil : query) {
+            if storage { return }
             report = nil
             problem = nil
             do {

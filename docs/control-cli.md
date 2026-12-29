@@ -419,3 +419,13 @@ Use `fscript batch add folder lecture.wav` and then `fscript batch run`. A run p
 Use `fscript batch --json` to see IDs, source paths, per-file errors and saved state. While running, `fscript batch pause` stops after the current file. Resume with run. Use `fscript batch first ID` to prioritize a waiting item, `fscript batch retry ID` to clear a failure before running again, or `fscript batch remove ID` to forget a row. Removing a row leaves both the input and saved transcript intact. A successful queue command can include failed jobs. Check each item's error field. An interrupted current file restarts from the beginning on the next run.
 
 The default queue and results live in your desktop library. Override it with `fscript batch --root DIRECTORY add folder` and use that root on subsequent invocations. State lives in .batch.json and each saved transcript in ID/transcript.json. Use ./batch to open media named batch.
+
+## Storage and retention
+
+Use `fscript library --meetings --older-than-days 90 --json` to review audio_bytes and archive locations. Age uses meeting start or the last document change for imports. No retention timer deletes files.
+
+* `fscript storage SESSION --backup DESTINATION` creates a new private subfolder under an existing directory. It copies both PCM tracks, the manifest, transcript, corrections, split documents, title and notes when present. It verifies the copies against the source bytes.
+* `fscript storage SESSION --archive DESTINATION` makes the same backup and removes the original PCM tracks only after verification. Use a private external drive to free local space. This requires a readable transcript with speech. The local .audio-archive file records the backup path. An interrupted archive can leave one local track. Restore both from the completed backup.
+* `fscript storage SESSION --restore BACKUP` takes the specific backup folder, checks matching meeting metadata and track sizes, and fills missing audio without overwriting existing tracks or later edits. Keep the backup secure. Matching metadata and sizes cannot prove that someone has not altered a backup.
+
+Storage actions require an idle session. Choose an existing folder outside the recording for backups. They are ordinary files without added encryption. Use ./storage for a file named storage.

@@ -320,3 +320,7 @@ In Settings, use Personal vocabulary to add or remove spelling corrections for f
 ### Process several files
 
 Choose File queue on the Transcribe screen to reopen the queue. Dropping local files together or selecting a folder opens it too. Review the list before pressing Start queue. Each successful file appears separately in Library. Move up next changes the waiting order. Pause finishes the active file. Retry puts a failed file back in the queue, then Start queue runs it. Removing rows leaves saved documents and sources in place. Single-file imports retain their existing range controls.
+
+### Keep or archive audio
+
+Open Library → Storage to review meeting audio usage. Filter by age to plan retention. Back up saves an additional copy. Archive saves and verifies a copy and then removes the two original PCM tracks. Choose a private external drive to free local space. Restore audio asks for the specific backup folder shown in Storage. Existing transcripts remain searchable throughout. Never disconnect the destination while a transfer is running.

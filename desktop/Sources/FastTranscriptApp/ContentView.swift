@@ -88,7 +88,11 @@ struct ContentView: View {
                 }
                 if let url = workspace.completedURL, let directory = workspace.meeting.directory,
                    workspace.pane == .transcript, !reviewing, !workspace.showingLibrary {
-                    MeetingPlayback(workspace: workspace, directory: directory).id(url)
+                    if SavedMeeting.hasSavedAudio(in: directory) {
+                        MeetingPlayback(workspace: workspace, directory: directory).id(url)
+                    } else if SavedMeeting.regularFile(directory.appendingPathComponent(".audio-archive")) {
+                        Text("Audio archived · Restore it in Library → Storage").foregroundStyle(.secondary)
+                    }
                 }
                 if let range = workspace.rangeSummary {
                     Button("File range · \(range)", systemImage: "scissors") {

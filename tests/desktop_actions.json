@@ -514,5 +514,25 @@
     "tests": [
       "tests/test_media_range_cli.py#test_batch_queues_nested_files_reuses_model_and_recovers_failures"
     ]
+  },
+  {
+    "name": "Review storage by age, back up meetings and restore archived audio",
+    "gui": [
+      "StoragePanel Picker $days",
+      "StoragePanel Button {choose(item,\"--restore\")}",
+      "StoragePanel Button {choose(item,\"--backup\")}",
+      "StoragePanel Button {choose(item,\"--archive\")}",
+      "LibraryPanel Button {storage=true}"
+    ],
+    "cli": [
+      "library --meetings --older-than-days 90 --json",
+      "storage SESSION --backup DESTINATION",
+      "storage SESSION --archive DESTINATION",
+      "storage SESSION --restore BACKUP"
+    ],
+    "tests": [
+      "tests/test_meeting_cli.py#test_storage_archive_backup_restore_and_refuse_unsafe_sessions",
+      "tests/test_transcript_export_cli.py#test_library_review_and_split"
+    ]
   }
 ]

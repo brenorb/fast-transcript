@@ -54,6 +54,8 @@ class TranscriptExportCLI(unittest.TestCase):
         listing = run("library", "--root", self.root, "--latest")
         self.assertEqual(listing["items"][0]["audio_bytes"], 4)
         self.assertTrue(run("library", "--root", self.root, "backlog")["items"][0]["notes"])
+        self.assertEqual(len(run("library", "--root", self.root, "--older-than-days", "90")["items"]), 1)
+        self.assertEqual(run("library", "--root", self.root, "--older-than-days", "400000")["items"], [])
         self.assertEqual(run("review",path)["suggested_splits"], [3])
         copy = Path(run("review",path,"--cue","2","--text-file","-","--speaker","Ana","--all",
                         "--paragraph",data="Olá".encode())["documents"][0])

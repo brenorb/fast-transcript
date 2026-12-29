@@ -511,6 +511,41 @@ class MeetingCLI(unittest.TestCase):
         self.addCleanup(self.stop, process)
         return process
 
+    def test_storage_archive_backup_restore_and_refuse_unsafe_sessions(self):
+        directory = self.saved_fixture((64000, 32000), "stopped")
+        def storage(flag, location, ok=True):
+            result = subprocess.run([str(fixture.BINARY), "storage", str(directory), flag, str(location), "--json"],
+                                    env=self.env, capture_output=True, timeout=10)
+            self.assertEqual(result.returncode == 0, ok, result.stderr)
+            return Path(json.loads(result.stdout)["backup"]) if ok else None
+        storage("--archive", self.root, False)
+        original = {name: (directory/name).read_bytes() for name in ("microphone.pcm", "system.pcm")}
+        doc = self.fixture.run_cli(self.fixture.source)
+        (directory/"transcript.json").write_text(json.dumps(doc))
+        (directory/"reviewed.json").write_text(json.dumps(doc))
+        (directory/"notes.md").write_text("Remember this.")
+        copy = storage("--backup", self.root)
+        self.assertEqual((copy/"notes.md").read_text(), "Remember this.")
+        self.assertTrue((directory/"microphone.pcm").exists())
+        storage("--archive", directory, False)
+        saved = storage("--archive", self.root)
+        for name, content in original.items():
+            self.assertFalse((directory/name).exists())
+            self.assertEqual((saved/name).read_bytes(), content)
+        self.assertEqual(json.loads((directory/"reviewed.json").read_text()), doc)
+        self.assertEqual(json.loads((directory/".audio-archive").read_text()), str(saved))
+        (copy/"system.pcm").write_bytes(b"bad")
+        storage("--restore", copy, False)
+        self.assertFalse((directory/"microphone.pcm").exists())
+        (directory/"notes.md").write_text("Keep this new edit.")
+        storage("--restore", saved)
+        self.assertFalse((directory/".audio-archive").exists())
+        self.assertEqual((directory/"notes.md").read_text(), "Keep this new edit.")
+        self.assertEqual({key: (directory/key).read_bytes() for key in original}, original)
+        (directory/"system.pcm").write_bytes(b"conflict")
+        storage("--restore", saved, False)
+        self.assertEqual((directory/"system.pcm").read_bytes(), b"conflict")
+
     def test_playback_preserves_track_positions_and_unequal_tails(self):
         import io
         directory = self.saved_fixture((48, 32), "stopped")

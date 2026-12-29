@@ -1,6 +1,7 @@
 //! Local desktop documents. No subprocess, model, or network access.
 pub(crate) mod batch;
 pub(crate) mod memory;
+pub(crate) mod storage;
 use crate::types::{BenchmarkResult, Conversation, TranscriptSegment};
 use anyhow::{ensure, Context, Result};
 use clap::{Arg, ArgAction, ArgMatches, Command};
@@ -15,6 +16,12 @@ use std::{
 pub(crate) fn library_command() -> Command {
     Command::new("library")
         .about("List or search saved desktop transcripts and notes")
+        .arg(
+            Arg::new("older-than-days")
+                .long("older-than-days")
+                .value_parser(clap::value_parser!(u32))
+                .help("Show only items older than this many days"),
+        )
         .arg(Arg::new("query").help("Literal, case-insensitive phrase"))
         .arg(
             Arg::new("root")
@@ -129,6 +136,7 @@ struct Item {
     modified: u64,
     bytes: u64,
     audio_bytes: u64,
+    archive: Option<PathBuf>,
     preview: String,
     seconds: Option<f64>,
     notes: bool,
@@ -242,6 +250,7 @@ fn load(dir: &Path, meeting: bool, query: &str) -> Result<Option<Item>> {
         modified: stamp,
         bytes,
         audio_bytes,
+        archive: serde_json::from_str(&sidecar(".audio-archive")?).ok(),
         preview: preview.chars().take(225).collect(),
         seconds: hit.map(|s| s.start_s),
         notes,
@@ -301,6 +310,15 @@ pub(crate) fn list(m: &ArgMatches, json: bool) -> Result<String> {
             .to_lowercase(),
         latest || m.get_flag("meetings"),
     )?;
+    if let Some(days) = m.get_one::<u32>("older-than-days") {
+        let now = std::time::SystemTime::now()
+            .duration_since(UNIX_EPOCH)?
+            .as_millis() as u64;
+        let cutoff = now.saturating_sub(u64::from(*days) * 86_400_000);
+        report
+            .items
+            .retain(|item| item.modified > 0 && item.modified < cutoff);
+    }
     if latest {
         report.items.retain(|i| i.stopped && i.has_text);
         report.items.truncate(1)
