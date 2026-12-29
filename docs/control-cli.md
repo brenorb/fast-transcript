@@ -387,3 +387,7 @@ fscript export reviewed.json --format srt
 Review writes a separate reviewed.json beside the input. Further edits update that copy atomically. Keep one editing session per folder. The original audio, timeline and transcript remain unchanged. Use the original explicitly for unedited exports. The library favors reviewed.json even after retranscribing the original. Corrections retain cue timing. Split creates two independent transcript copies in part- folders, preserving source timestamps and leaving the recording intact. It does not duplicate audio. Notes are snapshots. Generate them again after correcting a transcript.
 
 Use `fscript notes transcript.json --template technical` for constraints and tradeoffs. Other choices are meeting (default), lecture, business and interview. Templates apply to explicit notes requests only. Your selected agent receives the transcript.
+
+## Meeting playback
+
+`fscript play SESSION --at 12:34 --duration 20 --track system --speed 1.25` plays a saved excerpt through the macOS audio player. Track choices are both (default), microphone and system. The start defaults to zero and duration defaults to 30 seconds with a 120-second limit per request. Use `--wav` to write 16 kHz mono WAV to a pipe or file at original speed, without starting a player. No model or external agent is needed. The command refuses live recordings. Use ./play for a media file named play.

@@ -85,6 +85,10 @@ struct ContentView: View {
                     if workspace.hasCancellableJob { cancelButton }
                     meetingSettings
                 }
+                if let url = workspace.completedURL, let directory = workspace.meeting.directory,
+                   workspace.pane == .transcript, !reviewing, !workspace.showingLibrary {
+                    MeetingPlayback(workspace: workspace, directory: directory).id(url)
+                }
                 if let range = workspace.rangeSummary {
                     Button("File range · \(range)", systemImage: "scissors") {
                         workspace.section = .transcribe

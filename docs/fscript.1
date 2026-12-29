@@ -915,3 +915,11 @@ Use \fBfscript notes transcript.json \-\-template technical\fR for constraints
 and tradeoffs. Other choices are meeting (default), lecture, business and
 interview. Templates apply to explicit notes requests only. Your selected
 agent receives the transcript.
+.SH "MEETING PLAYBACK"
+\fBfscript play SESSION \-\-at 12:34 \-\-duration 20 \-\-track system
+\-\-speed 1.25\fR plays a saved excerpt through the macOS audio player. Track
+choices are both (default), microphone and system. The start defaults to zero
+and duration defaults to 30 seconds with a 120\-second limit per request. Use
+\fB\-\-wav\fR to write 16 kHz mono WAV to a pipe or file at original speed,
+without starting a player. No model or external agent is needed. The command
+refuses live recordings. Use ./play for a media file named play.

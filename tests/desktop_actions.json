@@ -407,5 +407,23 @@
     "tests": [
       "tests/test_agent_notes_cli.py#test_note_templates"
     ]
+  },
+  {
+    "name": "Play saved speech, select source and speed or stop",
+    "gui": [
+      "MeetingPlayback onChange {player?.rate=speed}",
+      "MeetingPlayback onChange {if workspace.atHome||workspace.busy{stop()}}",
+      "MeetingPlayback Button toggle",
+      "MeetingPlayback Picker $track",
+      "MeetingPlayback Picker $speed"
+    ],
+    "cli": [
+      "play SESSION --at 5 --duration 60 --track both --wav",
+      "play SESSION --track system --speed 1.25\nSIGTERM",
+      "play SESSION --track microphone --speed 0.75"
+    ],
+    "tests": [
+      "tests/test_meeting_cli.py#test_playback_preserves_track_positions_and_unequal_tails"
+    ]
   }
 ]

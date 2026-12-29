@@ -94,6 +94,12 @@ final class Workspace {
     var noteTemplate = "meeting"
     var libraryRoot: URL { dataDirectory() }
     func showLibrary() { if !busy { showingLibrary = true } }
+    func meetingAudio(_ directory: URL, start: Double, track: String) async throws -> Data {
+        try await control(["play", directory.path, "--track", track, "--at",
+                           String(format: "%.6f", locale: Locale(identifier: "en_US_POSIX"), start),
+                           "--duration", "60", "--wav"])
+    }
+
     func libraryOutput(_ arguments: [String]) async throws -> Data {
         try await control(["--json"] + arguments)
     }

@@ -32,6 +32,7 @@ mod notes;
 mod notes_input;
 mod output;
 mod pcm_stream;
+mod playback;
 mod progress;
 mod recording;
 mod remote;

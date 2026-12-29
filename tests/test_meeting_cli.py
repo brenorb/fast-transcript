@@ -488,6 +488,26 @@ class MeetingCLI(unittest.TestCase):
         self.addCleanup(self.stop, process)
         return process
 
+    def test_playback_preserves_track_positions_and_unequal_tails(self):
+        import io
+        directory = self.saved_fixture((48, 32), "stopped")
+        def samples(values):
+            return b"".join(struct.pack("<h", v) for v in values)
+        (directory/"microphone.pcm").write_bytes(samples(range(48)))
+        (directory/"system.pcm").write_bytes(samples(range(100,132)))
+        cmd = [str(fixture.BINARY), "play", str(directory), "--wav", "--at", "00:00.001"]
+        for name, expected in [("microphone", list(range(16,48))), ("system", list(range(116,132))),
+                               ("both", list(range(66,82))+list(range(32,48)))]:
+            result = subprocess.run(cmd+["--track",name], env=self.env, capture_output=True, timeout=5)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            with wave.open(io.BytesIO(result.stdout)) as wav:
+                self.assertEqual(wav.getframerate(),16000)
+                self.assertEqual(wav.readframes(100),samples(expected))
+        for flags in [["--duration","121"],["--duration","nan"],["--json"],["--speed","2"]]:
+            self.assertNotEqual(subprocess.run(cmd+flags,env=self.env,capture_output=True,timeout=5).returncode,0)
+        (directory/"microphone.pcm").write_bytes(b"short")
+        self.assertNotEqual(subprocess.run(cmd,env=self.env,capture_output=True,timeout=5).returncode,0)
+
     def test_saved_transcription_repairs_audio_and_matches_independent_record_inputs(self):
         directory = self.saved_fixture()
         original = {name: (directory / name).read_bytes() for name in ('microphone.pcm', 'system.pcm')}
