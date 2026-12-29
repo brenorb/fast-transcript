@@ -105,6 +105,7 @@ fn command() -> Command {
             .after_help("Examples:\n  fscript record\n  fscript record --duration 10\n  fscript record --control --json\n  fscript record --hotkey\n\nCtrl-C finishes bare/duration capture; a second interrupt cancels. In --control/--hotkey mode, Ctrl-C cancels. Control mode reads JSONL start/stop/cancel/shutdown requests on stdin and keeps the model loaded.")
             .arg(Arg::new("duration").long("duration").conflicts_with_all(["control", "hotkey"]).help("Stop automatically after this many seconds of microphone capture"))
             .arg(Arg::new("control").long("control").action(ArgAction::SetTrue).help("Serve explicit JSONL recording requests on stdin with one warm model"))
+            .arg(Arg::new("warm-on-start").long("warm-on-start").requires("control").conflicts_with_all(["hotkey","defer-model"]).action(ArgAction::SetTrue).help("Load the model in the background when the first recording starts"))
             .arg(Arg::new("defer-model").long("defer-model").requires("control").conflicts_with("hotkey").action(ArgAction::SetTrue).help("Load the model after the first clip stops, then reuse it"))
             .arg(Arg::new("hotkey").long("hotkey").num_args(0..=1).default_missing_value("auto").value_parser(["auto", "ctrl+shift+space", "ctrl+shift+d", "ctrl+shift+period"]).help("Keep a warm global hold shortcut; auto chooses the first available chord"))
             .arg(Arg::new("output-dir").long("output-dir").help("Save each completed JSON transcript in a unique child directory"))
@@ -484,6 +485,7 @@ pub(crate) fn run(raw: Vec<String>) -> Result<()> {
                 args,
                 control: values.get_flag("control"),
                 defer_model: values.get_flag("defer-model"),
+                warm_on_start: values.get_flag("warm-on-start"),
                 hotkey: values.get_one::<String>("hotkey").cloned(),
                 json,
                 duration,

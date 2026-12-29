@@ -111,7 +111,7 @@ final class DictationController {
             defer { self.process = nil; task = nil; trigger = nil; hud.hide() }
             do {
                 for try await event in process.events(executable: executable,
-                    arguments: ["record", "--control", "--defer-model", "--output-dir", directory.path, "--quiet"],
+                    arguments: ["record", "--control", "--warm-on-start", "--output-dir", directory.path, "--quiet"],
                     environment: environment, controlInput: true) {
                     switch event {
                     case .stdout(let bytes):

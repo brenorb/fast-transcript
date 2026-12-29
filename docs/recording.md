@@ -82,7 +82,7 @@ protocol, distinct from the single-media --stream lifecycle:
 
 | Type | Data | Meaning |
 | --- | --- | --- |
-| ready | model, load_seconds | Idle. With `--defer-model`, model is null and load_seconds is zero. |
+| ready | model, load_seconds | Idle. With `--defer-model` or `--warm-on-start`, model is null and load_seconds is zero. |
 | recording | source (microphone) | A fresh unique session_id identifies active capture. |
 | processing | empty object | Capture has ended; finalization/inference is running. |
 | completed | result, output_path, model_reused | Finished shared transcript; ready for another start. |
@@ -106,8 +106,7 @@ the next dictation session without repeating a flag. Invalid saved settings fail
 before loading a model unless an explicit selection overrides them.
 
 The desktop registers its own global shortcut at launch. Hold Control-Shift-Space
-and speak when the listening indicator appears. Release to finish recording and
-load the model for the first transcription. The app uses `record --control --defer-model`
+and speak when the listening indicator appears. The first recording starts model loading in the background. Release finishes recording and starts transcription once the model is ready. The app uses `record --control --warm-on-start`
 and keeps the model warm across subsequent clips. See the
 [desktop shortcut lifecycle](dictation-validation.md#desktop-shortcut-lifecycle).
 

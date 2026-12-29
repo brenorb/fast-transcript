@@ -18,7 +18,7 @@ pub(crate) trait SpeechEngine {
 }
 
 pub(crate) struct LoadedEngine {
-    pub(crate) engine: Box<dyn SpeechEngine>,
+    pub(crate) engine: Box<dyn SpeechEngine + Send>,
     pub(crate) load_seconds: f64,
     pub(crate) directory: String,
     pub(crate) metadata: ModelMetadata,
@@ -27,30 +27,30 @@ pub(crate) struct LoadedEngine {
 pub(crate) fn load_engine(config: &ModelConfig) -> Result<LoadedEngine> {
     let preset = config.preset;
     let runtime = preset.map_or(ModelRuntime::Onnx, |model| model.runtime);
-    let (engine, load_seconds, directory, device): (Box<dyn SpeechEngine>, _, _, _) = match runtime
-    {
-        ModelRuntime::Onnx => {
-            ensure_model_dir(&config.directory, &config.package, &config.url)?;
-            let started = Instant::now();
-            let model = ParakeetModel::load(&config.directory, &Quantization::Int8)
-                .context("failed to load Parakeet ONNX model")?;
-            (
-                Box::new(NativeEngine { model }),
-                started.elapsed().as_secs_f64(),
-                config.directory.display().to_string(),
-                "cpu".to_string(),
-            )
-        }
-        ModelRuntime::Photon | ModelRuntime::Phonon => {
-            let (engine, info) = PythonEngine::load(config)?;
-            (
-                Box::new(engine),
-                info.load_seconds,
-                info.model_dir,
-                info.device,
-            )
-        }
-    };
+    let (engine, load_seconds, directory, device): (Box<dyn SpeechEngine + Send>, _, _, _) =
+        match runtime {
+            ModelRuntime::Onnx => {
+                ensure_model_dir(&config.directory, &config.package, &config.url)?;
+                let started = Instant::now();
+                let model = ParakeetModel::load(&config.directory, &Quantization::Int8)
+                    .context("failed to load Parakeet ONNX model")?;
+                (
+                    Box::new(NativeEngine { model }),
+                    started.elapsed().as_secs_f64(),
+                    config.directory.display().to_string(),
+                    "cpu".to_string(),
+                )
+            }
+            ModelRuntime::Photon | ModelRuntime::Phonon => {
+                let (engine, info) = PythonEngine::load(config)?;
+                (
+                    Box::new(engine),
+                    info.load_seconds,
+                    info.model_dir,
+                    info.device,
+                )
+            }
+        };
     let runtime_name = match runtime {
         ModelRuntime::Onnx => "onnx",
         ModelRuntime::Photon => "photon",

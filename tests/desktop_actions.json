@@ -291,11 +291,11 @@
       "FastTranscriptApp Button workspace.toggleDictation"
     ],
     "cli": [
-      "record --control --defer-model\n{\"action\":\"start\"}",
-      "record --control --defer-model\n{\"action\":\"stop\"}"
+      "record --control --warm-on-start\n{\"action\":\"start\"}",
+      "record --control --warm-on-start\n{\"action\":\"stop\"}"
     ],
     "tests": [
-      "tests/test_recording_cli.py#test_desktop_defers_model_until_first_stop_then_reuses_it"
+      "tests/test_recording_cli.py#test_dictation_warms_during_capture_and_reuses_after_cancel"
     ]
   },
   {
@@ -317,7 +317,7 @@
       "ContentView Button workspace.cancel"
     ],
     "cli": [
-      "record --control --defer-model\n{\"action\":\"cancel\"}",
+      "record --control --warm-on-start\n{\"action\":\"cancel\"}",
       "meeting --control --json\n{\"action\":\"cancel\"}",
       "--stream --json --output result.json -- audio.wav\nSIGTERM",
       "notes transcript.json --json\nSIGTERM"

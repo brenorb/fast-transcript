@@ -112,6 +112,8 @@ Model/device overrides reuse the file-transcription configuration. Help never
 opens the microphone or loads a model. See docs/recording.md for the protocol,
 permissions, platform coverage, and validation.
 
+With --control --warm-on-start, the first recording starts model loading in parallel with capture. Stopping ends capture before waiting for the model. Cancel discards the recording and keeps the helper warm. No recording is sent for inference until stop. The desktop uses this mode.
+
 With --control --defer-model, ready reports a null model and zero load time.
 The first stop loads the model for transcription. Later clips reuse it.
 This mode cannot be combined with --hotkey.
