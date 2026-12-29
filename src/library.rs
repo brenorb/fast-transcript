@@ -46,6 +46,12 @@ pub(crate) fn review_command() -> Command {
         .about("Inspect timed speech or save a corrected copy without changing the original")
         .arg(Arg::new("document").required(true))
         .arg(
+            Arg::new("expect")
+                .long("expect")
+                .requires("cue")
+                .help("Require this document revision when editing"),
+        )
+        .arg(
             Arg::new("cue")
                 .long("cue")
                 .value_parser(clap::value_parser!(usize))
@@ -113,7 +119,10 @@ fn children(dir: &Path) -> Result<Vec<PathBuf>> {
 }
 fn read(path: &Path) -> Result<BenchmarkResult> {
     ensure!(file(path), "expected a regular transcript file");
-    let mut doc: BenchmarkResult = serde_json::from_slice(&fs::read(path)?)?;
+    decode(&fs::read(path)?)
+}
+fn decode(bytes: &[u8]) -> Result<BenchmarkResult> {
+    let mut doc: BenchmarkResult = serde_json::from_slice(bytes)?;
     if doc.transcript_source != "reviewed"
         && !crate::transcript::timeline::refresh_result(&mut doc)?
     {
@@ -277,13 +286,21 @@ fn scan(root: &Path, query: &str, meetings: bool) -> Result<Catalog> {
         if !file(&dir.join("transcript.json")) && !(meeting && file(&dir.join("meeting.json"))) {
             continue;
         }
-        for p in std::iter::once(dir.clone()).chain(
-            children(&dir).unwrap_or_default().into_iter().filter(|p| {
-                p.file_name()
-                    .is_some_and(|n| n.to_string_lossy().starts_with("part-"))
-                    && !meetings
-            }),
-        ) {
+        let mut pending = vec![dir.clone()];
+        while let Some(p) = pending.pop() {
+            if !meetings {
+                pending.extend(
+                    children(&p)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter(|child| {
+                            child
+                                .file_name()
+                                .is_some_and(|n| n.to_string_lossy().starts_with("part-"))
+                                && file(&child.join("transcript.json"))
+                        }),
+                );
+            }
             match load(&p, meeting && p == dir, query) {
                 Ok(Some(item)) => result.items.push(item),
                 Err(_) => result.unreadable.push(p),
@@ -378,7 +395,28 @@ fn snapshot(
 pub(crate) fn review(m: &ArgMatches, json: bool) -> Result<String> {
     let path = std::path::absolute(m.get_one::<String>("document").unwrap())?;
     let parent = path.parent().context("missing document directory")?;
-    let original = read(&path)?;
+    use std::hash::{DefaultHasher, Hasher};
+    let _writer = if m.contains_id("cue") {
+        let lock = fs::File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(parent.join(".review.lock"))?;
+        lock.try_lock().context("another edit is in progress")?;
+        Some(lock)
+    } else {
+        None
+    };
+    ensure!(file(&path), "expected a regular transcript file");
+    let bytes = fs::read(&path)?;
+    let mut hash = DefaultHasher::new();
+    hash.write(&bytes);
+    let revision = format!("{:016x}", hash.finish());
+    ensure!(
+        m.get_one::<String>("expect").is_none_or(|s| s == &revision),
+        "this transcript has changed. Reopen the review before saving"
+    );
+    let original = decode(&bytes)?;
     let mut rows = cues(&original).to_vec();
     let mut gaps = vec![];
     let mut through = 0f64;
@@ -391,7 +429,9 @@ pub(crate) fn review(m: &ArgMatches, json: bool) -> Result<String> {
     let Some(number) = m.get_one::<usize>("cue") else {
         if json {
             return Ok(
-                serde_json::json!({"segments":rows,"suggested_splits":gaps}).to_string() + "\n",
+                serde_json::json!({"revision":revision,"segments":rows,"suggested_splits":gaps})
+                    .to_string()
+                    + "\n",
             );
         }
         return Ok(rows
@@ -413,6 +453,22 @@ pub(crate) fn review(m: &ArgMatches, json: bool) -> Result<String> {
         "passage number out of range"
     );
     let i = number - 1;
+    let mut breaks: Vec<usize> = if original.transcript_source == "reviewed" {
+        let old: serde_json::Value = serde_json::from_slice(&bytes)?;
+        old.get("paragraph_breaks")
+            .cloned()
+            .map(serde_json::from_value)
+            .transpose()?
+            .unwrap_or_default()
+    } else {
+        vec![]
+    };
+    breaks.sort_unstable();
+    breaks.dedup();
+    ensure!(
+        breaks.iter().all(|&n| n > 0 && n < rows.len()),
+        "invalid saved paragraph"
+    );
     let mut outputs = vec![];
     if m.get_flag("split") {
         ensure!(i > 0, "both parts must contain speech");
@@ -421,7 +477,14 @@ pub(crate) fn review(m: &ArgMatches, json: bool) -> Result<String> {
             let dir = tempfile::Builder::new()
                 .prefix("part-")
                 .tempdir_in(parent)?;
-            let doc = snapshot(&original, slice, &[]);
+            let offset = if n == 0 { 0 } else { i };
+            let retained: Vec<_> = breaks
+                .iter()
+                .filter_map(|&v| v.checked_sub(offset))
+                .filter(|&v| v > 0 && v < slice.len())
+                .collect();
+            let mut doc = serde_json::to_value(snapshot(&original, slice, &retained))?;
+            doc["paragraph_breaks"] = serde_json::json!(retained);
             fs::write(
                 dir.path().join("transcript.json"),
                 serde_json::to_vec(&doc)?,
@@ -466,13 +529,6 @@ pub(crate) fn review(m: &ArgMatches, json: bool) -> Result<String> {
             }
             changed = true;
         }
-        let mut breaks = vec![];
-        if original.transcript_source == "reviewed" {
-            let old: serde_json::Value = serde_json::from_slice(&fs::read(&path)?)?;
-            if let Some(saved) = old.get("paragraph_breaks") {
-                breaks = serde_json::from_value(saved.clone())?;
-            }
-        }
         if m.get_flag("paragraph") {
             ensure!(i > 0, "already the first paragraph");
             breaks.push(i);
@@ -491,6 +547,10 @@ pub(crate) fn review(m: &ArgMatches, json: bool) -> Result<String> {
         let mut file = tempfile::NamedTempFile::new_in(parent)?;
         serde_json::to_writer(&mut file, &doc)?;
         file.flush()?;
+        ensure!(
+            fs::read(&path)? == bytes,
+            "this transcript changed while saving"
+        );
         if path == output && original.transcript_source == "reviewed" {
             file.persist(&output)?;
         } else {

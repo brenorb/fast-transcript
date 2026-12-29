@@ -89,9 +89,11 @@ final class Actions: SyntaxVisitor {
 let presentation: [String: [String]] = [
     "Window, sheet and sidebar navigation": [
         "CalendarAccountsView Button {dismiss()}",
+        "LibraryPanel Button {navigate(nil)}",
+        "LibraryPanel Button {proceed()}",
+        "LibraryPanel Button {}",
         "LibraryPanel Button {dismiss()}",
-        "LibraryPanel Button {dismiss()}",
-        "LibraryPanel Button {select(i,in:content)}",
+        "LibraryPanel Button {navigate(i)}",
         "MeetingMemory Button {dismiss()}",
         "VocabularyPanel Button {dismiss()}",
         "BatchPanel Button {dismiss()}",

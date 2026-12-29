@@ -64,7 +64,12 @@ class TranscriptExportCLI(unittest.TestCase):
         self.assertEqual([s["speaker"] for s in read["segments"]], ["Ana"] * 3)
         self.assertEqual(run("library","--root",self.root,"OLÁ")["items"][0]["seconds"],6)
         self.assertEqual(len(run("library","--root",self.root,"breno")["items"]),0)
-        run("review",copy,"--cue","1","--speaker","Ben")
+        revision = run("review", copy)["revision"]
+        run("review",copy,"--cue","1","--speaker","Ben", "--expect", revision)
+        stale = subprocess.run([str(CONTROL), "review", str(copy), "--cue", "1", "--speaker", "Wrong",
+                                "--expect", revision], env=self.fixture.env, capture_output=True, timeout=5)
+        self.assertNotEqual(stale.returncode, 0)
+        self.assertEqual(run("review", copy)["segments"][0]["speaker"], "Ben")
         parts = run("review",copy,"--cue","3","--split")["documents"]
         self.assertEqual(len(parts),2)
         self.assertEqual(json.loads(Path(parts[1]).read_text())["text"],"Another call")
@@ -74,6 +79,9 @@ class TranscriptExportCLI(unittest.TestCase):
         link.symlink_to(directory)
         self.assertEqual(len(run("library","--root",self.root,"Olá")["items"]),2)
         self.export(copy, "--format", "vtt", "--stdout")
+        self.assertEqual(json.loads(Path(parts[0]).read_text())["paragraph_breaks"], [1])
+        run("review", parts[0], "--cue", "2", "--split")
+        self.assertEqual(len(run("library", "--root", self.root)["items"]), 5)
 
     def test_all_export_formats_match_batch_without_loading_a_model(self):
         formats = {'text': '--text', 'plain': '--text=plain', 'compact': '--text=compact',

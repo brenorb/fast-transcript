@@ -109,6 +109,7 @@ func timeLabel(_ seconds: Double) -> String {
 }
 
 struct ReviewContent: Decodable {
+    let revision: String
     let segments: [TranscriptSegment]
     let suggested_splits: [Int]
 }
@@ -124,6 +125,12 @@ struct ReviewPanel: View {
     @State private var speaker = ""
     @State private var renameAll = false
     @State private var paragraph = false
+    @State private var pendingSelection: Int?
+    @State private var discard = false
+    private var dirty: Bool {
+        guard let content, content.segments.indices.contains(index) else { return false }
+        return changed(content.segments[index])
+    }
     @State private var working = false
     @State private var problem: String?
 
@@ -132,7 +139,7 @@ struct ReviewPanel: View {
             HStack {
                 Text("Review transcript").font(.title2.bold())
                 Spacer()
-                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction).disabled(working)
+                Button("Close") { navigate(nil) }.keyboardShortcut(.cancelAction).disabled(working)
             }
             if let problem {
                 NoticeBanner(kind: .error, title: "Review unavailable", message: problem,
@@ -142,7 +149,7 @@ struct ReviewPanel: View {
                 let cue = content.segments[index]
                 HStack(alignment: .top, spacing: 16) {
                     List(content.segments.indices, id: \.self) { i in
-                        Button { select(i, in: content) } label: {
+                        Button { navigate(i) } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack {
                                     Text(timeLabel(content.segments[i].start_s)).monospacedDigit()
@@ -181,7 +188,11 @@ struct ReviewPanel: View {
             } else if problem == nil { ProgressView() }
             Spacer(minLength: 0)
         }.padding(20).frame(width: 672, height: 466)
-        .interactiveDismissDisabled(working)
+        .interactiveDismissDisabled(working || dirty)
+        .confirmationDialog("Discard unsaved edits?", isPresented: $discard, titleVisibility: .visible) {
+            Button("Discard changes", role: .destructive) { proceed() }
+            Button("Keep editing", role: .cancel) {}
+        }
         .task {
             do {
                 let data = try await workspace.libraryOutput(["review", document.path])
@@ -190,6 +201,17 @@ struct ReviewPanel: View {
                 if !result.segments.isEmpty { select(0, in: result) }
             } catch { problem = error.localizedDescription }
         }
+    }
+
+    private func navigate(_ target: Int?) {
+        guard target != index else { return }
+        pendingSelection = target
+        if dirty { discard = true } else { proceed() }
+    }
+
+    private func proceed() {
+        if let content, let pendingSelection { select(pendingSelection, in: content) }
+        else { dismiss() }
     }
 
     private func changed(_ cue: TranscriptSegment) -> Bool {
@@ -206,12 +228,13 @@ struct ReviewPanel: View {
     }
 
     private func save(split: Bool) {
-        guard let cue = content?.segments[index], workspace.completedURL == document else { return }
+        guard let content, workspace.completedURL == document else { return }
+        let cue = content.segments[index]
         working = true
         Task {
             defer { working = false }
             do {
-                var args = ["review", document.path, "--cue", String(index + 1)]
+                var args = ["review", document.path, "--cue", String(index + 1), "--expect", content.revision]
                 let scratch = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
                 defer { try? FileManager.default.removeItem(at: scratch) }
                 if split { args.append("--split") }

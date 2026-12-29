@@ -917,13 +917,17 @@ fscript export reviewed.json \-\-format srt
 .fi
 .PP
 Review writes a separate reviewed.json beside the input. Further edits update
-that copy atomically. Keep one editing session per folder. The original audio,
-timeline and transcript remain unchanged. Use the original explicitly for
-unedited exports. The library favors reviewed.json even after retranscribing
-the original. Corrections retain cue timing. Split creates two independent
-transcript copies in part\- folders, preserving source timestamps and leaving
-the recording intact. It does not duplicate audio. Notes are snapshots.
-Generate them again after correcting a transcript.
+that copy atomically. Pass the revision from the JSON preview with
+\fB\-\-expect REVISION\fR to reject stale edits. The desktop editor always
+checks this value and prompts before leaving a changed passage. Concurrent
+review writes to one folder are refused. Split copies preserve internal
+paragraph breaks and are searchable even after another split. The original
+audio, timeline and transcript remain unchanged. Use the original explicitly
+for unedited exports. The library favors reviewed.json even after
+retranscribing the original. Corrections retain cue timing. Split creates two
+independent transcript copies in part\- folders, preserving source timestamps
+and leaving the recording intact. It does not duplicate audio. Notes are
+snapshots. Generate them again after correcting a transcript.
 .PP
 Use \fBfscript notes transcript.json \-\-template technical\fR for constraints
 and tradeoffs. Other choices are meeting (default), lecture, business and
