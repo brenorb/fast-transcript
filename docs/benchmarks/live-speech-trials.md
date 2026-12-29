@@ -55,3 +55,24 @@ python3 scripts/benchmark_meeting_pipeline.py --binary target/release/fscript \
   --output-dir target/live-trial --speaker-model-dir target/speaker-models \
   --case alternating --case echo --case overlap --case noisy-overlap --case three-voices
 ```
+
+## Speaker timing experiment
+
+This offline comparison keeps the same recognized words from the buffered runs. It replays the exact recorded system channel through the same local worker in isolation. It considers only unlabeled passages unambiguously on that channel. It requires one voice, at least 60% activity, at most 250 ms of leading and 750 ms of trailing silence, no internal gap above 1.8 seconds and an unambiguous mapping to an existing speaker. It never alters the stored transcript. Each pair shows original → experiment.
+
+| Case | Word errors including speaker grouping | cpWER | Labeled words |
+|---|---:|---:|---:|
+| alternating | 21 → 7 | 17.8% → 5.9% | 93.5% → 100.0% |
+| echo | 22 → 8 | 18.6% → 6.8% | 93.5% → 100.0% |
+| overlap | 48 → 21 | 40.7% → 17.8% | 82.1% → 94.3% |
+| three-voices | 55 → 49 | 33.1% → 29.5% | 79.9% → 84.6% |
+| noisy-overlap | 17 → 7 | 14.4% → 5.9% | 95.8% → 100.0% |
+
+These thresholds were chosen after inspecting these examples. The gains are exploratory. Test independent speaker-labeled room recordings and simultaneous remote voices before enabling any fallback. The app still leaves uncertain labels blank. The speech recognition comparison above used two models with one speaker worker. This trial compared label assignment on that worker, without replacing its model.
+
+Run this after the previous command with --buffer-meetings to reproduce the trial conditions.
+
+```sh
+python3 scripts/benchmark_speaker_edges.py --binary target/release/FastTranscriptSpeakers \
+  --model-dir target/speaker-models --benchmark target/live-trial
+```
