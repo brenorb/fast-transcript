@@ -78,6 +78,8 @@ fn command() -> Command {
         .arg(Arg::new("json").long("json").global(true).action(ArgAction::SetTrue).help("Print machine-readable results or live session events"))
         .arg(Arg::new("manual").long("manual").global(true).action(ArgAction::SetTrue).help("Read the complete offline control manual"))
         .arg(Arg::new("man-page").long("man-page").action(ArgAction::SetTrue).help("Export the control manual for man(1)"))
+        .subcommand(crate::library::library_command())
+        .subcommand(crate::library::review_command())
         .subcommand(Command::new("skill").about("Print the bundled agent skill")
             .subcommand(Command::new("path").about("Print a local path to the bundled skill")))
         .subcommand(Command::new("permissions").about("Inspect automatic-paste access without prompting")
@@ -153,6 +155,7 @@ fn command() -> Command {
             .arg(Arg::new("destination").help("Notes file or directory; - writes notes to stdout"))
             .arg(Arg::new("output").long("output").short('o').conflicts_with("destination").help("Explicit notes file or directory"))
             .arg(Arg::new("stdout").long("stdout").action(ArgAction::SetTrue).conflicts_with_all(["output", "destination"]).help("Print notes without saving a file"))
+            .arg(Arg::new("template").long("template").value_parser(["meeting", "technical", "lecture", "interview", "business"]).conflicts_with("title").help("Select the emphasis for generated notes"))
             .arg(Arg::new("title").long("title").action(ArgAction::SetTrue).conflicts_with_all(["output", "destination"]).help("Print a short meeting title from transcript excerpts without saving notes"))
             .arg(Arg::new("agent").long("agent").help("codex, claude, omp, auto, or a saved custom command"))
             .arg(Arg::new("model").long("model").help("Override the built-in agent's language model"))
@@ -258,6 +261,8 @@ pub(crate) fn run(raw: Vec<String>) -> Result<()> {
     }
     let json = matches.get_flag("json");
     match matches.subcommand() {
+        Some(("library", values)) => print(&crate::library::list(values, json)?),
+        Some(("review", values)) => print(&crate::library::review(values, json)?),
         Some(("calendar", values)) => {
             use crate::calendar::Action;
             let (action, values) = match values.subcommand() {
@@ -359,6 +364,7 @@ pub(crate) fn run(raw: Vec<String>) -> Result<()> {
                 input: values.get_one::<String>("input").unwrap().clone(),
                 format,
                 title,
+                template: values.get_one::<String>("template").cloned(),
                 agent: values.get_one::<String>("agent").cloned(),
                 model: values.get_one::<String>("model").cloned(),
                 output: destination

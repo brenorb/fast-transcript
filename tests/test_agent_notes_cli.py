@@ -90,6 +90,13 @@ class AgentNotesCLI(unittest.TestCase):
         self.assertEqual([agent["name"] for agent in result["agents"]], ["codex", "claude", "omp"])
         self.assertFalse(self.log.exists())
 
+    def test_note_templates(self):
+        for template, phrase in [("technical", "tradeoffs"), ("business", "costs"),
+                                 ("lecture", "study questions"), ("interview", "attributed quotes")]:
+            self.run_cli("notes", self.source, "--template", template, "--stdout")
+            self.assertIn(phrase, json.loads(self.log.read_text())["prompt"])
+        self.run_cli("notes", self.source, "--template", "lecture", "--title", success=False)
+
     def test_title_uses_bounded_excerpts_and_never_overwrites_notes(self):
         notes = self.source.with_suffix(".notes.md")
         notes.write_text("Keep these notes")

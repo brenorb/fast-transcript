@@ -351,7 +351,9 @@ pub(crate) fn render_output(
     clean_output: bool,
 ) -> Result<String> {
     let mut prepared = result.clone();
-    let canonical = crate::transcript::timeline::refresh_result(&mut prepared)?;
+    // Preserve intentional wording and paragraph boundaries in reviewed copies.
+    let canonical = (prepared.transcript_source == "reviewed" && prepared.timeline.is_none())
+        || crate::transcript::timeline::refresh_result(&mut prepared)?;
     if !canonical {
         conversation::prepare(&mut prepared);
     }

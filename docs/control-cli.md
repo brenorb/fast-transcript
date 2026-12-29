@@ -370,3 +370,20 @@ Watch is an explicit opt-in independent of that preference. Override the shared
 meetings.json preference/lock profile with FSCRIPT_MEETING_CONFIG_FILE. The desktop gear/menu toggle uses this preference and one controlled watcher. It
 reserves the workspace before accepting an offer; disabling finishes active capture.
 Cancel disables the saved preference, while Quit preserves it for future startup.
+
+## Library and review
+
+Run `fscript library` for desktop imports and meetings, or `fscript library "release date" --json` for the first literal, case-insensitive match per document in speech, speaker labels, titles or notes. Use `--root DIRECTORY` to override FSCRIPT_APP_DATA_DIR, `--meetings` for sessions, and `--latest` for the newest stopped session with speech. Byte counts cover direct files, including both saved PCM tracks. This scans local files on demand. It sends nothing to an agent. Use explicit paths for media literally named library or review.
+
+Run `fscript review transcript.json --json` to list timed passages and suggested splits after five minutes without recognized words. Numbers begin at one. For example:
+
+```sh
+fscript review transcript.json --cue 2 --speaker Ana --all
+fscript review reviewed.json --cue 3 --text-file correction.txt --paragraph
+fscript review reviewed.json --cue 8 --split
+fscript export reviewed.json --format srt
+```
+
+Review writes a separate reviewed.json beside the input. Further edits update that copy atomically. Keep one editing session per folder. The original audio, timeline and transcript remain unchanged. Use the original explicitly for unedited exports. The library favors reviewed.json even after retranscribing the original. Corrections retain cue timing. Split creates two independent transcript copies in part- folders, preserving source timestamps and leaving the recording intact. It does not duplicate audio. Notes are snapshots. Generate them again after correcting a transcript.
+
+Use `fscript notes transcript.json --template technical` for constraints and tradeoffs. Other choices are meeting (default), lecture, business and interview. Templates apply to explicit notes requests only. Your selected agent receives the transcript.

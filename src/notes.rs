@@ -13,6 +13,7 @@ pub(crate) struct NotesOptions {
     pub(crate) input: String,
     pub(crate) format: InputFormat,
     pub(crate) title: bool,
+    pub(crate) template: Option<String>,
     pub(crate) agent: Option<String>,
     pub(crate) model: Option<String>,
     pub(crate) output: Option<PathBuf>,
@@ -51,7 +52,26 @@ pub(crate) fn generate(options: NotesOptions) -> Result<NotesResult> {
     let instructions = if options.title {
         transcript.title_prompt()?
     } else {
-        transcript.prompt()?
+        let focus = match options.template.as_deref() {
+            Some("lecture") => {
+                "Explain key concepts, definitions, worked examples and study questions."
+            }
+            Some("technical") => {
+                "Highlight technical constraints, alternatives, tradeoffs and implementation risks."
+            }
+            Some("interview") => {
+                "Pair each question with the interviewee’s response and preserve attributed quotes."
+            }
+            Some("business") => {
+                "Emphasize commitments, owners, costs, dependencies and follow-up dates."
+            }
+            _ => "",
+        };
+        if focus.is_empty() {
+            transcript.prompt()?
+        } else {
+            format!("{focus}\n{}", transcript.prompt()?)
+        }
     };
     prompt.write_all(instructions.as_bytes())?;
     prompt.flush()?;

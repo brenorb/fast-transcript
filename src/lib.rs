@@ -20,6 +20,7 @@ mod export;
 mod inference;
 mod input;
 mod job;
+mod library;
 mod media_range;
 mod meeting_capture;
 mod meeting_store;
