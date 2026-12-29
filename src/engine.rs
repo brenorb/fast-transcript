@@ -259,7 +259,9 @@ fn worker_audio(samples: &[f32]) -> Result<tempfile::NamedTempFile> {
         .tempfile()
         .context("failed to create model worker audio file")?;
     let mut writer = hound::WavWriter::new(
-        audio.reopen()?,
+        // hound writes each sample separately. Buffer them before crossing the
+        // filesystem boundary, including on the first live and dictation calls.
+        std::io::BufWriter::with_capacity(64 * 1024, audio.reopen()?),
         hound::WavSpec {
             channels: 1,
             sample_rate: crate::SAMPLE_RATE as u32,
@@ -284,6 +286,25 @@ impl Drop for PythonEngine {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn worker_audio_flushes_every_pcm_value_and_the_short_tail_before_inference() {
+        let pcm: Vec<i16> = (i16::MIN..=i16::MAX).chain([-42, 0, 7]).collect();
+        let samples = pcm
+            .iter()
+            .map(|&s| s as f32 / i16::MAX as f32)
+            .collect::<Vec<_>>();
+        let wav = super::worker_audio(&samples).unwrap();
+        let mut reader = hound::WavReader::open(wav.path()).unwrap();
+        assert_eq!(reader.duration() as usize, pcm.len());
+        assert_eq!(
+            reader
+                .samples::<i16>()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap(),
+            pcm
+        );
+    }
+
     #[test]
     fn worker_audio_preserves_pcm16_including_negative_full_scale() {
         let pcm = [i16::MIN, -32767, -1, 0, 1, 32766, i16::MAX];
