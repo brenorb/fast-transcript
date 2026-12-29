@@ -57,7 +57,7 @@ pub(crate) fn load_engine(config: &ModelConfig) -> Result<LoadedEngine> {
         ModelRuntime::Phonon => "phonon",
     };
     Ok(LoadedEngine {
-        engine,
+        engine: crate::vocabulary::wrap(engine),
         load_seconds,
         directory,
         metadata: ModelMetadata {

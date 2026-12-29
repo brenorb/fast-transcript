@@ -470,5 +470,23 @@
     "tests": [
       "tests/test_agent_notes_cli.py#test_desktop_preferences_use_an_isolated_suite"
     ]
+  },
+  {
+    "name": "Manage personal vocabulary for new local speech",
+    "gui": [
+      "VocabularyPanel TextField $heard",
+      "VocabularyPanel TextField $spelling",
+      "VocabularyPanel Button {change([\"set\",\"--\",heard,spelling])}",
+      "VocabularyPanel Button {change([\"remove\",\"--\",key])}",
+      "WorkspaceHome Button {editingVocabulary=true}"
+    ],
+    "cli": [
+      "vocabulary --json",
+      "vocabulary set breno Breno",
+      "vocabulary remove breno"
+    ],
+    "tests": [
+      "tests/test_media_range_cli.py#test_personal_vocabulary_in_local_recognition_and_timed_segments"
+    ]
   }
 ]

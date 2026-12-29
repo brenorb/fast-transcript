@@ -19,6 +19,7 @@ enum HomeSection: String, CaseIterable {
 struct WorkspaceHome<Settings: View>: View {
     @Bindable var workspace: Workspace
     @Binding var advanced: Bool
+    @State private var editingVocabulary = false
     let settings: Settings
     let resume: () -> Void
 
@@ -179,6 +180,10 @@ struct WorkspaceHome<Settings: View>: View {
                 }
             }
             LabeledContent("Speech model") { ModelMenu(workspace: workspace) }
+            LabeledContent("Personal vocabulary") {
+                Button("Edit spellings…") { editingVocabulary = true }
+                    .sheet(isPresented: $editingVocabulary) { VocabularyPanel(workspace: workspace) }
+            }
             LabeledContent("Notes agent") { NotesAgentMenu(workspace: workspace) }
             LabeledContent("Meeting settings") { settings }
             Divider()

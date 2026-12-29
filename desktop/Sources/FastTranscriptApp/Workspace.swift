@@ -389,6 +389,15 @@ final class Workspace {
         }
     }
 
+    func vocabulary(_ arguments: [String]) async throws -> Data {
+        if arguments.isEmpty { return try await libraryOutput(["vocabulary"]) }
+        guard !busy, !dictation.isBusy else { throw ClientError("Finish recording first.") }
+        savingPreference = true
+        defer { savingPreference = false }
+        await dictation.shutdown()
+        return try await libraryOutput(["vocabulary"] + arguments)
+    }
+
     func chooseModel(_ name: String) {
         guard !busy else { return }
         savingPreference = true

@@ -108,6 +108,23 @@ class MediaRangeCLI(unittest.TestCase):
         self.assertEqual(result.returncode == 0, success, result.stderr.decode())
         return json.loads(result.stdout) if success else result
 
+    def test_personal_vocabulary_in_local_recognition_and_timed_segments(self):
+        def vocab(*args):
+            result = subprocess.run([str(BINARY), "--json", "vocabulary", *args],
+                                    env=self.env, capture_output=True, cwd=self.root, timeout=5)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return json.loads(result.stdout)
+        self.assertEqual(vocab(), {})
+        original = self.run_cli(self.source)
+        heard = original["text"]
+        self.assertEqual(vocab("set", heard, "Breno"), {heard: "Breno"})
+        self.assertEqual(vocab("test", heard.upper() + "!")["text"], "Breno!")
+        changed = self.run_cli(self.source)
+        self.assertEqual(changed["text"], "Breno")
+        self.assertEqual(changed["segments"], [dict(original["segments"][0], text="Breno")])
+        self.assertEqual(vocab("remove", heard), {})
+        self.assertEqual(self.run_cli(self.source)["text"], heard)
+
     def reference(self, start, end):
         target = self.root / "reference.wav"
         subprocess.run([

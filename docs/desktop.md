@@ -314,3 +314,5 @@ In a saved meeting, click inside a paragraph and choose **Play from selection**.
 ### Ask meetings
 
 Type a question in the library (⌘K), then choose Ask meetings to inspect the matches locally. Send to agent explicitly sends the question and the displayed passages to the agent you choose. If the selection changes on disk, preview it again. Click an excerpt heading to open the transcript near the cited time. Check the quote and play the original to confirm what was said. The app checks the quote against the passage, but an agent can still interpret it incorrectly.
+
+In Settings, use Personal vocabulary to add or remove spelling corrections for future local recognition. The app retires the idle dictation helper so the next clip uses the updated list. A rule replaces every matching phrase, so choose specific names and check ambiguous spellings before relying on automatic paste.

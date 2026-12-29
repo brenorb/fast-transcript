@@ -405,3 +405,9 @@ Run `fscript ask "When will Atlas ship?" --agent codex --expect PREVIEW` with th
 On macOS, `fscript desktop --json` reads the app's saved settings. Run `fscript desktop --paste on` or `--paste off` for shortcut dictation. This does not grant Accessibility permission. Use `fscript desktop --naming-agent codex` to authorize automatic transmission of future meeting excerpts to that agent for titles, or `--naming-agent off` to disable it. Changes apply on the next desktop launch. Quit the app first if you need a change to apply to the very next session.
 
 With a quiet-meeting reminder showing, `fscript desktop --snooze SESSION` asks the app to keep recording for five more quiet minutes. The request is tied to the current prompt. It cannot stop or start recording. Use ./desktop for a file named desktop.
+
+## Personal vocabulary
+
+`fscript vocabulary set "git hub" GitHub` saves a local correction. List spellings with `fscript vocabulary`, preview with `fscript vocabulary test "visit git hub"` and undo with `fscript vocabulary remove "git hub"`. Rules live in vocabulary.json next to the default model settings. Override the path with FSCRIPT_VOCABULARY_FILE. Use ./vocabulary to open a media file named vocabulary.
+
+New local recognition sessions apply these rules to files, dictation and meetings. They match whole words without regard to case and keep literal spacing and punctuation. The longest match wins, and substitutions never cascade. Each recognition result and timed segment is processed separately. A phrase spanning segments can therefore appear differently in plain and timed output. The change is applied before saving new recognition text, so keep original audio if you want to transcribe again without a rule. Existing files, downloaded captions, and reviewed copies stay unchanged. Restart warm CLI sessions to reload.

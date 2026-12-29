@@ -958,3 +958,20 @@ With a quiet\-meeting reminder showing, \fBfscript desktop \-\-snooze
 SESSION\fR asks the app to keep recording for five more quiet minutes. The
 request is tied to the current prompt. It cannot stop or start recording. Use
 ./desktop for a file named desktop.
+.SH "PERSONAL VOCABULARY"
+\fBfscript vocabulary set "git hub" GitHub\fR saves a local correction. List
+spellings with \fBfscript vocabulary\fR, preview with \fBfscript vocabulary
+test "visit git hub"\fR and undo with \fBfscript vocabulary remove "git
+hub"\fR. Rules live in vocabulary.json next to the default model settings.
+Override the path with FSCRIPT_VOCABULARY_FILE. Use ./vocabulary to open a
+media file named vocabulary.
+.PP
+New local recognition sessions apply these rules to files, dictation and
+meetings. They match whole words without regard to case and keep literal
+spacing and punctuation. The longest match wins, and substitutions never
+cascade. Each recognition result and timed segment is processed separately. A
+phrase spanning segments can therefore appear differently in plain and timed
+output. The change is applied before saving new recognition text, so keep
+original audio if you want to transcribe again without a rule. Existing files,
+downloaded captions, and reviewed copies stay unchanged. Restart warm CLI
+sessions to reload.
