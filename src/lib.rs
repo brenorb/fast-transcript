@@ -11,6 +11,7 @@ mod clipboard;
 mod clocked_pcm;
 mod control;
 mod delivery;
+mod desktop;
 #[cfg(test)]
 mod desktop_parity;
 mod diarization;

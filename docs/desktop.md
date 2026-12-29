@@ -166,11 +166,7 @@ cargo test --locked --lib desktop_parity
    Custom dispatch, runtime-generated options and changes inside a referenced
    handler require explicit review.
 
-The remaining exceptions cover snoozing the reminder, automatic title preferences and automatic paste
-preferences. The normal check blocks additional unmapped controls. Pass
-`--strict` after `scripts/lint_desktop_actions.swift` to fail on existing gaps
-too. Move each resolved entry out of `knownGaps` and into the inventory with
-its CLI examples and tests. Stale exceptions fail the check.
+The strict check has no remaining exceptions. Use `fscript desktop --json` to inspect the automatic title and paste preferences and `fscript desktop --snooze SESSION` to answer an open silence reminder. CLI preference changes take effect on the next desktop launch. The current recording keeps running.
 
 ## Development checks
 

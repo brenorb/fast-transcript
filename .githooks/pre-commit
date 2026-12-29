@@ -30,7 +30,7 @@ with tempfile.TemporaryDirectory() as directory:
     files = subprocess.check_output(["git", "ls-files", "-z", "--", *sys.argv[1:]])
     subprocess.run(["git", "checkout-index", "-z", "--stdin", "--prefix=" + directory + "/"], input=files, check=True)
     subprocess.run(["bash", "scripts/lint_desktop_notices.sh"], cwd=directory, check=True)
-    subprocess.run(["bash", "scripts/run_swift_lint.sh", "scripts/lint_desktop_actions.swift"], cwd=directory, check=True)
+    subprocess.run(["bash", "scripts/run_swift_lint.sh", "scripts/lint_desktop_actions.swift", "--strict"], cwd=directory, check=True)
 PYTHON
 }
 

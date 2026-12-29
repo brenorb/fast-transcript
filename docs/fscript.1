@@ -945,3 +945,16 @@ processing apply. The default timeout is 120 seconds. Adjust it with
 \-\-timeout SECONDS. No answer is written to the meeting. Each claim must cite
 a known excerpt with a verbatim quote. Check the interpretation by opening
 that source. Use ./ask for media named ask.
+.SH "DESKTOP PREFERENCES"
+On macOS, \fBfscript desktop \-\-json\fR reads the app's saved settings. Run
+\fBfscript desktop \-\-paste on\fR or \fB\-\-paste off\fR for shortcut
+dictation. This does not grant Accessibility permission. Use \fBfscript
+desktop \-\-naming\-agent codex\fR to authorize automatic transmission of
+future meeting excerpts to that agent for titles, or \fB\-\-naming\-agent
+off\fR to disable it. Changes apply on the next desktop launch. Quit the app
+first if you need a change to apply to the very next session.
+.PP
+With a quiet\-meeting reminder showing, \fBfscript desktop \-\-snooze
+SESSION\fR asks the app to keep recording for five more quiet minutes. The
+request is tied to the current prompt. It cannot stop or start recording. Use
+./desktop for a file named desktop.

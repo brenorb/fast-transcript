@@ -442,5 +442,33 @@
       "tests/test_agent_notes_cli.py#test_ask_requires_consent_and_verifies_exact_quotes",
       "tests/test_meeting_cli.py#test_playback_preserves_track_positions_and_unequal_tails"
     ]
+  },
+  {
+    "name": "Keep recording for five more quiet minutes",
+    "gui": [
+      "MeetingSilenceReminder Button {answer(false)}"
+    ],
+    "cli": [
+      "desktop --snooze SESSION"
+    ],
+    "tests": [
+      "tests/test_meeting_cli.py#test_desktop_snooze_requires_a_current_prompt"
+    ]
+  },
+  {
+    "name": "Persist automatic paste and meeting naming",
+    "gui": [
+      "WorkspaceHome Picker $titles.agent",
+      "WorkspaceHome Toggle Binding(get:{workspace.paste.enabled},set:{workspace.paste.setEnabled($0)})"
+    ],
+    "cli": [
+      "desktop --paste on",
+      "desktop --paste off",
+      "desktop --naming-agent codex",
+      "desktop --naming-agent off"
+    ],
+    "tests": [
+      "tests/test_agent_notes_cli.py#test_desktop_preferences_use_an_isolated_suite"
+    ]
   }
 ]

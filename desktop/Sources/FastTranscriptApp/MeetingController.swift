@@ -218,7 +218,7 @@ final class MeetingController {
             state = stopRequested ? .finishing : .recording
             status = stopRequested ? "Stopping capture…" : "Recording meeting · microphone and system audio"
             if state == .recording {
-                silenceReminder.start { [weak self] in self?.stop() }
+                silenceReminder.start(directory: directory) { [weak self] in self?.stop() }
             }
         case "update":
             silenceReminder.observe(message.data)

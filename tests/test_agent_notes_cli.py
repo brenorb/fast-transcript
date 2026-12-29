@@ -77,6 +77,23 @@ class AgentNotesCLI(unittest.TestCase):
         self.assertEqual(result.returncode == 0, success, result.stderr.decode())
         return json.loads(result.stdout) if json_output and success else result
 
+    @unittest.skipUnless(os.uname().sysname == "Darwin", "macOS desktop preferences")
+    def test_desktop_preferences_use_an_isolated_suite(self):
+        import uuid
+        domain = "com.brenorb.FastTranscript.PreferenceTest." + uuid.uuid4().hex
+        self.env["FSCRIPT_APP_PREFERENCES_SUITE"] = domain
+        self.addCleanup(subprocess.run, ["/usr/bin/defaults", "delete", domain], capture_output=True)
+        initial = dict(automatic_paste=False, naming_agent="off")
+        self.assertEqual(self.run_cli("desktop", json_output=True), initial)
+        self.run_cli("desktop", "--paste", "on")
+        self.run_cli("desktop", "--naming-agent", "codex")
+        self.run_cli("desktop", "--naming-agent", "missing", success=False)
+        self.assertEqual(self.run_cli("desktop", json_output=True), dict(automatic_paste=True, naming_agent="codex"))
+        self.assertFalse(self.log.exists())
+        self.run_cli("desktop", "--paste", "off")
+        self.run_cli("desktop", "--naming-agent", "off")
+        self.assertEqual(self.run_cli("desktop", json_output=True), initial)
+
     def test_ask_requires_consent_and_verifies_exact_quotes(self):
         session = self.root / "meetings" / "secret-session"
         session.mkdir(parents=True)

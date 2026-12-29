@@ -42,6 +42,32 @@ final class MeetingSilenceReminderTests: XCTestCase {
         }
     }
 
+    func testDesktopReplyAppliesOnlyToTheCurrentPrompt() async throws {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let reminder = MeetingSilenceReminder(interval: .milliseconds(160))
+        defer { reminder.cancel() }
+        reminder.start(directory: directory) { XCTFail("Snooze must never end capture") }
+        let panel = try await waitForPanel(reminder)
+        let prompt = directory.appendingPathComponent(".quiet-reminder")
+        let reply = directory.appendingPathComponent(".quiet-reply")
+        let token = try Data(contentsOf: prompt)
+        try Data(UUID().uuidString.utf8).write(to: reply)
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertTrue(reminder.panel === panel)
+        try token.write(to: reply, options: .atomic)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while reminder.panel === panel && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let next = try await waitForPanel(reminder)
+        XCTAssertFalse(next === panel)
+        XCTAssertNotEqual(try Data(contentsOf: prompt), token)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: reply.path))
+    }
+
     func testPromptRepeatsOnKeepAndFinishesOnlyOnExplicitStop() async throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
         XCTAssertEqual(MeetingSilenceReminder.interval, .seconds(300))

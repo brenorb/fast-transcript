@@ -134,18 +134,7 @@ let presentation: [String: [String]] = [
     ],
 ]
 
-// Existing product gaps only. Remove the exact sites when adding their CLI contracts.
-let knownGaps: [String: [String]] = [
-    "Snooze the five-minute recording reminder": [
-        "MeetingSilenceReminder Button {answer(false)}",
-    ],
-    "Persist an automatic naming agent or turn naming off": [
-        "WorkspaceHome Picker $titles.agent",
-    ],
-    "Persist automatic paste for shortcut dictation": [
-        "WorkspaceHome Toggle Binding(get:{workspace.paste.enabled},set:{workspace.paste.setEnabled($0)})",
-    ],
-]
+let knownGaps: [String: [String]] = [:]
 
 struct Contract: Decodable {
     let name: String

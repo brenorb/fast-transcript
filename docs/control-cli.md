@@ -399,3 +399,9 @@ Use `fscript notes transcript.json --template technical` for constraints and tra
 Run `fscript ask "When will Atlas ship?" --json` to preview matching passages from stopped meetings locally. Pass `--root DIRECTORY` for a separate desktop library. The preview ranks distinct matching words, including speakers. It considers the first 600 characters per cue and shows up to three matches per meeting, eight total. It favors the reviewed copy. Empty results and unreadable sessions can mean missing evidence.
 
 Run `fscript ask "When will Atlas ship?" --agent codex --expect PREVIEW` with the returned preview ID to send the question and those excerpts to that agent. Omit --expect to send current matches directly. The prompt includes IDs, speakers, times and text. Paths and titles are local metadata. Use only a trusted agent. Its own permissions, logs and online processing apply. The default timeout is 120 seconds. Adjust it with --timeout SECONDS. No answer is written to the meeting. Each claim must cite a known excerpt with a verbatim quote. Check the interpretation by opening that source. Use ./ask for media named ask.
+
+## Desktop preferences
+
+On macOS, `fscript desktop --json` reads the app's saved settings. Run `fscript desktop --paste on` or `--paste off` for shortcut dictation. This does not grant Accessibility permission. Use `fscript desktop --naming-agent codex` to authorize automatic transmission of future meeting excerpts to that agent for titles, or `--naming-agent off` to disable it. Changes apply on the next desktop launch. Quit the app first if you need a change to apply to the very next session.
+
+With a quiet-meeting reminder showing, `fscript desktop --snooze SESSION` asks the app to keep recording for five more quiet minutes. The request is tied to the current prompt. It cannot stop or start recording. Use ./desktop for a file named desktop.

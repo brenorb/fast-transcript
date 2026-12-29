@@ -213,6 +213,29 @@ class MeetingCLI(unittest.TestCase):
         self.assertTrue(all(frames > 3.4 * 16000 for frames in manifest['track_frames']))
         self.assertTrue(any(event['type'] == 'saved' for event in events))
 
+    def test_desktop_snooze_requires_a_current_prompt(self):
+        process = self.spawn('--control')
+        prefix = [self.event(process)]
+        process.stdin.write(b'{"action":"start"}\n')
+        process.stdin.flush()
+        prefix += self.through(process, 'recording')
+        directory = Path(prefix[1]['data']['directory'])
+        command = [str(fixture.BINARY), "desktop", "--snooze", str(directory), "--json"]
+        def snooze():
+            return subprocess.run(command, capture_output=True, env=self.env, timeout=5)
+        self.assertNotEqual(snooze().returncode, 0)
+        token = "12345678-1234-1234-1234-123456789abc"
+        (directory / ".quiet-reminder").write_text(token)
+        result = snooze()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(json.loads(result.stdout)["snooze_requested"])
+        self.assertEqual((directory / ".quiet-reply").read_text(), token)
+        self.assertIsNone(process.poll())
+        process.stdin.write(b'{"action":"stop"}\n')
+        process.stdin.flush()
+        self.finish(process, prefix)
+        self.assertNotEqual(snooze().returncode, 0)
+
     def test_control_start_stop_and_closed_stdin_after_stop_complete(self):
         process = self.spawn('--control')
         prefix = [self.event(process)]

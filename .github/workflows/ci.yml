@@ -124,7 +124,7 @@ jobs:
       - name: Check desktop warnings and dismissal controls
         run: bash scripts/lint_desktop_notices.sh
       - name: Check GUI actions against the CLI inventory
-        run: bash scripts/run_swift_lint.sh scripts/lint_desktop_actions.swift
+        run: bash scripts/run_swift_lint.sh scripts/lint_desktop_actions.swift --strict
       - name: Install native client test dependencies
         run: brew install ffmpeg
       - name: Build the shared CLI
