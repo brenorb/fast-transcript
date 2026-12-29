@@ -59,6 +59,7 @@ struct ContentView: View {
         .onChange(of: workspace.completedURL) { workspace.showingHome = false }
         .onChange(of: workspace.meeting.isActive) { workspace.showingHome = false }
         .onDrop(of: [.fileURL, .url, .plainText], isTargeted: $dropTarget, perform: acceptDrop)
+        .sheet(isPresented: $workspace.showingBatch) { BatchPanel(workspace: workspace) }
         .sheet(isPresented: $workspace.showingLibrary) { LibraryPanel(workspace: workspace) }
         .sheet(isPresented: $reviewing) {
             if let url = workspace.completedURL { ReviewPanel(workspace: workspace, document: url) }
@@ -322,11 +323,33 @@ struct ContentView: View {
 
     private func acceptDrop(_ providers: [NSItemProvider], _ location: CGPoint) -> Bool {
         guard !workspace.busy, let provider = providers.first else { return false }
+        if providers.count > 1 {
+            let type = UTType.fileURL.identifier
+            guard providers.allSatisfy({ $0.hasItemConformingToTypeIdentifier(type) }) else { return false }
+            let group = DispatchGroup()
+            let paths = BatchDrop(count: providers.count)
+            for (index, item) in providers.enumerated() {
+                group.enter()
+                item.loadItem(forTypeIdentifier: type) { value, _ in
+                    let source = droppedMediaSource(value, typeIdentifier: type)
+                    Task { @MainActor in
+                        paths.items[index] = source
+                        group.leave()
+                    }
+                }
+            }
+            group.notify(queue: .main) {
+                let results = paths.items.compactMap { $0 }
+                if results.count == providers.count { workspace.importSources(results) }
+                else { workspace.error = "One or more dropped files could not be opened." }
+            }
+            return true
+        }
         // Start loading inside the drop callback, as required by NSItemProvider.
         for type in [UTType.fileURL, .url, .plainText] where provider.hasItemConformingToTypeIdentifier(type.identifier) {
             provider.loadItem(forTypeIdentifier: type.identifier) { item, _ in
                 if let source = droppedMediaSource(item, typeIdentifier: type.identifier) {
-                    Task { @MainActor in workspace.start(source) }
+                    Task { @MainActor in workspace.importSources([source]) }
                 } else {
                     Task { @MainActor in workspace.error = "The dropped item did not contain a readable file path or media URL." }
                 }
@@ -372,3 +395,9 @@ private struct DocumentTitle: View {
     ContentView(workspace: Workspace.previewMeeting(recording: true))
 }
 #endif
+
+@MainActor
+private final class BatchDrop {
+    var items: [String?]
+    init(count: Int) { items = Array(repeating: nil, count: count) }
+}

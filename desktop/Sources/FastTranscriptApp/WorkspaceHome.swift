@@ -125,12 +125,16 @@ struct WorkspaceHome<Settings: View>: View {
 
     private var files: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Transcribe").font(.largeTitle.bold())
+            HStack {
+                Text("Transcribe").font(.largeTitle.bold())
+                Spacer()
+                Button("File queue", systemImage: "list.bullet") { workspace.showingBatch = true }
+            }
             Button(action: workspace.openFile) {
                 VStack(spacing: 10) {
                     Image(systemName: "folder.badge.plus").font(.largeTitle).foregroundStyle(.tint)
                     Text("Drop audio or video here").font(.headline)
-                    Text("Choose a file…").foregroundStyle(.tint)
+                    Text("Choose files or folders…").foregroundStyle(.tint)
                 }
                 .frame(maxWidth: .infinity, minHeight: 105, maxHeight: .infinity)
                 .background(Color.accentColor.opacity(0.045), in: RoundedRectangle(cornerRadius: 14))

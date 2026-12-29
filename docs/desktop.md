@@ -316,3 +316,7 @@ In a saved meeting, click inside a paragraph and choose **Play from selection**.
 Type a question in the library (⌘K), then choose Ask meetings to inspect the matches locally. Send to agent explicitly sends the question and the displayed passages to the agent you choose. If the selection changes on disk, preview it again. Click an excerpt heading to open the transcript near the cited time. Check the quote and play the original to confirm what was said. The app checks the quote against the passage, but an agent can still interpret it incorrectly.
 
 In Settings, use Personal vocabulary to add or remove spelling corrections for future local recognition. The app retires the idle dictation helper so the next clip uses the updated list. A rule replaces every matching phrase, so choose specific names and check ambiguous spellings before relying on automatic paste.
+
+### Process several files
+
+Choose File queue on the Transcribe screen to reopen the queue. Dropping local files together or selecting a folder opens it too. Review the list before pressing Start queue. Each successful file appears separately in Library. Move up next changes the waiting order. Pause finishes the active file. Retry puts a failed file back in the queue, then Start queue runs it. Removing rows leaves saved documents and sources in place. Single-file imports retain their existing range controls.

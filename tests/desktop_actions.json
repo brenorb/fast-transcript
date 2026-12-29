@@ -488,5 +488,31 @@
     "tests": [
       "tests/test_media_range_cli.py#test_personal_vocabulary_in_local_recognition_and_timed_segments"
     ]
+  },
+  {
+    "name": "Queue, prioritize, pause, resume and retry local files",
+    "gui": [
+      "BatchPanel Button {choose()}",
+      "BatchPanel Button {open(job)}",
+      "BatchPanel Button {update([\"retry\",job.id])}",
+      "BatchPanel Button {update([\"first\",job.id])}",
+      "BatchPanel Button {update([\"remove\",job.id])}",
+      "BatchPanel Button {update([\"pause\"])}",
+      "BatchPanel Button {run()}",
+      "WorkspaceHome Button {workspace.showingBatch=true}"
+    ],
+    "cli": [
+      "batch --json",
+      "batch add folder file.wav",
+      "batch first ID",
+      "batch run",
+      "batch pause",
+      "batch retry ID",
+      "batch remove ID",
+      "export transcript.json --stdout"
+    ],
+    "tests": [
+      "tests/test_media_range_cli.py#test_batch_queues_nested_files_reuses_model_and_recovers_failures"
+    ]
   }
 ]

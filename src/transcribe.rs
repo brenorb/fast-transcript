@@ -33,6 +33,24 @@ pub(crate) fn transcribe_prepared_audio(
     transcript_source: &str,
     prepared_audio: PreparedAudio,
 ) -> Result<BenchmarkResult> {
+    transcribe_reusing(
+        args,
+        input_source,
+        audio_path,
+        transcript_source,
+        prepared_audio,
+        &mut None,
+    )
+}
+
+pub(crate) fn transcribe_reusing(
+    args: &CliArgs,
+    input_source: &str,
+    audio_path: &Path,
+    transcript_source: &str,
+    prepared_audio: PreparedAudio,
+    loaded: &mut Option<LoadedEngine>,
+) -> Result<BenchmarkResult> {
     let samples = read_wav_samples(&prepared_audio.wav_path).with_context(|| {
         format!(
             "failed to read WAV samples from {}",
@@ -44,20 +62,23 @@ pub(crate) fn transcribe_prepared_audio(
         anyhow::bail!("selected media contains no audio samples");
     }
 
-    eprintln!("loading model...");
-    let LoadedEngine {
-        mut engine,
-        load_seconds,
-        directory,
-        metadata,
-    } = load_engine(&args.model)?;
+    let first = loaded.is_none();
+    let model = match loaded {
+        Some(m) => m,
+        None => {
+            eprintln!("loading model...");
+            loaded.insert(load_engine(&args.model)?)
+        }
+    };
+    let load_seconds = if first { model.load_seconds } else { 0. };
+    let directory = model.directory.clone();
+    let metadata = model.metadata.clone();
     let outcome = transcribe_samples(
-        engine.as_mut(),
+        model.engine.as_mut(),
         &samples,
         args.chunk_seconds,
         args.chunk_overlap_seconds,
     )?;
-    drop(engine);
     drop(samples);
 
     finalize_transcription(

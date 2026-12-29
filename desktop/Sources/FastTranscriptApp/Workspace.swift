@@ -91,6 +91,27 @@ enum ExportFormat: String, CaseIterable, Identifiable {
 final class Workspace {
     var section = HomeSection.meetings
     var showingLibrary = false
+    var showingBatch = false
+    var pendingBatch: [String] = []
+    var processingBatch = false
+    func batch(_ command: [String]) async throws -> Data {
+        let args = ["batch", "--root", libraryRoot.path] + command
+        guard command.first == "run" else { return try await libraryOutput(args) }
+        guard !busy else { throw ClientError("Finish the current job before starting the queue.") }
+        processingBatch = true
+        defer { processingBatch = false }
+        await dictation.shutdown()
+        return try await libraryOutput(args)
+    }
+    func importSources(_ paths: [String]) {
+        guard !busy, let first = paths.first else { return }
+        if paths.count == 1 && !URL(fileURLWithPath: first).hasDirectoryPath {
+            start(first)
+        } else if paths.allSatisfy({ $0.hasPrefix("/") }) {
+            pendingBatch = paths
+            showingBatch = true
+        } else { error = "Choose local files for a batch or open a single link." }
+    }
     var noteTemplate = "meeting"
     var libraryRoot: URL { dataDirectory() }
     func showLibrary() { if !busy { showingLibrary = true } }
@@ -177,8 +198,8 @@ final class Workspace {
     @ObservationIgnored private var pendingInput: String?
 
     var hasCancellableJob: Bool { operation != nil || dictation.isBusy }
-    var busy: Bool { hasCancellableJob || loading || savingPreference || meeting.isActive }
-    var canDictate: Bool { !meeting.isActive && operation == nil && !loading && !savingPreference && dictation.canHold }
+    var busy: Bool { processingBatch || hasCancellableJob || loading || savingPreference || meeting.isActive }
+    var canDictate: Bool { !processingBatch && !meeting.isActive && operation == nil && !loading && !savingPreference && dictation.canHold }
     var canGenerateNotes: Bool {
         !busy && completedURL != nil && !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
@@ -447,10 +468,10 @@ final class Workspace {
         let panel = NSOpenPanel()
         panel.title = "Transcribe audio or video"
         panel.allowedContentTypes = [.audio, .movie, .data]
-        panel.allowsMultipleSelection = false
-        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = true
         panel.begin { response in
-            if response == .OK, let url = panel.url { Task { @MainActor in self.start(url.path) } }
+            if response == .OK { Task { @MainActor in self.importSources(panel.urls.map(\.path)) } }
         }
     }
 

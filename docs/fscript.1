@@ -975,3 +975,24 @@ output. The change is applied before saving new recognition text, so keep
 original audio if you want to transcribe again without a rule. Existing files,
 downloaded captions, and reviewed copies stay unchanged. Restart warm CLI
 sessions to reload.
+.SH "LOCAL FILE QUEUE"
+Use \fBfscript batch add folder lecture.wav\fR and then \fBfscript batch
+run\fR. A run processes complete files one at a time using the selected speech
+model. Reuse avoids model loading between successful jobs. Directory selection
+scans common audio and video extensions recursively, skipping hidden entries
+and symlinks. Pass unusual media paths directly. URLs, clip ranges and speaker
+detection are outside this queue.
+.PP
+Use \fBfscript batch \-\-json\fR to see IDs, source paths, per\-file errors
+and saved state. While running, \fBfscript batch pause\fR stops after the
+current file. Resume with run. Use \fBfscript batch first ID\fR to prioritize
+a waiting item, \fBfscript batch retry ID\fR to clear a failure before running
+again, or \fBfscript batch remove ID\fR to forget a row. Removing a row leaves
+both the input and saved transcript intact. A successful queue command can
+include failed jobs. Check each item's error field. An interrupted current
+file restarts from the beginning on the next run.
+.PP
+The default queue and results live in your desktop library. Override it with
+\fBfscript batch \-\-root DIRECTORY add folder\fR and use that root on
+subsequent invocations. State lives in .batch.json and each saved transcript
+in ID/transcript.json. Use ./batch to open media named batch.

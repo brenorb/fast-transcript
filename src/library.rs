@@ -1,4 +1,5 @@
 //! Local desktop documents. No subprocess, model, or network access.
+pub(crate) mod batch;
 pub(crate) mod memory;
 use crate::types::{BenchmarkResult, Conversation, TranscriptSegment};
 use anyhow::{ensure, Context, Result};
