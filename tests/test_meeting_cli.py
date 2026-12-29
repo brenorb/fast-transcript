@@ -133,7 +133,13 @@ class MeetingCLI(unittest.TestCase):
         self.assertNotEqual((directory / 'microphone.pcm').read_bytes(), (directory / 'system.pcm').read_bytes())
         exported = subprocess.run([str(fixture.BINARY), 'export', str(directory / 'transcript.json'), '--stdout', '--format', 'speakers'], capture_output=True, env=self.env, timeout=5)
         self.assertEqual(exported.returncode, 0, exported.stderr.decode())
-        self.assertNotIn(b'Microphone:', exported.stdout)
+        # A bundled system-only worker supplies a real local identity. A bare
+        # executable has just raw channel names, which stay out of speaker exports.
+        backend = (result.get('speaker_diarization') or {}).get('backend', '')
+        local_identity = backend.endswith(' (system)')
+        speakers = {s.get('speaker') for s in result['conversation']['segments']}
+        self.assertEqual('Microphone' in speakers, local_identity)
+        self.assertEqual(b'Microphone:' in exported.stdout, local_identity)
         self.assertNotIn(b'System:', exported.stdout)
 
     def test_cross_channel_echo_has_one_reading_view_and_lossless_channel_evidence(self):
