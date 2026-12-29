@@ -20,8 +20,7 @@ with TemporaryDirectory() as temporary:
     assert not (root / "validation.json").exists()
     suite.write_text(json.dumps({"protocol": "asr-v2", "manifests": []}))
     result = subprocess.run(result.args, text=True, capture_output=True)
-    assert result.returncode == 0, result.stderr
-    report = json.loads((root / "validation.json").read_text())
-    assert report["process_repetitions_checked"] == 0
-    assert report["reference_counts"] == {}
-print("The validator rejected a protocol mismatch but accepted an empty suite with the expected protocol.")
+    assert result.returncode != 0, result
+    assert "requires at least one manifest" in result.stderr, result.stderr
+    assert not (root / "validation.json").exists()
+print("The validator rejected mismatched protocols and empty suites.")
