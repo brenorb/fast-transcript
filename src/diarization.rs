@@ -564,6 +564,37 @@ mod tests {
     }
 
     #[test]
+    fn offline_overlap_ties_are_stable_and_silent_tails_stay_unlabeled() {
+        let mut parsed = parse_diarization_output(
+            r#"{"speakerCount":2,"segments":[
+                {"speakerId":"S1","startTimeSeconds":0.0,"endTimeSeconds":1.5},
+                {"speakerId":"S2","startTimeSeconds":0.5,"endTimeSeconds":2.0}
+            ]}"#,
+        )
+        .unwrap();
+        let segment = |start_s, end_s| TranscriptSegment {
+            start_s,
+            end_s,
+            text: "sample".to_owned(),
+            speaker: None,
+        };
+        let input = [segment(0.0, 2.0), segment(0.0, 1.0), segment(2.0, 2.01)];
+        for _ in 0..2 {
+            let merged = merge_speakers_into_segments(&input, &parsed.segments);
+            assert_eq!(merged[0].speaker.as_deref(), Some("S2"));
+            assert_eq!(merged[1].speaker.as_deref(), Some("S1"));
+            assert_eq!(merged[2].speaker, None);
+            parsed.segments.reverse();
+        }
+    }
+
+    #[test]
+    fn offline_parser_rejects_missing_timing_fields() {
+        let invalid = r#"{"segments":[{"speakerId":"S1","startTimeSeconds":1.0}]}"#;
+        assert!(parse_diarization_output(invalid).is_err());
+    }
+
+    #[test]
     fn merge_speakers_into_segments_uses_largest_temporal_overlap() {
         let transcript_segments = vec![
             TranscriptSegment {
