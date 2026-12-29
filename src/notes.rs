@@ -43,12 +43,6 @@ pub(crate) fn generate(options: NotesOptions) -> Result<NotesResult> {
     let input = crate::notes_input::read_transcript(&options.input)?;
     let transcript = NotesTranscript::parse(&input, options.format)?;
     let output = destination(&options)?;
-    let scratch = tempfile::Builder::new()
-        .prefix("fscript-notes-")
-        .tempdir()?;
-    let response_path = scratch.path().join("response.md");
-    let args = agent.arguments(options.model.as_deref(), &response_path)?;
-    let mut prompt = tempfile::NamedTempFile::new_in(scratch.path())?;
     let instructions = if options.title {
         transcript.title_prompt()?
     } else {
@@ -73,6 +67,48 @@ pub(crate) fn generate(options: NotesOptions) -> Result<NotesResult> {
             format!("{focus}\n{}", transcript.prompt()?)
         }
     };
+    let notes = run_agent(
+        &agent,
+        options.model.as_deref(),
+        options.timeout,
+        &instructions,
+    )?;
+    if options.title
+        && (notes.chars().count() > 100
+            || notes.chars().any(char::is_control)
+            || !notes.chars().any(char::is_alphanumeric)
+            || notes.starts_with('#'))
+    {
+        bail!("the agent did not return a single plain meeting title of up to 100 characters");
+    }
+    let output_path = output
+        .map(|path| crate::delivery::write_output_file(&notes, &path))
+        .transpose()?;
+    Ok(NotesResult {
+        version: 1,
+        agent: agent.name,
+        agent_executable: agent.executable,
+        model: options.model,
+        input_source: options.input,
+        input_format: transcript.format,
+        notes,
+        output_path,
+        elapsed_seconds: started.elapsed().as_secs_f64(),
+    })
+}
+
+pub(crate) fn run_agent(
+    agent: &crate::agents::SelectedAgent,
+    model: Option<&str>,
+    timeout: Duration,
+    instructions: &str,
+) -> Result<String> {
+    let scratch = tempfile::Builder::new()
+        .prefix("fscript-notes-")
+        .tempdir()?;
+    let response_path = scratch.path().join("response.md");
+    let args = agent.arguments(model, &response_path)?;
+    let mut prompt = tempfile::NamedTempFile::new_in(scratch.path())?;
     prompt.write_all(instructions.as_bytes())?;
     prompt.flush()?;
     let stdout = tempfile::NamedTempFile::new_in(scratch.path())?;
@@ -86,7 +122,7 @@ pub(crate) fn generate(options: NotesOptions) -> Result<NotesResult> {
         .stdin(Stdio::from(prompt.reopen()?))
         .stdout(Stdio::from(stdout.reopen()?))
         .stderr(Stdio::from(stderr.reopen()?));
-    eprintln!("generating notes with {}...", agent.name);
+    eprintln!("running agent {}...", agent.name);
     let child = command.spawn().with_context(|| {
         format!(
             "cannot start notes agent {} at {}",
@@ -104,11 +140,11 @@ pub(crate) fn generate(options: NotesOptions) -> Result<NotesResult> {
             process.finished = true;
             break status;
         }
-        if agent_started.elapsed() >= options.timeout {
+        if agent_started.elapsed() >= timeout {
             bail!(
                 "notes agent {} timed out after {:.2}s; use --timeout SECONDS for a longer run",
                 agent.name,
-                options.timeout.as_secs_f64()
+                timeout.as_secs_f64()
             );
         }
         std::thread::sleep(Duration::from_millis(20));
@@ -137,28 +173,7 @@ pub(crate) fn generate(options: NotesOptions) -> Result<NotesResult> {
         );
     }
     let notes = notes.trim().to_owned();
-    if options.title
-        && (notes.chars().count() > 100
-            || notes.chars().any(char::is_control)
-            || !notes.chars().any(char::is_alphanumeric)
-            || notes.starts_with('#'))
-    {
-        bail!("the agent did not return a single plain meeting title of up to 100 characters");
-    }
-    let output_path = output
-        .map(|path| crate::delivery::write_output_file(&notes, &path))
-        .transpose()?;
-    Ok(NotesResult {
-        version: 1,
-        agent: agent.name,
-        agent_executable: agent.executable,
-        model: options.model,
-        input_source: options.input,
-        input_format: transcript.format,
-        notes,
-        output_path,
-        elapsed_seconds: started.elapsed().as_secs_f64(),
-    })
+    Ok(notes)
 }
 
 fn destination(options: &NotesOptions) -> Result<Option<PathBuf>> {

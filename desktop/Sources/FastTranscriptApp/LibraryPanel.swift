@@ -22,6 +22,7 @@ struct LibraryPanel: View {
     @State private var query = ""
     @State private var report: LibraryReport?
     @State private var problem: String?
+    @State private var asking = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -29,6 +30,9 @@ struct LibraryPanel: View {
             HStack {
                 Text("Library").font(.title.bold())
                 Spacer()
+                Button("Ask meetings…") { asking = true }
+                    .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .help("Preview the passages that match your question on this Mac")
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             TextField("Search meetings, files, speakers and notes", text: $query)
@@ -69,6 +73,9 @@ struct LibraryPanel: View {
             Spacer(minLength: 0)
         }
         .padding(22).frame(width: 630, height: 465)
+        .sheet(isPresented: $asking) {
+            MeetingMemory(workspace: workspace, question: query, closeLibrary: { dismiss() })
+        }
         .onAppear { focused = true }
         .task(id: query) {
             report = nil

@@ -92,6 +92,7 @@ let presentation: [String: [String]] = [
         "LibraryPanel Button {dismiss()}",
         "LibraryPanel Button {dismiss()}",
         "LibraryPanel Button {select(i,in:content)}",
+        "MeetingMemory Button {dismiss()}",
         "ContentView onChange {workspace.showingHome=false}",
         "ContentView onChange {workspace.showingHome=false}",
         "ContentView Button {workspace.showingHome=true}",

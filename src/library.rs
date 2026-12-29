@@ -1,4 +1,5 @@
 //! Local desktop documents. No subprocess, model, or network access.
+pub(crate) mod memory;
 use crate::types::{BenchmarkResult, Conversation, TranscriptSegment};
 use anyhow::{ensure, Context, Result};
 use clap::{Arg, ArgAction, ArgMatches, Command};
@@ -280,7 +281,9 @@ fn scan(root: &Path, query: &str, meetings: bool) -> Result<Catalog> {
             }
         }
     }
-    result.items.sort_by_key(|i| std::cmp::Reverse(i.modified));
+    result
+        .items
+        .sort_by(|a, b| b.modified.cmp(&a.modified).then(a.path.cmp(&b.path)));
     Ok(result)
 }
 pub(crate) fn list(m: &ArgMatches, json: bool) -> Result<String> {

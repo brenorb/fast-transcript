@@ -78,6 +78,7 @@ fn command() -> Command {
         .arg(Arg::new("json").long("json").global(true).action(ArgAction::SetTrue).help("Print machine-readable results or live session events"))
         .arg(Arg::new("manual").long("manual").global(true).action(ArgAction::SetTrue).help("Read the complete offline control manual"))
         .arg(Arg::new("man-page").long("man-page").action(ArgAction::SetTrue).help("Export the control manual for man(1)"))
+        .subcommand(crate::library::memory::command())
         .subcommand(crate::playback::command())
         .subcommand(crate::library::library_command())
         .subcommand(crate::library::review_command())
@@ -208,7 +209,7 @@ pub(crate) fn needs_supervision(raw: &[String]) -> bool {
     matches(raw).is_ok_and(|matches| {
         (matches!(
             matches.subcommand_name(),
-            Some("notes" | "record" | "calendar" | "play")
+            Some("ask" | "notes" | "record" | "calendar" | "play")
         ) || matches.subcommand().is_some_and(|(name, values)| {
             (name == "meeting"
                 && matches!(
@@ -262,6 +263,7 @@ pub(crate) fn run(raw: Vec<String>) -> Result<()> {
     }
     let json = matches.get_flag("json");
     match matches.subcommand() {
+        Some(("ask", values)) => print(&crate::library::memory::ask(values, json)?),
         Some(("play", values)) => crate::playback::run(values, json),
         Some(("library", values)) => print(&crate::library::list(values, json)?),
         Some(("review", values)) => print(&crate::library::review(values, json)?),

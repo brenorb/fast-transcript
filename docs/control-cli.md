@@ -391,3 +391,9 @@ Use `fscript notes transcript.json --template technical` for constraints and tra
 ## Meeting playback
 
 `fscript play SESSION --at 12:34 --duration 20 --track system --speed 1.25` plays a saved excerpt through the macOS audio player. Track choices are both (default), microphone and system. The start defaults to zero and duration defaults to 30 seconds with a 120-second limit per request. Use `--wav` to write 16 kHz mono WAV to a pipe or file at original speed, without starting a player. No model or external agent is needed. The command refuses live recordings. Use ./play for a media file named play.
+
+## Meeting questions
+
+Run `fscript ask "When will Atlas ship?" --json` to preview matching passages from stopped meetings locally. Pass `--root DIRECTORY` for a separate desktop library. The preview ranks distinct matching words, including speakers. It considers the first 600 characters per cue and shows up to three matches per meeting, eight total. It favors the reviewed copy. Empty results and unreadable sessions can mean missing evidence.
+
+Run `fscript ask "When will Atlas ship?" --agent codex --expect PREVIEW` with the returned preview ID to send the question and those excerpts to that agent. Omit --expect to send current matches directly. The prompt includes IDs, speakers, times and text. Paths and titles are local metadata. Use only a trusted agent. Its own permissions, logs and online processing apply. The default timeout is 120 seconds. Adjust it with --timeout SECONDS. No answer is written to the meeting. Each claim must cite a known excerpt with a verbatim quote. Check the interpretation by opening that source. Use ./ask for media named ask.

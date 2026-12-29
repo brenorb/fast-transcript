@@ -425,5 +425,22 @@
     "tests": [
       "tests/test_meeting_cli.py#test_playback_preserves_track_positions_and_unequal_tails"
     ]
+  },
+  {
+    "name": "Preview meeting evidence and ask an agent with verified quotations",
+    "gui": [
+      "MeetingMemory Button {open(source)}",
+      "MeetingMemory Button {send(agent.name,preview:result.preview)}",
+      "LibraryPanel Button {asking=true}"
+    ],
+    "cli": [
+      "ask Atlas --json",
+      "ask Atlas --agent codex --expect PREVIEW --json",
+      "play SESSION --at 12"
+    ],
+    "tests": [
+      "tests/test_agent_notes_cli.py#test_ask_requires_consent_and_verifies_exact_quotes",
+      "tests/test_meeting_cli.py#test_playback_preserves_track_positions_and_unequal_tails"
+    ]
   }
 ]

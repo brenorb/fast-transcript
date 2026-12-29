@@ -314,3 +314,7 @@ After a gap of five minutes without recognized speech, Review marks the next pas
 ## Listen to the recording
 
 In a saved meeting, click inside a paragraph and choose **Play from selection**. The app plays the original recorded tracks, starting at that paragraph’s source timestamp. It highlights passages as the audio advances. Select either track or both before starting, and change speed while listening. Playback uses one minute of audio at a time, so there may be a short pause between windows. The source timing is paragraph-level. Some long paragraphs share the same underlying cue. Gaps in capture cannot be reconstructed. The command is [fscript play](control-cli.md#meeting-playback).
+
+### Ask meetings
+
+Type a question in the library (⌘K), then choose Ask meetings to inspect the matches locally. Send to agent explicitly sends the question and the displayed passages to the agent you choose. If the selection changes on disk, preview it again. Click an excerpt heading to open the transcript near the cited time. Check the quote and play the original to confirm what was said. The app checks the quote against the passage, but an agent can still interpret it incorrectly.

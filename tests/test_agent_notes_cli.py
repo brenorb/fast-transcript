@@ -77,6 +77,38 @@ class AgentNotesCLI(unittest.TestCase):
         self.assertEqual(result.returncode == 0, success, result.stderr.decode())
         return json.loads(result.stdout) if json_output and success else result
 
+    def test_ask_requires_consent_and_verifies_exact_quotes(self):
+        session = self.root / "meetings" / "secret-session"
+        session.mkdir(parents=True)
+        (session / "meeting.json").write_text(json.dumps({"state": "stopped"}))
+        (session / "meeting-title.txt").write_text("Private topic")
+        doc = dict(input_source="private.wav", model_dir="", audio_path="", prepared_audio_path="",
+                   used_ffmpeg_normalization=False, used_local_model=True, transcript_source="reviewed",
+                   audio_seconds=20, load_seconds=0, transcribe_seconds=0, total_inside_seconds=0,
+                   seconds_per_audio_second=0, realtime_speedup=0, text="raw confidential",
+                   chunk_overlap_seconds=0, chunk_count=0, chunks=[],
+                   segments=[dict(start_s=12, end_s=15, text="Ship Atlas Friday.", speaker="Alice"),
+                             dict(start_s=16, end_s=18, text="Unrelated private comment.")])
+        (session / "transcript.json").write_text(json.dumps(doc))
+        args = ["ask", "When will Atlas ship?", "--root", self.root]
+        preview = self.run_cli(*args, json_output=True)
+        self.assertEqual([s["seconds"] for s in preview["sources"]], [12])
+        self.run_cli(*args, "--agent", "codex", "--expect", "stale", success=False)
+        self.run_cli("ask", "Zebra", "--root", self.root, "--agent", "codex", success=False)
+        self.assertFalse(self.log.exists())
+        claim = dict(answer="Friday", source=1, quote="Ship Atlas Friday.")
+        self.env["NOTES_FIXTURE_RESPONSE"] = json.dumps([claim])
+        args.extend(["--agent", "codex", "--expect", preview["preview"]])
+        result = self.run_cli(*args, json_output=True)
+        self.assertEqual(result["claims"], [claim])
+        prompt = json.loads(self.log.read_text())["prompt"]
+        self.assertIn("Ship Atlas Friday.", prompt)
+        for hidden in ("secret-session", "Unrelated", "confidential", "Private topic", "private.wav"):
+            self.assertNotIn(hidden, prompt)
+        for invalid in (dict(claim, source=9), dict(claim, quote="Thursday")):
+            self.env["NOTES_FIXTURE_RESPONSE"] = json.dumps([invalid])
+            self.run_cli(*args, success=False)
+
     def test_help_discovery_and_missing_commands_do_not_start_agents(self):
         for args in [(), ("--help",), ("notes", "--help"), ("agents",), ("agents", "add", "--help"), ("--manual",), ("--man-page",), ("--version",)]:
             with self.subTest(args=args):
