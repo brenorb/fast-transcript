@@ -33,10 +33,12 @@ jobs:
         with:
           python-version: "3.12"
       - uses: astral-sh/setup-uv@v6
-      - name: Build release binary
-        run: cargo build --release --locked
-      - name: Install media test dependencies
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      # FFmpeg is a runtime dependency. Wait for both steps before testing.
+      - parallel:
+          - name: Build release binary
+            run: cargo build --release --locked
+          - name: Install media test dependencies
+            run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - name: Hour-long meeting clock and waveform alignment
         run: cargo test --release --locked simulated_hour_markers -- --ignored
       - name: Media selection E2E and FFmpeg differential tests
@@ -125,10 +127,12 @@ jobs:
         run: bash scripts/lint_desktop_notices.sh
       - name: Check GUI actions against the CLI inventory
         run: bash scripts/run_swift_lint.sh scripts/lint_desktop_actions.swift --strict
-      - name: Install native client test dependencies
-        run: brew install ffmpeg
-      - name: Build the shared CLI
-        run: cargo build --locked
+      # FFmpeg is a runtime dependency. Wait for both steps before testing.
+      - parallel:
+          - name: Install native client test dependencies
+            run: brew install ffmpeg
+          - name: Build the shared CLI
+            run: cargo build --locked
       - name: Native shortcut state properties
         run: 'cargo test --locked shortcut::'
       - name: Native process E2E, protocol properties, and batch differential tests
