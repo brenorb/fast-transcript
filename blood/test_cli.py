@@ -166,6 +166,9 @@ print(json.dumps(dict(ready=True, device="metal", model_dir="test", load_seconds
 for i, line in enumerate(sys.stdin):
     request = json.loads(line)
     wait("second")
+    if os.getenv("BAD_BATCH"):
+        print(json.dumps({"error":"batch failed"}), flush=True)
+        sys.exit(1)
     with wave.open(request["audio_path"]) as f:
         assert f.getnframes() == 400000
     words = [[dict(start_s=0.1, end_s=0.2, text=f"batch{i}")]]
@@ -181,6 +184,18 @@ for i, line in enumerate(sys.stdin):
             self.assertEqual(doc["text"], "batch0 batch1")
             self.assertEqual(doc["audio_seconds"], 50)
             self.assertEqual(doc["load_seconds"], 0.1)
+            # Even on errors, join or cancel the cut task before its PCM goes away.
+            env["FSCRIPT_PREFETCH_CUTS"] = "1"
+            for name in ("first", "second"):
+                (root / name).unlink()
+            ahead = json.loads(subprocess.check_output(args, env=env, timeout=20))
+            self.assertEqual(ahead["segments"], doc["segments"])
+            self.assertEqual([c["batch"] for c in ahead["chunks"]],
+                             [c["batch"] for c in doc["chunks"]])
+            failed = subprocess.run(args, env=dict(env, BAD_BATCH="1"), capture_output=True, timeout=20)
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertIn(b"batch failed", failed.stderr)
+            self.assertFalse(failed.stdout)
             failed = subprocess.run(args, env=dict(env, BAD_HELLO="1"), capture_output=True, timeout=20)
             self.assertNotEqual(failed.returncode, 0)
             self.assertIn(b"startup failed", failed.stderr)

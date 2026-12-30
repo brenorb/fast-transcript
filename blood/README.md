@@ -22,6 +22,10 @@ Default speaker text tries FluidAudio when available. Select `--diarize coreml`,
 
 Batch inference defaults to 120 s chunks with 2 s overlap. Streaming opens with 5 s of context and continues in 12 s blocks with 2 s overlap. A short trailing block is decoded with the previous one. Explicit chunk sizes override these defaults. Each chunk owns word onsets on its side of the overlap midpoint. Timestamps stay in source coordinates. Text updates are append-only. JSONL updates contain the transcript so far. The final result includes source-relative segments and raw chunks. Export reads completed JSON or an ordered JSONL stream, including from stdin.
 
+## Experimental cut prefetch
+
+On this branch, set `FSCRIPT_PREFETCH_CUTS=1` with `--model ultra --lanes 8` to compute the next batch's pause boundaries while waiting for the current GPU reply. The CLI borrows the existing read-ahead buffer and joins the task before advancing it. Leaving the variable unset keeps the original scheduling. Stock Blood on macOS uses threads.
+
 ## Experimental lane decoding
 
 For batch transcription on Apple silicon, choose one of these paths. They keep the existing media handling, source offsets, exports and optional speaker alignment. The ordinary ONNX command still uses 120 s chunks and 2 s overlap. The default Ultra command still uses Photon. Streaming, saved model preferences and the desktop controls are unchanged. See the [measurements and accuracy tradeoffs](lanes.md) before using the experimental paths.

@@ -54,9 +54,10 @@ priv fn advance_audio(mut pcm: std.bytes.Bytes, n: u64) {
     pcm = move next
 }
 
-priv fn decode_lanes(mut child: std.sys.IoChild, mut r: Transcript, o: Options, vocab: Vec<str>, offset: f64, tmp: str, root: str, mut worker: Option<std.sys.IoChild>)
-    needs { Graphs, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, Problem } {
+priv fn decode_lanes(mut child: std.sys.IoChild, mut r: Transcript, o: Options, vocab: Vec<str>, offset: f64, tmp: str, root: str, mut worker: Option<std.sys.IoChild>, prefetch: bool)
+    needs { std.tasks.Tasks, Graphs, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, Problem } {
     let pcm = std.bytes.Bytes.new()
+    let pending: Vec<u64> = []
     let pos: u64 = 0
     let eof = false
     let ultra = o.model == "parakeet-ultra"
@@ -83,7 +84,7 @@ priv fn decode_lanes(mut child: std.sys.IoChild, mut r: Transcript, o: Options, 
             }
             metal_batch(mut r,o,pcm.view_of()[0..n],offset+pos.to_f64()/32000.0,"$tmp/block.wav",root)?
         } else {
-            let cuts = lane_cuts(pcm,o.lanes)
+            let cuts = if pending.is_empty() { lane_cuts(pcm,o.lanes) } else { std.mem.replace(mut pending,[]) }
             n = cuts[cuts.len()-1]
             let begin = std.sys.Clock.now()
             let stats = BatchStats {}
@@ -95,7 +96,18 @@ priv fn decode_lanes(mut child: std.sys.IoChild, mut r: Transcript, o: Options, 
                 // until its reply, so only the in-memory PCM advances.
                 advance_audio(mut pcm,n)
                 fill_audio(mut child,mut pcm,width,mut eof)?
-                let result = receive_ultra(mut process,cuts,mut stats)?
+                // The next cuts depend only on the buffered audio. Borrow it
+                // until the reply arrives and join before reusing the buffer.
+                let result = if prefetch && !pcm.is_empty() {
+                    let limit = o.lanes
+                    scope {
+                        let task = fork { lane_cuts(pcm,limit) }
+                        errdefer std.tasks.Task.cancel(move task)
+                        let reply = receive_ultra(mut process,cuts,mut stats)?
+                        pending = std.tasks.Task.join_ok<Vec<u64>>(move task)
+                        move reply
+                    }
+                } else { receive_ultra(mut process,cuts,mut stats)? }
                 stop(std.mem.replace(mut worker,.Some(move process)))
                 move result
             } else {

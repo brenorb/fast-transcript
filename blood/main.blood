@@ -1,6 +1,6 @@
 namespace fscript
 
-priv fn run(o: Options, mut seq: u64) needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env, Graphs }
+priv fn run(o: Options, mut seq: u64) needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env, Graphs, std.tasks.Tasks }
     fails { std.sys.IoError, std.Malformed, Problem, std.json.Bad } {
     if o.export_only {
         let scratch = std.r#test.TempDir.with_prefix("fscript-export")?
@@ -55,7 +55,7 @@ priv fn run(o: Options, mut seq: u64) needs { std.sys.Stdio, std.sys.Fs, std.sys
     try {
         if jsonl { seq = 2; event(1,"ready","{\"model\":${std.json.encode(r.model)},\"source_start_s\":$offset,\"model_ready_seconds\":${r.load_seconds}}")? }
         if o.lanes > 0 {
-            decode_lanes(mut child,mut r,o,vocab,offset,tmp.path(),root,mut worker)?
+            decode_lanes(mut child,mut r,o,vocab,offset,tmp.path(),root,mut worker,std.sys.Env.var("FSCRIPT_PREFETCH_CUTS") == .Some("1"))?
         } else {
             decode(mut child,mut r,o,vocab,offset,mut worker,tmp.path(),mut seq)?
         }
@@ -100,7 +100,7 @@ notes, agents, skill, --manual and clipboard export.
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, Graphs, std.sys.ProcSys } {
+    provide { std.sys.Host, Graphs, std.sys.ProcSys, std.tasks.PoolTasks } {
         let args = std.os.args()
         let seq: u64 = 0
         try {
