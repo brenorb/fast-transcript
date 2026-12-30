@@ -91,4 +91,4 @@ python3 bench_ultra_memory.py "$LECTURE" "$ULTRA_DIR" --baseline "$OLD/fscript" 
 uv run --no-project --python 3.12 --with mlx==0.33.0 --with numpy==2.5.5 --with tokenizers==0.23.3 --with huggingface-hub==2.8.0 python bench_ultra_warm.py "$TED" "$ULTRA_DIR" "$suite/en-ted-ken-robinson.json" --baseline "$OLD" --baseline-q4 "$Q4_V1" --q4 build/ultra-q4-v2
 ```
 
-These are batch file measurements. They leave energy, GPU utilization, M1 performance and end-to-end live, speaker, desktop and URL behavior unverified.
+See the [matched M1 and M5 Max trials](ultra-m1/README.md) for the same TED and Portuguese recordings. These batch file measurements leave energy, GPU utilization and end-to-end live, speaker, desktop and URL behavior unverified.

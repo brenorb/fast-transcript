@@ -2,14 +2,55 @@
 
 import json
 import unittest
+from datetime import datetime
 from pathlib import Path
 
 
 def rows(filename):
     return [
         json.loads(line)
-        for line in Path(__file__).with_name(filename).read_text().splitlines()
+        for line in (Path(__file__).parent / filename).read_text().splitlines()
     ]
+
+
+class UltraM1Results(unittest.TestCase):
+    commit = "1a7dfef8fb96a6a536a4e82e8cb0cea795602425"
+
+    def test_matched_m1_runs(self):
+        variants = {"fp16", "q4", "whisper-base.en", "whisper-small.en"}
+
+        def key(row):
+            return row["audio_sha256"], row["variant"], row["trial"]
+
+        reference = {
+            key(r): r
+            for r in rows("ultra-v2.jsonl")
+            if r["variant"] in variants and r["audio_s"] in (1139.11, 1787.58825, 300.032)
+        }
+        runs = rows("ultra-m1/trials.jsonl")
+        self.assertEqual(len(runs), 40)
+        self.assertCountEqual(map(key, runs), reference.keys())
+        outputs = {}
+        for r in runs:
+            self.assertEqual(r["device"], "Apple M1")
+            self.assertEqual(r["commit"], self.commit)
+            start = datetime.fromisoformat(r["run_started_at"])
+            end = datetime.fromisoformat(r["run_finished_at"])
+            self.assertIsNotNone(start.utcoffset())
+            self.assertLessEqual(datetime.fromisoformat(r["committed_at"]), start)
+            self.assertLess(start, end)
+            for field in ("audio_s", "model", "runtime", "lanes", "reference_words"):
+                self.assertEqual(r.get(field), reference[key(r)].get(field), field)
+            self.assertAlmostEqual(r["rtfx"], r["audio_s"] / r["wall_s"])
+            self.assertGreater(r["tree_peak_bytes"], 0)
+            self.assertLessEqual(r["last_segment_s"], r["audio_s"])
+            if "reference_words" in r:
+                self.assertAlmostEqual(r["wer"], r["errors"] / r["reference_words"])
+            else:
+                self.assertNotIn("wer", r)
+            # Text can differ across GPUs. Check repeats on the same chip.
+            hashes = r["text_sha256"], r["segments_sha256"]
+            self.assertEqual(outputs.setdefault(key(r)[:2], hashes), hashes)
 
 
 class UltraMemoryResults(unittest.TestCase):
