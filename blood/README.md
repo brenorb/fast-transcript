@@ -22,6 +22,24 @@ Default speaker text tries FluidAudio when available. Select `--diarize coreml`,
 
 Batch inference defaults to 120 s chunks with 2 s overlap. Streaming opens with 5 s of context and continues in 12 s blocks with 2 s overlap. A short trailing block is decoded with the previous one. Explicit chunk sizes override these defaults. Each chunk owns word onsets on its side of the overlap midpoint. Timestamps stay in source coordinates. Text updates are append-only. JSONL updates contain the transcript so far. The final result includes source-relative segments and raw chunks. Export reads completed JSON or an ordered JSONL stream, including from stdin.
 
+## Experimental lane decoding
+
+For batch transcription on Apple silicon, try either of these paths. Both keep the existing media handling, source offsets, exports and optional speaker alignment. The ordinary ONNX command still uses 120 s chunks and 2 s overlap. Streaming, SDK models, saved model preferences and the desktop are unchanged. See the [measurements and accuracy tradeoffs](lanes.md) before using the experimental paths.
+
+```sh
+./build.sh
+./build/fscript lecture.wav --model onnx --lanes 8 --json --stdout
+./build-metal.sh base.en
+./build/fscript talk.wav --model whisper-base.en --text --stdout
+```
+
+* **Parakeet v3 INT8 on CPU** uses the existing ONNX bundle. With `--lanes 1` through `--lanes 8`, split at the lowest-energy 200 ms pause between 25 and 30 seconds, on a 10 ms grid. The final piece can run to 31 seconds. The cuts match [the benchmark partitioner](../scripts/prepare_asr_benchmarks.py). The encoder processes each piece once. Each decoder step packs only live lanes into one ONNX joint call, retaining a separate frame cursor, previous token and recurrent state for each piece. Quantization can change the winning token in a batch. One lane uses the same cuts and isolates the effect of batching.
+* **English Whisper on Metal** uses [Hemant’s whisper.blood](https://github.com/Heman10x-NGU/whisper.blood/tree/504c2b633eeab9fbd8d55aac74b3d63343b93179) with a [Blood entry point](metal_main.blood.in) that returns decoded text and segment times. It splits near evenly spaced points at the quietest 200 ms within five seconds, with up to eight lanes by default. Changing `--lanes` changes both the cuts and the batch. Each lane can span many 30 s windows. For long recordings, a fresh helper handles each block of roughly 20 minutes to bound Metal allocations. The helper reports token-limit warnings on stderr through fscript. Check those passages for repetitions and omissions.
+
+Use `./build-metal.sh small.en` and `--model whisper-small.en` for the larger English model. Setup compiles the pinned revision and verifies the requested model by SHA-256 in `build/whisper-models`. For offline setup, set `WHISPER_BLOOD_SOURCE` to a local Git checkout containing that revision, run `./build-metal.sh` with no argument and supply `--model-dir DIR` containing `ggml-base.en.bin` or `ggml-small.en.bin` at runtime. Keep the helper, license and third-party notices together. The two English choices are per-invocation only, so they cannot become the shared default for the release CLI.
+
+Lane mode sets its own chunk sizes without overlap. It rejects streaming, explicit chunk/overlap overrides and SDK decoders. Each JSON chunk covers one batch. Its `batch` field records source-relative lane ends and total decoder time, with `joint_calls` counting Parakeet joint evaluations (zero on Whisper). Whisper boundaries are in 10 ms frames. Chunk ends retain the complete sample duration. All model loads are included in `load_seconds`, including repeated helper starts on long inputs. Use CLI wall time for comparisons including FFmpeg and shutdown.
+
 ## Models and desktop
 
 `fscript models --json` lists the native and SDK models. The Blood CLI reads the same saved choice as the release. Select `--model onnx`, `--model ultra`, `--model redux` or `--model phonon` per invocation. `models set NAME` and `models reset` update the shared preference. Use `FSCRIPT_CONFIG_FILE` to isolate tests. Photon and Phonon use the existing [Python worker](../src/python_worker.py), copied next to the binary by the build. They can reuse the pinned local SDK environments, accept `FSCRIPT_PYTHON_BINARY`, or invoke uv. The worker stays loaded for the job. SDK segment timestamps are interpolated across words for stitching. These estimates are less precise than native word onsets.
@@ -35,6 +53,7 @@ blood check
 blood lint
 blood test
 python3 test_cli.py -v
+FSCRIPT_TEST_METAL_MODELS="$PWD/build/whisper-models" python3 test_cli.py -v  # after build-metal.sh base.en
 ./verify_desktop.sh  # after desktop.sh
 python3 bench.py ../experiments/transcription_benchmarks/audio/audio_5min_16k_mono.wav --rust ../target/release/fscript
 ```

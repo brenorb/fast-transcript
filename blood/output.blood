@@ -8,6 +8,7 @@ priv struct Chunk {
     audio_seconds: f64
     transcribe_seconds: f64
     text: str
+    @std.Json(omit_empty) batch: Option<BatchStats> = .None
 }
 
 @derive(std.Json)

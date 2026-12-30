@@ -3,8 +3,8 @@ namespace fscript
 priv extern service Graphs {
     fn close() = "ft_close"
     fn load(path: [u8]) -> i64 = "ft_load"
-    fn encode(pcm: [u8]) -> i64 = "ft_encode"
-    fn step(frame: u64, previous: i32, accepted: bool, mut scores: [f32]) -> i64 = "ft_step"
+    fn encode(pcm: [u8], lane: u64) -> i64 = "ft_encode"
+    fn step(frames: [u64], previous: [i32], accepted: [u8], mut scores: [f32]) -> i64 = "ft_step"
 }
 
 priv struct Problem { message: str }
@@ -41,44 +41,77 @@ priv fn argmax(scores: [f32]) -> u64 {
     best
 }
 
-// The joint graph predicts the next piece and a candidate recurrent state.
-// Accept the state only on nonblank emissions, with a cap on stalls.
-priv fn recognize(pcm: [u8], vocab: Vec<str>) -> Vec<Segment> needs { Graphs } fails { Problem } {
-    let frames = Graphs.encode(pcm)
-    if frames < 0 { fail Problem { message: "encoder failed" } }
-    let words: Vec<Segment> = []
+@derive(std.Json)
+priv struct BatchStats {
+    decoder_seconds: f64 = 0.0
+    joint_calls: u64 = 0
+    lane_ends_s: Vec<f64> = []
+}
+
+priv struct Lane {
+    frames: u64
+    duration: f64
+    emitted: u64 = 0
+    words: Vec<Segment> = []
+}
+
+priv fn emit_piece(mut lane: Lane, piece: str, frame: u64) {
+    let at = std.num.clamp(frame.to_f64() * 0.08 - 0.25, 0.0, lane.duration)
+    let n = lane.words.len()
+    if n == 0 || piece.starts_with(" ") {
+        if n > 0 { lane.words[n-1].end_s = at }
+        lane.words.push(Segment { start_s: at, end_s: lane.duration, text: piece.trim() })
+    } else {
+        lane.words[n-1].text.push(piece)
+    }
+    lane.emitted += 1
+}
+
+// Each lane advances independently. One joint graph call serves all live
+// frames. State is accepted on the following call only for nonblank tokens.
+priv fn recognize_batch(pcm: [u8], cuts: Vec<u64>, vocab: Vec<str>, mut stats: BatchStats) -> Vec<Lane> needs { Graphs } fails { Problem } {
+    let lanes: Vec<Lane> = []
+    for i in 0..cuts.len()-1 {
+        let part = pcm[cuts[i]..cuts[i+1]]
+        let frames = Graphs.encode(part,i)
+        if frames <= 0 { fail Problem { message: "encoder failed" } }
+        lanes.push(Lane { frames: frames.to_u64(), duration: part.len().to_f64()/32000.0 })
+    }
+    let begin = std.perf.now_ns()
     let blank = vocab.len() - 1
-    let previous = blank
-    let emitted: u64 = 0
-    let t: u64 = 0
-    let accept = false
-    let scores = Vec.filled<f32>(vocab.len(), 0.0)
-    let duration = pcm.len().to_f64() / 32000.0
-    while t < frames.to_u64() {
-        if Graphs.step(t, previous.to_i32(), accept, mut scores) < 0 {
+    let previous = Vec.filled<i32>(lanes.len(), blank.to_i32())
+    let times = Vec.filled<u64>(lanes.len(), 0)
+    let accept = Vec.filled<u8>(lanes.len(), 0)
+    let scores = Vec.filled<f32>(vocab.len()*lanes.len(), 0.0)
+    let live = lanes.len()
+    while live > 0 {
+        stats.joint_calls += 1
+        if Graphs.step(times, previous, accept, mut scores) < 0 {
             fail Problem { message: "decoder failed" }
         }
-        let token = argmax(scores)
-        accept = token != blank
-        if accept {
-            let piece = vocab[token]
-            let at = std.num.clamp(t.to_f64() * 0.08 - 0.25, 0.0, duration)
-            let n = words.len()
-            if n == 0 || piece.starts_with(" ") {
-                if n > 0 { words[n-1].end_s = at }
-                words.push(Segment { start_s: at, end_s: duration, text: piece.trim() })
-            } else {
-                words[n-1].text.push(piece)
+        for i in 0..lanes.len() {
+            if times[i] >= lanes[i].frames { continue }
+            let token = argmax(scores[i*vocab.len()..(i+1)*vocab.len()])
+            accept[i] = if token == blank { 0 } else { 1 }
+            if token != blank {
+                emit_piece(mut lanes[i], vocab[token], times[i])
+                previous[i] = token.to_i32()
             }
-            previous = token
-            emitted += 1
-        }
-        if token == blank || emitted == 10 {
-            t += 1
-            emitted = 0
+            if token == blank || lanes[i].emitted == 10 {
+                times[i] += 1
+                lanes[i].emitted = 0
+                if times[i] == lanes[i].frames { live -= 1 }
+            }
         }
     }
-    words
+    stats.decoder_seconds = (std.perf.now_ns()-begin).to_f64()/1000000000.0
+    lanes
+}
+
+priv fn recognize(pcm: [u8], vocab: Vec<str>) -> Vec<Segment> needs { Graphs } fails { Problem } {
+    let stats = BatchStats {}
+    let result = recognize_batch(pcm,[0,pcm.len()],vocab,mut stats)?
+    std.mem.replace(mut result[0].words,[])
 }
 
 test "choose highest score and break ties like Parakeet" {

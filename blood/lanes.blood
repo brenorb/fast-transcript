@@ -1,0 +1,103 @@
+namespace fscript
+
+// Same sample grid as scripts/prepare_asr_benchmarks.py. A rolling sum
+// covers 200 ms of signed PCM, centered on each possible cut.
+priv fn energy(pcm: [u8], start: u64, end: u64) -> u64 {
+    let sum: u64 = 0
+    for i in start..end {
+        let raw = pcm[2*i].to_i64() + 256*pcm[2*i+1].to_i64()
+        let x = if raw >= 32768 { raw-65536 } else { raw }
+        sum += (x*x).to_u64()
+    }
+    sum
+}
+
+priv fn quiet_cut(pcm: [u8]) -> u64 {
+    let first: u64 = 25*16000
+    let best = first
+    let cost = energy(pcm,first-1600,first+1600)
+    let lowest = cost
+    let center = first
+    while center < 30*16000 {
+        cost -= energy(pcm,center-1600,center-1440)
+        cost += energy(pcm,center+1600,center+1760)
+        center += 160
+        if cost < lowest { best = center; lowest = cost }
+    }
+    best*2
+}
+
+// Byte offsets, including zero and the end of the consumed prefix. Call
+// with at least 30 s per lane plus 1 s of lookahead, or the actual EOF.
+priv fn lane_cuts(pcm: [u8], limit: u64) -> Vec<u64> {
+    let cuts: Vec<u64> = [0]
+    let at: u64 = 0
+    while at < pcm.len() && cuts.len() <= limit {
+        if pcm.len()-at <= 31*32000 {
+            at = pcm.len()
+        } else {
+            at += quiet_cut(pcm[at..pcm.len()])
+        }
+        cuts.push(at)
+    }
+    cuts
+}
+
+priv fn decode_lanes(mut child: std.sys.IoChild, mut r: Transcript, o: Options, vocab: Vec<str>, offset: f64, tmp: str, root: str)
+    needs { Graphs, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, Problem } {
+    let pcm = std.bytes.Bytes.new()
+    let pos: u64 = 0
+    let eof = false
+    let width = if whisper(o.model) { 1201*32000 } else { (30*o.lanes+1)*32000 }
+    loop {
+        while pcm.len() <= width && !eof { eof = child.read_stdout_some(mut pcm)? == 0 }
+        if pcm.is_empty() {
+            if pos == 0 { fail Problem { message:"no audio in selected interval" } }
+            break
+        }
+        let n = pcm.len()
+        if whisper(o.model) {
+            // Bound the lifetime of GPU allocations. On long inputs split
+            // near 20 minutes at a quiet point, leaving at least 1 s.
+            if n > 1201*32000 {
+                let tail: u64 = 1170*32000
+                n = tail + quiet_cut(pcm.view_of()[tail..n])
+            }
+            metal_batch(mut r,o,pcm.view_of()[0..n],offset+pos.to_f64()/32000.0,"$tmp/block.wav",root)?
+        } else {
+            let cuts = lane_cuts(pcm,o.lanes)
+            n = cuts[cuts.len()-1]
+            let begin = std.sys.Clock.now()
+            let stats = BatchStats {}
+            let lanes = recognize_batch(pcm,cuts,vocab,mut stats)?
+            let raw = ""
+            for i in 0..lanes.len() {
+                let start = offset + (pos+cuts[i]).to_f64()/32000.0
+                stats.lane_ends_s.push(offset + (pos+cuts[i+1]).to_f64()/32000.0)
+                let part = merge(mut r,lanes[i].words,start,0.0,lanes[i].duration,o.clean)
+                if !part.is_empty() { append_word(mut raw,part) }
+            }
+            // The wall time belongs to the whole batch, never to individual lanes.
+            let dt = elapsed(begin)
+            r.transcribe_seconds += dt
+            r.chunks.push(Chunk { index:r.chunk_count, start_s:offset+pos.to_f64()/32000.0,
+                end_s:offset+(pos+n).to_f64()/32000.0, audio_seconds:n.to_f64()/32000.0, transcribe_seconds:dt,
+                text:move raw, batch:.Some(move stats) })
+        }
+        r.chunk_count += 1
+        pos += n
+        r.audio_seconds = pos.to_f64()/32000.0
+        let next = std.bytes.Bytes.new()
+        next.push_bytes(pcm.view_of()[n..pcm.len()])
+        pcm = move next
+    }
+}
+
+test "pause cuts preserve the final sample and choose the earliest tied minimum" {
+    let pcm = Vec.filled<u8>(63*32000+2,255)
+    assert energy(pcm,0,160) == 160
+    assert lane_cuts(pcm,1) == [0,25*32000]
+    for i in 27*32000-3200..27*32000+3200 { pcm[i] = 0 }
+    assert lane_cuts(pcm,8) == [0,27*32000,52*32000,pcm.len()]
+    assert lane_cuts(pcm[0..31*32000],8) == [0,31*32000]
+}

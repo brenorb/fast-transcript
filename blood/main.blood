@@ -31,13 +31,22 @@ priv fn run(o: Options, mut seq: u64) needs { std.sys.Stdio, std.sys.Fs, std.sys
         input_source: o.input.clone(), model_dir: dir.clone(), audio_path: o.input.clone(),
         chunk_seconds: o.chunk, chunk_overlap_seconds: o.overlap,
     }
+    if whisper(o.model) {
+        let file = "ggml-${o.model[8..o.model.len()]}.bin"
+        r.model_dir = if o.dir.is_empty() { "$root/whisper-models" } else { o.dir.clone() }
+        if !std.sys.Fs.exists("$root/fscript-metal")? || !std.sys.Fs.exists("${r.model_dir}/$file")? {
+            fail Problem { message:"missing Metal helper or $file, run ./build-metal.sh ${o.model[8..o.model.len()]} or pass --model-dir" }
+        }
+        r.model = Metadata { name:o.model.clone(), runtime:"whisper.blood", device:"metal",
+            source_url:"https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$file" }
+    }
     let vocab: Vec<str> = []
     let worker: Option<std.sys.IoChild> = if native {
         vocab = vocabulary(std.sys.Fs.read_text("$dir/vocab.txt")?)?
         if Graphs.load(dir) < 0 { fail Problem { message: "could not load Parakeet from $dir" } }
         r.load_seconds = elapsed(start)
         .None
-    } else {
+    } else if whisper(o.model) { .None } else {
         .Some(start_worker(o,root,mut r)?)
     }
     defer Graphs.close()
@@ -45,7 +54,11 @@ priv fn run(o: Options, mut seq: u64) needs { std.sys.Stdio, std.sys.Fs, std.sys
     let child = launch(o,path,mut offset)?
     try {
         if jsonl { seq = 2; event(1,"ready","{\"model\":${std.json.encode(r.model)},\"source_start_s\":$offset,\"model_ready_seconds\":${r.load_seconds}}")? }
-        decode(mut child,mut r,o,vocab,offset,mut worker,tmp.path(),mut seq)?
+        if o.lanes > 0 {
+            decode_lanes(mut child,mut r,o,vocab,offset,tmp.path(),root)?
+        } else {
+            decode(mut child,mut r,o,vocab,offset,mut worker,tmp.path(),mut seq)?
+        }
     } catch {
         Problem { message } => { child.abort(); fail Problem { message: message.clone() } },
         std.sys.IoError { path, kind } => { child.abort(); fail std.sys.IoError { path: path.clone(), kind: kind } },
@@ -73,9 +86,11 @@ Usage: fscript INPUT [OUTPUT] [OPTIONS]
   --stream              incremental text or JSONL
   --start TIME --end TIME | --last TIME  (seconds, MM:SS, HH:MM:SS)
   --chunk SECONDS --overlap SECONDS      (120 and 2 by default)
+  --lanes N             experimental batch decoding with quiet cuts (1 to 8)
   --model onnx|ultra|redux|phonon --device auto|cpu|mps|mlx|cuda
   --diarize coreml|lseend-dihard3  -n SPEAKERS  -t THRESHOLD
-  --model-dir PATH      local Parakeet TDT v3 int8 ONNX bundle
+  --model whisper-base.en|whisper-small.en   English Metal batch only (8 lanes)
+  --model-dir PATH      local Parakeet bundle or directory of ggml-*.en.bin
   --stdout | -o PATH    '-' for stdin or stdout
   --quiet  --raw  --no-diarization
 
@@ -105,6 +120,16 @@ pub fn main() -> u8 {
                 }
                 if o.model == "parakeet-v3-int8" && o.device != "auto" && o.device != "cpu" {
                     fail Problem { message: "ONNX expects cpu or auto" }
+                }
+                if whisper(o.model) {
+                    if o.device != "auto" && o.device != "mps" { fail Problem { message:"Whisper requires Metal (auto or mps)" } }
+                    if o.lanes == 0 { o.lanes = 8 }
+                    o.chunk = 1201.0
+                    o.overlap = 0.0
+                } else if o.lanes > 0 {
+                    if o.model != "parakeet-v3-int8" { fail Problem { message:"--lanes requires --model onnx" } }
+                    o.chunk = (30*o.lanes+1).to_f64()
+                    o.overlap = 0.0
                 }
                 run(o,mut seq)?
             }

@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+import wave
 
 ROOT = Path(__file__).resolve().parent
 CLI = ROOT / "build" / "fscript"
@@ -25,6 +26,51 @@ class Transcription(unittest.TestCase):
                       ["--unknown"], ["--srt", "--json"], ["--last", "5", "--start", "0"], ["--start", "4", "--end", "3"],
                       ["--start", "nan"], ["--last", "-1"]):
             self.assertFalse(run(CLIP, *flags, ok=False))
+
+    def test_lane_options(self):
+        for flags in (["--lanes", "0"], ["--lanes", "9"], ["--lanes", "-1"],
+                      ["--lanes", "2", "--chunk", "30"], ["--lanes", "2", "--overlap", "0"],
+                      ["--lanes", "2", "--stream"], ["--lanes", "2", "--model", "ultra"],
+                      ["--model", "whisper-base.en", "--stream"],
+                      ["--model", "whisper-base.en", "--device", "cpu"]):
+            self.assertFalse(run(CLIP, *flags, ok=False))
+
+    def test_lanes(self):
+        # Different lengths, silence, and repeated speech exercise compaction
+        # and ensure no words are removed at a non-overlapping boundary.
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "lanes.wav"
+            with wave.open(str(CLIP)) as w:
+                speech = w.readframes(w.getnframes())
+            with wave.open(str(path), "wb") as w:
+                w.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+                w.writeframes(bytes(32000) + speech + bytes(15*32000) + speech)
+            def transcribe(n):
+                return json.loads(run(path, "--model", "onnx", "--start", "1",
+                                      "--lanes", str(n), "--json", "--stdout"))
+            serial, packed = transcribe(1), transcribe(8)
+            self.assertEqual([c["end_s"] for c in serial["chunks"]], [26, 38])
+            self.assertEqual(packed["chunk_count"], 1)
+            batch = packed["chunks"][0]["batch"]
+            self.assertEqual(batch["lane_ends_s"], [26, 38])
+            self.assertLess(batch["joint_calls"], sum(c["batch"]["joint_calls"] for c in serial["chunks"]))
+            for d in (serial, packed):
+                self.assertEqual(d["audio_seconds"], 37)
+                self.assertEqual(d["text"].lower().count("fellow americans"), 2)
+                self.assertEqual(d["text"], " ".join(s["text"] for s in d["segments"]))
+                self.assertTrue(all(1 <= s["start_s"] <= s["end_s"] <= 38 for s in d["segments"]))
+                self.assertTrue(any(s["start_s"] >= 26 for s in d["segments"]))
+            saved = run("export", "-", "--format", "json", data=json.dumps(packed).encode())
+            self.assertEqual(json.loads(saved), packed)
+
+    @unittest.skipUnless(os.environ.get("FSCRIPT_TEST_METAL_MODELS"), "optional Metal weights")
+    def test_metal(self):
+        doc = json.loads(run(CLIP, "--model", "whisper-base.en", "--model-dir",
+                             os.environ["FSCRIPT_TEST_METAL_MODELS"], "--json", "--stdout"))
+        self.assertEqual(doc["model"]["device"], "metal")
+        self.assertEqual(doc["chunks"][0]["batch"]["lane_ends_s"], [11])
+        self.assertIn("my fellow americans", doc["text"].lower())
+        self.assertEqual(doc["text"], " ".join(s["text"] for s in doc["segments"]))
 
     def test_models(self):
         with tempfile.TemporaryDirectory() as directory:

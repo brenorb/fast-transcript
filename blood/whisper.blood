@@ -1,0 +1,42 @@
+namespace fscript
+
+priv fn whisper(name: str) -> bool {
+    name == "whisper-base.en" || name == "whisper-small.en"
+}
+
+@derive(std.Json)
+priv struct MetalReply {
+    load_s: f64
+    decoder_s: f64
+    ends: Vec<f64>
+    segments: Vec<Segment>
+    limited: u64
+}
+
+priv fn metal_batch(mut r: Transcript, o: Options, pcm: [u8], base: f64, file: str, root: str)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError, Problem } {
+    let begin = std.sys.Clock.now()
+    let weights = "${r.model_dir}/ggml-${o.model[8..o.model.len()]}.bin"
+    std.sys.Fs.write(file,wav(pcm))?
+    let json = execute("$root/fscript-metal",[weights.clone(),file.clone(),o.model.clone(),"${o.lanes}"])?
+    let answer = std.json.decode<MetalReply>(json) catch {
+        std.json.Bad { .. } => fail Problem { message:"invalid Whisper response" },
+    }
+    if answer.limited > 0 {
+        std.sys.Stdio.eprintln("warning: ${answer.limited} Whisper windows hit the token limit, check for repeated or missing speech")
+    }
+    let stats = BatchStats { decoder_seconds:answer.decoder_s }
+    for end in answer.ends { stats.lane_ends_s.push(base+end) }
+    let raw = ""
+    for s in answer.segments {
+        append_word(mut raw,s.text)
+        append_word(mut r.text,s.text)
+        r.segments.push(Segment { start_s:base+s.start_s, end_s:base+s.end_s, text:s.text.clone() })
+    }
+    let dt = elapsed(begin)-answer.load_s
+    let dur = pcm.len().to_f64()/32000.0
+    r.load_seconds += answer.load_s
+    r.chunks.push(Chunk { index:r.chunk_count, start_s:base, end_s:base+dur, audio_seconds:dur,
+        transcribe_seconds:dt, text:move raw, batch:.Some(move stats) })
+    r.transcribe_seconds += dt
+}
