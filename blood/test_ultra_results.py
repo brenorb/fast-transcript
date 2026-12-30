@@ -56,6 +56,59 @@ class UltraFingerprint(unittest.TestCase):
 
 
 class PairedReplay(unittest.TestCase):
+    def test_recorded_m1_session(self):
+        from bench_paired import PT, TED, control_for, controls, orders, validate
+
+        recorded = rows("ultra-m1/paired.jsonl")
+        sequence = [
+            (case, i, j, label)
+            for case in (TED, PT, None)
+            for i, group in enumerate(orders(case), 1)
+            for j, label in enumerate(group, 1)
+        ]
+        self.assertEqual(len(recorded), 68)
+        self.assertEqual(
+            [(r["case"], r["trial"], r["order"], r["variant"]) for r in recorded],
+            sequence,
+        )
+        refs, weights = controls("Apple M1", "Apple M1")
+        for key in ("worker_sha256", "cli_sha256", "helper_sha256"):
+            self.assertEqual(len({r[key] for r in recorded}), 1)
+        previous = None
+        for r in recorded:
+            self.assertEqual(r["commit"], "5409536d103d33b971d964fa67896d07b0b0e77d")
+            arm = control_for(r["variant"])
+            validate(r, refs[r["case"], arm])
+            self.assertEqual(r["model_sha256"], weights[arm])
+            self.assertAlmostEqual(r["rtfx"], r["audio_s"] / r["wall_s"])
+            start = datetime.fromisoformat(r["started_at"])
+            self.assertIsNotNone(start.utcoffset())
+            if previous:
+                self.assertLessEqual(previous, start)
+            previous = datetime.fromisoformat(r["finished_at"])
+            self.assertLess(start, previous)
+
+    def test_m1_resident_schedules(self):
+        from bench_paired import PT, TED
+
+        recorded = rows("ultra-m1/paired-resident.jsonl")
+        stock = {r["case"]: r for r in rows("ultra-m1/paired.jsonl") if r["variant"] == "q4"}
+        self.assertEqual(len(recorded), 64)
+        for case in (TED, PT):
+            sample = [r for r in recorded if r["case"] == case]
+            for field in ("encoder_sha256", "trace_sha256", "batch_s"):
+                self.assertEqual(len({r[field] for r in sample}), 1)
+            for r in sample:
+                for key in ("device", "commit", "worker_sha256", "audio_sha256", "model_sha256"):
+                    self.assertEqual(r[key], stock[case][key])
+                self.assertAlmostEqual(r["wall_s"], r["encoder_s"] + r["decoder_s"])
+                self.assertGreater(r["mlx_peak_bytes"], 0)
+            self.assertCountEqual(
+                [(r["experiment"], r["trial"], r["variant"]) for r in sample],
+                [(mode, i, arm) for mode in ("compact", "bands")
+                 for i in range(1, 9) for arm in ("q4", mode)],
+            )
+
     def test_balanced_position_and_predecessor(self):
         from itertools import pairwise, permutations
 

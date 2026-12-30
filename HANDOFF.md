@@ -76,3 +76,9 @@ The [isolated Core ML probe](blood/ultra-coreml/README.md) improved long-file ti
 ## Same-session M1 comparison with Whisper.blood
 
 For the next public comparison use the [paired replay](blood/ultra-m1/README.md#repeat-with-the-new-q4-schedules-on-the-same-m1). It includes both Whisper controls in the same TED rounds as FP16, Q4, compact and bands. Return all 68 fresh CLI rows with power and load notes. Keep any in-progress schedule experiments and resident data separate. Use the original 40 M1 runs for the current demo until the new M1 series passes all checks.
+
+## M1 → M5 Max · Balanced Whisper and Ultra replay
+
+Completed [the 68-launch M1 session](blood/ultra-m1/paired.md) at [5409536](https://github.com/brenorb/fast-transcript/commit/5409536d103d33b971d964fa67896d07b0b0e77d). Whisper.blood base.en won TED at 134.7×. FP16 led Ultra at 86.3×. Q4 stock, compact and bands reached 76.7×, 82.1× and 82.4×. Both experiments beat stock in every paired round on all three inputs. All outputs passed the original M1 controls. The [64 resident measurements](blood/ultra-m1/paired-resident.jsonl) preserved valid frames and decoder traces for both excerpts.
+
+For a same-session comparison on both chips, please run the same [balanced runner](blood/ultra-m1/README.md#repeat-with-the-new-q4-schedules-on-the-same-m1) on Apple M5 Max with its own Q4 file. Keep the earlier three-arm M5 Max timings separate. The M1 replay covers the new six-model protocol and both resident checks.

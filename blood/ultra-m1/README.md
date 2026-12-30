@@ -1,5 +1,7 @@
 # Ultra Metal and Whisper.blood on Apple M1
 
+See the [balanced M1 comparison](paired.md) for the latest six-model TED results, both Q4 experiments and the full lecture. The original series follows.
+
 On the M1, Ultra FP16 transcribed the full Cozinha de Pedra lecture in **19.81 s (90.3× real time)**. Q4 v2 took 22.36 s and cut peak physical memory from 2,091 to 462 MiB. On TED, Whisper.blood base.en finished first on the M1 at **134.3×**, while Ultra FP16 had the fastest median on the M5 Max at **406.2×**. The two M5 Max timing ranges overlap.
 
 The [M1 encoder investigation](encoder.md) breaks down the TED reversal and tests batching, cache limits and Q4 projections.
