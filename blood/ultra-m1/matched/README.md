@@ -29,7 +29,7 @@ On the M1 lecture, FP16 batch8 won five of six pairs with a median paired saving
 
 All M1 text and segment hashes matched the [M1 controls](../trials.jsonl) and the local stock run for each precision. On TED, FP16 made 303 errors and Q4 made 284. On the reviewed Portuguese excerpt the counts were 41 and 37. The full lecture has no reviewed WER. The raw match_text and match_segments flags compare with historical **M5 Max** outputs. A false flag by itself does not indicate a regression on the M1.
 
-The WAVs, worker scripts, original FP16 snapshot and Whisper base.en weights have matching SHA-256 values across hosts. The locally packed Q4 files differ (M1 `e991a3240720`, M5 Max `b24732312c70`). Both use the same v2 converter and upstream revision. The file hashes alone cannot distinguish serialization differences from differences in tensor values. Compare Q4 changes within each machine until the tensors are verified.
+The WAVs, worker scripts, original FP16 snapshot and Whisper base.en weights have matching SHA-256 values across hosts. The locally packed Q4 files differ (M1 `e991a3240720`, M5 Max `b24732312c70`). Both use the same v2 converter and upstream revision. The [tensor comparison](../../../HANDOFF.md#m5-max--m1--q4-tensor-comparison) localized the difference to the precomputed `position` tensor. All other 1,041 tensor records match. Compare Q4 output within each machine.
 
 ## Whisper and resident Ultra
 

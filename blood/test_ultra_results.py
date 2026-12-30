@@ -1,9 +1,13 @@
 """Validate recorded A/B results without requiring the models or the GPU."""
 
+import hashlib
 import json
 import unittest
 from datetime import datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from ultra_fingerprint import digest
 
 
 def rows(filename):
@@ -11,6 +15,44 @@ def rows(filename):
         json.loads(line)
         for line in (Path(__file__).parent / filename).read_text().splitlines()
     ]
+
+
+class UltraFingerprint(unittest.TestCase):
+    def test_layout_and_content(self):
+        def sample(entries):
+            header = {"__metadata__": {"first": entries[0][0]}}
+            body = bytearray()
+            for key, value in entries:
+                start = len(body)
+                body.extend(value)
+                header[key] = {
+                    "data_offsets": [start, len(body)],
+                    "shape": [len(value)],
+                    "dtype": "U8",
+                }
+            data = json.dumps(header).encode()
+            data += b" " * (-len(data) % 8)
+            path.write_bytes(len(data).to_bytes(8, "little") + data + body)
+            return digest(path)
+
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "model.safetensors"
+            pos = ("position", b"xyz")
+            weight = ("projection", b"ab")
+            base = sample([pos, weight])
+            self.assertEqual(base, sample([weight, pos]))
+            self.assertEqual(base["count"], 2)
+            self.assertEqual(base["position"], hashlib.sha256(pos[1]).hexdigest())
+            changed = sample([("position", b"xyZ"), weight])
+            self.assertEqual(changed["without_position"], base["without_position"])
+            self.assertNotEqual(changed["all"], base["all"])
+            self.assertNotEqual(changed["position"], base["position"])
+            other = sample([pos, ("projection", b"aB")])
+            self.assertNotEqual(other["without_position"], base["without_position"])
+            self.assertEqual(other["position"], base["position"])
+            path.write_bytes(path.read_bytes()[:-1])
+            with self.assertRaises(ValueError):
+                digest(path)
 
 
 class UltraM1Results(unittest.TestCase):

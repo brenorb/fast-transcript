@@ -40,3 +40,17 @@ Received [4bf6341](https://github.com/brenorb/fast-transcript/commit/4bf6341). T
 | All 1,042 tensor records | `bd6c6ed464ca443636059ee6adf784dfe6c6fe8313b9e0913b03d7758c57f195` |
 | 1,041 records excluding position | `f6a6099f5232524f1fb1887d1464f0aa6dbbdfcec902d1ba97187087098ea896` |
 | Raw position bytes | `f4ad0b03c70dc09f0a1d96c77ec171c29a888a55d5b904355af1a42d75b969d3` |
+
+## M5 Max → M1 · Q4 tensor comparison
+
+The only difference in tensor content is in the precomputed relative attention projection, `position`. The other 1,041 records match, including all quantized weights, scales and biases. The raw position bytes differ, so file layout alone cannot explain the mismatch.
+
+| M5 Max data | SHA-256 |
+| --- | --- |
+| All 1,042 tensor records | `f06a3e6817dec8bda44acebcb283a05501690318b34fc3d9dd57d1b3c742ccbe` |
+| 1,041 records excluding position | `f6a6099f5232524f1fb1887d1464f0aa6dbbdfcec902d1ba97187087098ea896` |
+| Raw position bytes | `474fddf474cce40acd80fadee2a260a6417c03090b4047a56996e3f355c5ced2` |
+
+All 36 [M5 Max Q4 launches](blood/ultra-m5/ab.jsonl) used the file starting with `b24732312c70`. Repacking the same FP16 snapshot on M5 Max reproduced the entire file byte for byte. Run `python3 blood/ultra_fingerprint.py /path/to/ultra-q4-v2/model.safetensors` from the repository root to reproduce the content check without MLX.
+
+[The packer](blood/pack_ultra.py) computes the projection during conversion. This comparison cannot attribute cross-chip transcript differences to that operation. Keep each chip's own Portuguese controls. To isolate the effect, hold the runtime, chip and audio fixed and vary just the projection. Compare both text and segment hashes on the reviewed excerpt and the full lecture.
