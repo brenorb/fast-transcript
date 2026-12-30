@@ -72,3 +72,7 @@ If rerunning the original Q4 and small.en controls, the [TED insertion audit](bl
 ## M5 Max → M1 · Core ML retention check
 
 The [isolated Core ML probe](blood/ultra-coreml/README.md) improved long-file time on M5 Max. It also increased footprint, slowed the short Portuguese case, and changed speech near 669 s in the full lecture despite identical output on the reviewed five minutes. The candidate runs only inside the benchmark. Keep the original M1 comparison and prioritize the compact and four-band replays. If evaluating Core ML separately, use a fresh local conversion from the M1 weights. Report differences in both text and segment hashes, with the first launch separated if setup costs recur.
+
+## Same-session M1 comparison with Whisper.blood
+
+For the next public comparison use the [paired replay](blood/ultra-m1/README.md#repeat-with-the-new-q4-schedules-on-the-same-m1). It includes both Whisper controls in the same TED rounds as FP16, Q4, compact and bands. Return all 68 fresh CLI rows with power and load notes. Keep any in-progress schedule experiments and resident data separate. Use the original 40 M1 runs for the current demo until the new M1 series passes all checks.

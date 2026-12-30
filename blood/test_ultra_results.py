@@ -55,6 +55,73 @@ class UltraFingerprint(unittest.TestCase):
                 digest(path)
 
 
+class PairedReplay(unittest.TestCase):
+    def test_balanced_position_and_predecessor(self):
+        from itertools import pairwise, permutations
+
+        from bench_paired import PT, TED, WHISPER, orders
+
+        for case in (TED, PT, None):
+            arms = ["fp16", "q4", "compact", "bands"]
+            if case == TED:
+                arms.extend(WHISPER)
+            rounds = orders(case)
+            self.assertEqual(len(rounds), len(arms))
+            for group in [*rounds, *zip(*rounds)]:
+                self.assertCountEqual(group, arms)
+            self.assertCountEqual(
+                [pair for group in rounds for pair in pairwise(group)],
+                permutations(arms, 2),
+            )
+
+    def test_launch_resets_worker_and_selects_weights(self):
+        import os
+        from unittest.mock import patch
+
+        from bench_paired import launch
+
+        weights = {"q4": "packed", "fp16": "dense"}
+        with patch.dict(os.environ), patch("bench_paired.trial") as run:
+            for label, mode, model, path in (
+                ("bands", "bands", "ultra", "packed"),
+                ("fp16", "0", "ultra", "dense"),
+                ("compact", "compact", "ultra", "packed"),
+                ("q4", "0", "ultra", "packed"),
+                ("whisper-base.en", "0", "whisper-base.en", None),
+                ("whisper-small.en", "0", "whisper-small.en", None),
+            ):
+                launch(label, weights, "cli", "wav", 30)
+                self.assertEqual(os.environ["FSCRIPT_ULTRA_WIDE"], mode)
+                run.assert_called_with("cli", "wav", model, 8, path, 30, None, wrapper=())
+
+    def test_chip_and_precision_specific_controls(self):
+        from bench_paired import PT, TED, control_for, controls, orders, validate
+
+        m1 = "Apple M1"
+        m5 = "Apple M5 Max"
+        with self.assertRaisesRegex(ValueError, "detected Apple M5 Max"):
+            controls(m5, m1)
+        refs, weights = controls(m1, m1)
+        other, other_weights = controls(m5, m5)
+        self.assertNotEqual(weights["q4"], other_weights["q4"])
+        self.assertEqual(weights["fp16"], other_weights["fp16"])
+        for case in (TED, PT, None):
+            for label in orders(case)[0]:
+                arm = control_for(label)
+                self.assertIn(arm, weights)
+                ref = refs[case, arm]
+                validate({**ref, "case": case, "variant": label}, ref)
+                with self.assertRaisesRegex(ValueError, "device"):
+                    validate({**other[case, arm], "case": case}, ref)
+        for label in ("bands", "compact"):
+            self.assertEqual(control_for(label), "q4")
+            for case in (PT, None):
+                ref = refs[case, "q4"]
+                for key in ("text_sha256", "segments_sha256", "steps", "joint_calls"):
+                    with self.assertRaisesRegex(ValueError, key):
+                        validate({**ref, "case": case, "variant": label, key: None}, ref)
+
+
 class UltraM1Results(unittest.TestCase):
     commit = "1a7dfef8fb96a6a536a4e82e8cb0cea795602425"
 

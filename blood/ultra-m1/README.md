@@ -41,3 +41,31 @@ python3 bench_ultra_memory.py "$PT" "$ULTRA_DIR" --q4 "$Q4" --manifest "$suite/p
 ```
 
 All runs used eight Metal lanes with diarization disabled. The original wall timer includes the sampler, startup, cached model loading, media handling, inference, JSON output and teardown. Build, packing and scoring are outside it. An external wrapper recorded revision metadata and timestamps around each trial, including validation. Use `wall_s` for timing comparisons.
+
+## Repeat with the new Q4 schedules on the same M1
+
+Use [bench_paired.py](../bench_paired.py) for a fresh head-to-head comparison. This protocol is separate from the original 40 measurements above. The newer schedules have no M1 result in that series.
+
+Build from a clean checkout with Blood 0.0.26 and run from `blood/`. Use Python 3.12, a primed uv cache for the [pinned worker](../README.md), the original M1 Q4 v2 weights, the original FP16 snapshot and the three local WAVs from the method above. Keep the Mac plugged in with Low Power Mode off. Record competing workloads.
+
+```sh
+set -eu
+./build.sh
+./build-metal.sh base.en
+./build-metal.sh small.en
+out=$(mktemp -d)
+echo "$out"
+uv run --no-project --offline --python 3.12 python bench_paired.py \
+  --device 'Apple M1' --ted "$TED" --pt "$PT" --lecture "$LECTURE" \
+  --fp16 "$ULTRA_DIR" --q4 "$Q4" > "$out/paired.jsonl"
+test "$(wc -l < "$out/paired.jsonl")" -eq 68
+```
+
+The runner checks the actual chip, WAV and weight hashes, then warms each configuration on JFK. It uses a fresh CLI for each timed measurement with eight lanes and diarization off. Wall time includes sampling, process startup, model loading, audio handling, inference, output and teardown. Building, hashing, warmup and scoring are outside the timer. The peak is the maximum sampled simultaneous physical footprint of the process tree. Report the median of those peaks separately from allocator measurements.
+
+* TED has six rounds of Ultra FP16, Q4, [compact](../ultra-compact.md), [bands](../ultra-bands.md), Whisper.blood base.en and small.en.
+* Each Portuguese recording has four rounds of the four Ultra configurations. The reviewed five minutes and the full lecture are separate checks.
+* Within each recording every configuration occupies each launch position once and immediately follows each other configuration once. Compare within rounds and report all rounds, including ranges and paired wins.
+* Each model must reproduce its own same-chip control. Both schedules must match Q4 text, segment timestamps and decoder counts. A warning, missing footprint or changed output stops the run. Treat partial files as diagnostics. The full lecture has no WER reference.
+
+Keep the 68 rows together. Use the [resident checks](../ultra-bands.md#reproduce) separately for encoder frames, decoder traces and allocator peaks. A local smoke test using the M5 Max controls is also supported with the exact device name and its own original Q4 weights. Keep that output out of the M1 comparison.
