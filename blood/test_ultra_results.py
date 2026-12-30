@@ -56,6 +56,24 @@ class UltraFingerprint(unittest.TestCase):
 
 
 class PairedReplay(unittest.TestCase):
+    def test_whisper_lane_timings(self):
+        from bench_paired import TED, WHISPER, controls, validate
+
+        data = rows("ultra-m1/whisper-lanes.jsonl")
+        self.assertEqual([r["lanes"] for r in data], [1, 8, 8, 1] * 2)
+        refs, _ = controls("Apple M1", "Apple M1")
+        for n in (1, 8):
+            group = [r for r in data if r["lanes"] == n]
+            self.assertEqual([r["trial"] for r in group], [1, 2, 3, 4])
+            for r in group:
+                self.assertEqual(r["model_sha256"], WHISPER["whisper-base.en"])
+                self.assertEqual(r["audio_sha256"], refs[TED, "whisper-base.en"]["audio_sha256"])
+                validate(r, group[0] if n == 1 else refs[TED, "whisper-base.en"])
+                self.assertGreater(r["encoder_s"], 0)
+                self.assertGreater(r["decoder_s"], 0)
+                self.assertLess(r["encoder_s"] + r["decoder_s"], r["wall_s"])
+                self.assertAlmostEqual(r["wer"], r["errors"] / r["reference_words"])
+
     def test_recorded_m1_session(self):
         from bench_paired import PT, TED, control_for, controls, orders, validate
 
