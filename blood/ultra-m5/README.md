@@ -1,5 +1,7 @@
 # Matched M5 Max measurements
 
+See the [M5 Max results](results.md) and [paired trials](ab.jsonl).
+
 Use the [M1 setup](../ultra-m1/README.md) and Blood 0.0.26. Run the scripts from blood/ with Python 3.12 and the pinned MLX environment. The measured revision is [1a7dfef](https://github.com/brenorb/fast-transcript/commit/1a7dfef8fb96a6a536a4e82e8cb0cea795602425). Build a separate archive so the shipped Whisper protocol and Ultra worker stay unchanged.
 
 ```sh

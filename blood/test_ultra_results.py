@@ -99,6 +99,94 @@ class UltraM1Results(unittest.TestCase):
             self.assertEqual(outputs.setdefault(key(r)[:2], hashes), hashes)
 
 
+class MatchedM5Tests(unittest.TestCase):
+    def test_m5_trials(self):
+        import hashlib
+
+        root = Path(__file__).parent / "ultra-m5"
+
+        def sha(name):
+            return hashlib.sha256((root / name).read_bytes()).hexdigest()
+
+        refs = {(r["audio_sha256"], r["variant"]): r for r in rows("ultra-v2.jsonl")}
+        modes = {r["mode"]: r["worker_sha256"] for r in rows("ultra-m1/ab.jsonl")}
+        trials = rows("ultra-m5/ab.jsonl")
+        stages = rows("ultra-m5/stages.jsonl")
+        helper = rows("ultra-m5/whisper.jsonl")
+        self.assertEqual((len(trials), len(stages), len(helper)), (72, 6, 3))
+        for r in trials + helper + stages:
+            self.assertEqual(r["commit"], UltraM1Results.commit)
+            self.assertEqual(
+                r["candidate_commit"], "23ea3e4dd8e663dba57554cb3d1c6f5c3f2f0593"
+            )
+            self.assertEqual((r["device"], r["lanes"]), ("Apple M5 Max", 8))
+            start, end = [
+                datetime.fromisoformat(r[k]) for k in ("started_at", "finished_at")
+            ]
+            self.assertIsNotNone(start.tzinfo)
+            self.assertGreater(end, start)
+            self.assertEqual(
+                r["runner_sha256"], sha("stages.py" if "profile" in r else "matched.py")
+            )
+        for r in trials + helper:
+            ref = refs[r["audio_sha256"], r.get("variant", "whisper-base.en")]
+            for field in (
+                "audio_s",
+                "text_sha256",
+                "segments_sha256",
+                "errors",
+                "reference_words",
+                "wer",
+            ):
+                self.assertEqual(r.get(field), ref.get(field), field)
+            self.assertTrue(r["match_segments"])
+            self.assertGreater(r["encoder_s"], 0)
+            self.assertGreater(r["decoder_s"], 0)
+        self.assertEqual([r["trial"] for r in helper], [1, 2, 3])
+        for r in helper:
+            self.assertEqual(r["template_sha256"], sha("metal_main.blood.in"))
+            self.assertEqual(r["limited"], 0)
+            self.assertGreater(r["helper_s"], r["encoder_s"] + r["decoder_s"])
+        order = [
+            ("fp16", "stock"),
+            ("fp16", "batch8"),
+            ("q4", "stock"),
+            ("q4", "cache128"),
+        ]
+        for case in ("pt-5min", "en-ted-ken-robinson", None):
+            for trial in range(1, 7):
+                sample = [
+                    r for r in trials if r["case"] == case and r["trial"] == trial
+                ]
+                self.assertEqual([r["order"] for r in sample], [1, 2, 3, 4])
+                self.assertEqual(
+                    [(r["variant"], r["mode"]) for r in sample],
+                    order if trial % 2 else order[::-1],
+                )
+                for r in sample:
+                    self.assertEqual(r["worker_sha256"], modes[r["mode"]])
+                    self.assertAlmostEqual(r["rtfx"], r["audio_s"] / r["wall_s"])
+                    self.assertGreater(r["tree_peak_bytes"], 0)
+                    self.assertTrue(r["match_text"])
+        for variant in ("fp16", "q4"):
+            sample = [r for r in stages if r["variant"] == variant]
+            self.assertEqual([r["trial"] for r in sample], [1, 2, 3])
+            self.assertEqual(
+                len({r["model_sha256"] for r in trials if r["variant"] == variant}), 1
+            )
+            for key in ("encoder_sha256", "trace"):
+                self.assertEqual(len({r[key] for r in sample}), 1)
+            for r in sample:
+                self.assertEqual(r["audio_s"], 220.86)
+                self.assertEqual(r["worker_sha256"], modes["stock"])
+                self.assertEqual(
+                    set(r["stage"]), set(rows("ultra-m1/stages.jsonl")[0]["stage"])
+                )
+                self.assertGreater(r["normal"], 0)
+                self.assertGreater(sum(r["stage"].values()), 0.95 * r["profile"])
+                self.assertLessEqual(sum(r["stage"].values()), r["profile"])
+
+
 class UltraMemoryResults(unittest.TestCase):
     def test_portuguese_performance_guard(self):
         from bench_wide import check_portuguese
