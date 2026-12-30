@@ -40,3 +40,37 @@ class LectureReference(unittest.TestCase):
         self.assertEqual(hashlib.sha256(text.encode()).hexdigest(), ref["text_sha256"])
         self.assertEqual(len(words(text)), ref["reference_words"])
         self.assertEqual(ref["reference_words"], 5877)
+
+    def test_score_provenance_and_distances(self):
+        from bench_file_models import lecture_reference
+        from statistics import median
+
+        report = json.loads(Path(__file__).with_name("lecture-m1.json").read_text())
+        ref, checksum = lecture_reference(HASHES["cozinha-de-pedra"], report["audio_seconds"])
+        self.assertEqual(report["reference_text_sha256"], checksum)
+        self.assertEqual(report["reference_words"], len(ref))
+        self.assertEqual(report["audio_sha256"], HASHES["cozinha-de-pedra"])
+        with self.assertRaises(ValueError):
+            lecture_reference(HASHES["pt-5min"], report["audio_seconds"])
+        engines = {r["engine"]: r for r in report["results"]}
+        self.assertEqual(len(engines), 8)
+        for name, row in engines.items():
+            self.assertNotIn("wer", row)
+            self.assertAlmostEqual(row["estimated_wer"], row["errors"] / len(ref))
+            distances = row["pairwise_word_edits"]
+            self.assertEqual(set(distances), set(engines))
+            self.assertEqual(distances[name], 0)
+            for other, distance in distances.items():
+                self.assertEqual(distance, engines[other]["pairwise_word_edits"][name])
+                self.assertLessEqual(abs(row["errors"] - engines[other]["errors"]), distance)
+                self.assertLessEqual(distance, row["errors"] + engines[other]["errors"])
+            if "timing" in row:
+                timing = row["timing"]
+                path = Path(__file__).parent / timing["file"]
+                trials = [t for t in map(json.loads, path.read_text().splitlines())
+                          if t["audio_sha256"] == report["audio_sha256"]
+                          and t["text_sha256"] == row["text_sha256"]
+                          and t.get("variant") == timing["variant"]
+                          and t["commit"] == timing["commit"]]
+                self.assertEqual(len(trials), timing["trials"])
+                self.assertAlmostEqual(median(t["wall_s"] for t in trials), timing["median_s"])

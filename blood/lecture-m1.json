@@ -1,0 +1,208 @@
+{
+  "date_utc": "2026-12-30",
+  "device": "Apple M1",
+  "case": "cozinha-de-pedra",
+  "audio_sha256": "b1b0ca44f17091d0ab7923ee863d21e7ecbe7a65f739bdada31c116ca30b04e1",
+  "audio_seconds": 1787.58825,
+  "reference_commit": "dd3a413639b4663d50abf79ceeb8379dc84b0c05",
+  "reference_text_sha256": "7841c8fc11685dea90dd504756ac3e4e8c8899051f199d251a8b501b2a791e32",
+  "reference_type": "mixed-human-estimated",
+  "reference_words": 5877,
+  "results": [
+    {
+      "engine": "fp16",
+      "transcriber_commit": "1e8ecf4b36a44ece60e73ea61cd085fbd479f92f",
+      "text_sha256": "54a476876f6236b7f5d578d0533032d20634b36894223d9b42ba0a999f207060",
+      "words": 5849,
+      "errors": 189,
+      "estimated_wer": 0.03215926493108729,
+      "aligned_prefix_words": 982,
+      "aligned_prefix_errors": 38,
+      "pairwise_word_edits": {
+        "fp16": 0,
+        "q4": 103,
+        "onnx": 333,
+        "tinyasr-batch": 455,
+        "tinyasr-stream": 501,
+        "instant-stt": 504,
+        "tinyasr-continuous": 457,
+        "youtube-auto": 569
+      },
+      "timing": {
+        "file": "ultra-m1/paired.jsonl",
+        "variant": "fp16",
+        "commit": "5409536d103d33b971d964fa67896d07b0b0e77d",
+        "trials": 4,
+        "median_s": 19.82118727103807
+      }
+    },
+    {
+      "engine": "q4",
+      "transcriber_commit": "1e8ecf4b36a44ece60e73ea61cd085fbd479f92f",
+      "text_sha256": "7bf108b49d6db6f6797c6c1829d65f17ff722d7e785ea2c1b625dccf9bed0180",
+      "words": 5830,
+      "errors": 220,
+      "estimated_wer": 0.037434064999149225,
+      "aligned_prefix_words": 977,
+      "aligned_prefix_errors": 44,
+      "pairwise_word_edits": {
+        "fp16": 103,
+        "q4": 0,
+        "onnx": 326,
+        "tinyasr-batch": 436,
+        "tinyasr-stream": 485,
+        "instant-stt": 501,
+        "tinyasr-continuous": 440,
+        "youtube-auto": 575
+      },
+      "timing": {
+        "file": "ultra-m1/paired.jsonl",
+        "variant": "compact",
+        "commit": "5409536d103d33b971d964fa67896d07b0b0e77d",
+        "trials": 4,
+        "median_s": 21.47572674951516
+      }
+    },
+    {
+      "engine": "onnx",
+      "transcriber_commit": "1a7dfef8fb96a6a536a4e82e8cb0cea795602425",
+      "text_sha256": "1162034b12c58246d7960c400c6ca8ff713ccf7603b5acd08693d74083b5c865",
+      "words": 5855,
+      "errors": 367,
+      "estimated_wer": 0.062446826612217114,
+      "aligned_prefix_words": 986,
+      "aligned_prefix_errors": 87,
+      "pairwise_word_edits": {
+        "fp16": 333,
+        "q4": 326,
+        "onnx": 0,
+        "tinyasr-batch": 538,
+        "tinyasr-stream": 574,
+        "instant-stt": 572,
+        "tinyasr-continuous": 530,
+        "youtube-auto": 668
+      }
+    },
+    {
+      "engine": "tinyasr-batch",
+      "transcriber_commit": "1e8ecf4b36a44ece60e73ea61cd085fbd479f92f",
+      "text_sha256": "de60fab2f1e6c04be31b310d6f29d0ed75a7d8c19efe613556ec22ef83a01eec",
+      "words": 5803,
+      "errors": 457,
+      "estimated_wer": 0.07776076229368725,
+      "aligned_prefix_words": 978,
+      "aligned_prefix_errors": 75,
+      "pairwise_word_edits": {
+        "fp16": 455,
+        "q4": 436,
+        "onnx": 538,
+        "tinyasr-batch": 0,
+        "tinyasr-stream": 257,
+        "instant-stt": 305,
+        "tinyasr-continuous": 100,
+        "youtube-auto": 667
+      },
+      "timing": {
+        "file": "instant-controls-m1.jsonl",
+        "variant": null,
+        "commit": "89c00c38a165692357a2ab9df1ae5c9440327ffa",
+        "trials": 3,
+        "median_s": 19.020657625049353
+      }
+    },
+    {
+      "engine": "tinyasr-stream",
+      "transcriber_commit": "1e8ecf4b36a44ece60e73ea61cd085fbd479f92f",
+      "text_sha256": "d4ec4961a52c5df873d838ffcb05a44fcae16031cd40d96f0f7333555a54af4c",
+      "words": 5771,
+      "errors": 506,
+      "estimated_wer": 0.08609834949804322,
+      "aligned_prefix_words": 962,
+      "aligned_prefix_errors": 100,
+      "pairwise_word_edits": {
+        "fp16": 501,
+        "q4": 485,
+        "onnx": 574,
+        "tinyasr-batch": 257,
+        "tinyasr-stream": 0,
+        "instant-stt": 336,
+        "tinyasr-continuous": 244,
+        "youtube-auto": 712
+      },
+      "timing": {
+        "file": "file-models-m1-extended.jsonl",
+        "variant": null,
+        "commit": "89c00c38a165692357a2ab9df1ae5c9440327ffa",
+        "trials": 3,
+        "median_s": 26.657310624606907
+      }
+    },
+    {
+      "engine": "instant-stt",
+      "transcriber_commit": "b44c8b2cc3792728de4a194ac437c9c44986b64b",
+      "text_sha256": "21f76310f3cf05c16a3a5e77569262537e1ad401ab8ce38dfb76f4636a09466e",
+      "words": 5757,
+      "errors": 509,
+      "estimated_wer": 0.08660881402075889,
+      "aligned_prefix_words": 967,
+      "aligned_prefix_errors": 90,
+      "pairwise_word_edits": {
+        "fp16": 504,
+        "q4": 501,
+        "onnx": 572,
+        "tinyasr-batch": 305,
+        "tinyasr-stream": 336,
+        "instant-stt": 0,
+        "tinyasr-continuous": 286,
+        "youtube-auto": 707
+      },
+      "timing": {
+        "file": "instant-stt-m1.jsonl",
+        "variant": null,
+        "commit": "b44c8b2cc3792728de4a194ac437c9c44986b64b",
+        "trials": 3,
+        "median_s": 8.537
+      }
+    },
+    {
+      "engine": "tinyasr-continuous",
+      "transcriber_commit": "1e8ecf4b36a44ece60e73ea61cd085fbd479f92f",
+      "text_sha256": "b928f0e9d9a5c1334b6f4771715bc77d24cbac8a518b3bbb376496ea088046ea",
+      "words": 5806,
+      "errors": 451,
+      "estimated_wer": 0.07673983324825591,
+      "aligned_prefix_words": 977,
+      "aligned_prefix_errors": 79,
+      "pairwise_word_edits": {
+        "fp16": 457,
+        "q4": 440,
+        "onnx": 530,
+        "tinyasr-batch": 100,
+        "tinyasr-stream": 244,
+        "instant-stt": 286,
+        "tinyasr-continuous": 0,
+        "youtube-auto": 682
+      }
+    },
+    {
+      "engine": "youtube-auto",
+      "transcriber_commit": null,
+      "text_sha256": "d64f83860c17b4908285ac90f6a64112b51b8087b97e0215b21de582af5215ff",
+      "words": 5774,
+      "errors": 510,
+      "estimated_wer": 0.08677896886166411,
+      "aligned_prefix_words": 975,
+      "aligned_prefix_errors": 85,
+      "pairwise_word_edits": {
+        "fp16": 569,
+        "q4": 575,
+        "onnx": 668,
+        "tinyasr-batch": 667,
+        "tinyasr-stream": 712,
+        "instant-stt": 707,
+        "tinyasr-continuous": 682,
+        "youtube-auto": 0
+      }
+    }
+  ]
+}

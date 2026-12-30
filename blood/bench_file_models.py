@@ -39,6 +39,20 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def lecture_reference(audio_sha256, duration):
+    path = Path(__file__).resolve().parents[1] / (
+        "experiments/transcription_benchmarks/references/cozinha-de-pedra-v1.json"
+    )
+    ref = json.loads(path.read_text())
+    text = " ".join(u["text"] for u in ref["utterances"])
+    tokens = words(text)
+    if (ref["audio_sha256"] != audio_sha256 or ref["audio_seconds"] != duration
+            or digest(text.encode()) != ref["text_sha256"] or len(tokens) != ref["reference_words"]
+            or ref["reference_type"] != "mixed-human-estimated"):
+        raise ValueError("lecture audio or reference mismatch")
+    return tokens, ref["text_sha256"]
+
+
 def recording(kit, name):
     wav = kit / (name + ".wav")
     if digest(wav.read_bytes()) != HASHES[name]:
@@ -76,7 +90,13 @@ def measure(cli, env, recordings, output, case, trial):
     assert doc["text"] and doc["segments"]
     hyp = words(doc["text"])
     metrics = {}
-    if reference:
+    if name == "cozinha-de-pedra":
+        reference, ref_hash = lecture_reference(HASHES[name], duration)
+        metrics = word_edits(reference, hyp)
+        metrics.update(reference_words=len(reference), reference_text_sha256=ref_hash,
+                       reference_type="mixed-human-estimated",
+                       estimated_wer=metrics["errors"] / len(reference))
+    elif reference:
         metrics = word_edits(reference, hyp)
         metrics.update(reference_words=len(reference), wer=metrics["errors"] / len(reference))
     return dict(

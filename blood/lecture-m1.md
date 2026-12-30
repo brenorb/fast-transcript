@@ -2,6 +2,37 @@
 
 The [5,877-word transcript](../experiments/transcription_benchmarks/references/cozinha-de-pedra-v1.json) is an **estimated reference** for the [full lecture](https://www.youtube.com/watch?v=QSdh8Gj0mEg). The first 988 words are the user's [ten reviewed sections](../experiments/transcription_benchmarks/references/5min-human.json) verbatim. The other 4,889 words are a model-assisted reconstruction. Scores against this version can favor Ultra, which provided the initial draft and timestamps. Use the separate five-minute test for human-reviewed WER.
 
+## M1 comparison · 2026-12-30
+
+All eight texts span the same lecture. A lower estimated WER means closer agreement with v1. The first five minutes were reviewed from an Ultra draft, and Ultra also supplied the draft for the remainder. These results alone cannot establish an independent model ranking.
+
+| Engine | Words | Edits / 5,877 | Estimated WER | Edits in aligned opening / 988 | Previous median | Real time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ultra Metal FP16 | 5,849 | 189 | 3.22% | 38 | 19.821 s | 90.19× |
+| Ultra Metal Q4 compact | 5,830 | 220 | 3.74% | 44 | 21.476 s | 83.24× |
+| Parakeet v3 INT8 ONNX | 5,855 | 367 | 6.24% | 87 | — | — |
+| TinyASR PT continuous helper | 5,806 | 451 | 7.67% | 79 | — | — |
+| Fast Transcript TinyASR PT batch | 5,803 | 457 | 7.78% | 75 | 19.021 s | 93.98× |
+| Fast Transcript TinyASR PT streaming | 5,771 | 506 | 8.61% | 100 | 26.657 s | 67.06× |
+| Instant STT TinyASR WebGPU | 5,757 | 509 | 8.66% | 90 | 8.537 s | 209.39× |
+| YouTube automatic PT captions | 5,774 | 510 | 8.68% | 85 | — | — |
+
+The [eight-way matrix](lecture-m1.json) records word edit counts between outputs without assuming either is correct. FP16 and Q4 differ by 103 edits. Instant STT and native batch differ by 305 edits despite using the same Portuguese pack. Native batch is 52 edits closer to v1. The three-edit gap between streaming and Instant STT is too small to interpret as an accuracy win.
+
+Historical medians come only from groups matching both the full WAV and exact replayed text by SHA-256. The [paired Ultra](ultra-m1/paired.md), [AC browser and native batch](instant-stt-m1.md), and [battery streaming](README.md#tinyasr-and-whisper-on-the-m1) tests used different conditions. The browser was faster than native batch on AC. No historical median is assigned to the other three sources. The opening counts use the full-file alignment cut at reference word 988. They can differ from running the five-minute file separately.
+
+### Reproduction
+
+From this directory, use the kit WAV and the CLI at `1e8ecf4` with eight lanes for Ultra, once per weight set. TinyASR PT uses default batch or `--stream`. The continuous helper takes one JSON request for the entire file. ONNX used four lanes at `1a7dfef`. For the browser, follow the [Instant STT replay](instant-stt-m1.md#replay). The auto-caption control uses the last line of each Portuguese original WebVTT cue, removing markup, empty lines and music labels. Each full commit, output hash and associated timing source is recorded in the matrix where available.
+
+For a CLI result, run the following outside the timing window.
+
+```sh
+python3 score.py ../experiments/transcription_benchmarks/references/cozinha-de-pedra-v1.json < result.json
+```
+
+The scorer lowercases and removes Unicode punctuation before splitting on whitespace. It retains accents, repetitions and differences in number formatting. The matrix uses RapidFuzz 4.0.1 Levenshtein distance on the same word lists. For each pair, use unit costs for insertion, deletion and substitution. The opening uses the full alignment, assigning insertions to the following reference token. No cut is optimized to minimize the opening error. The first 300.032 s contain human-reviewed text, while the complete recording uses `estimated_wer` with a pinned reference hash.
+
 ## How to review it
 
 The M1 runs used the 1,787.58825 s kit WAV identified in the JSON. The reviewed clip is a slightly different encode of the opening. It ends with “Tomo caldo de ossos.” The full-file decoder crosses that boundary. The next words in v1 are “Há três anos”, so the clause is counted once. Times after 300.032 s are approximate speech boundaries. Music and silent gaps have no text.

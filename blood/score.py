@@ -60,6 +60,14 @@ if __name__ == "__main__":
     hyp = words(text)
     assert len(ref) == case["reference_words"] and ref
     counts = word_edits(ref, hyp)
+    rate = counts["errors"] / len(ref)
+    metric = {"wer": rate}
+    if case.get("reference_type") == "mixed-human-estimated":
+        text = " ".join(u["text"] for u in case["utterances"])
+        if hashlib.sha256(text.encode()).hexdigest() != case["text_sha256"]:
+            raise ValueError("reference text checksum mismatch")
+        metric = dict(estimated_wer=rate, reference_type=case["reference_type"],
+                      reference_text_sha256=case["text_sha256"])
     print(
         json.dumps(
             {
@@ -68,7 +76,7 @@ if __name__ == "__main__":
                 "reference_words": len(ref),
                 "words": len(hyp),
                 **counts,
-                "wer": counts["errors"] / len(ref),
+                **metric,
             }
         )
     )
