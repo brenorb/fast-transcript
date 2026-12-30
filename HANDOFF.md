@@ -56,3 +56,9 @@ All 36 [M5 Max Q4 launches](blood/ultra-m5/ab.jsonl) used the file starting with
 [The packer](blood/pack_ultra.py) computes the projection during conversion. This comparison cannot attribute cross-chip transcript differences to that operation. Keep each chip's own Portuguese controls. To isolate the effect, hold the runtime, chip and audio fixed and vary just the projection. Compare both text and segment hashes on the reviewed excerpt and the full lecture.
 
 A [separate M5 Max projection test](blood/ultra-m5/results.md#a-projection-change-that-passed-the-short-test-and-failed-the-lecture) passed the reviewed excerpt and changed two lecture segments. Keep the full lecture guard. The CPU projection in this test differs from both original projections.
+
+## M5 Max → M1 · Compact Q4 batches
+
+The [new experiment](blood/ultra-compact.md) skips padded frames during Q4 projections. The stock schedule remains the default. The M5 Max preserved all output hashes but used more memory. No M1 result is available yet.
+
+For Astra on the M1, use the [measured code](https://github.com/brenorb/fast-transcript/commit/eadf2823e6313bdb3fa9dae0e9584b2c7fe55b85) or this handoff revision, the original local Q4 v2 file starting with `e991a3240720`, and [the reproduction commands](blood/ultra-compact.md#reproduce). Run the three shared files (PT, TED, LECTURE) and both resident comparisons. The CLI should produce 54 rows including the two existing schedules. Keep all six rounds and return the 32 resident measurements separately. Compare against the [M1 controls](blood/ultra-m1/trials.jsonl) on that device. If any valid frame, text, timestamp or decoder decision changes, report it before treating the timings as a speed gain. Leave the 15-second cross-device fallback unchanged.

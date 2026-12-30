@@ -416,6 +416,76 @@ class UltraMemoryResults(unittest.TestCase):
                     else:
                         self.assertNotIn("wer", row)
 
+    def test_compact_encoder(self):
+        from bench_wide import check_portuguese
+
+        refs = {
+            r["audio_sha256"]: r for r in rows("ultra-v2.jsonl") if r["variant"] == "q4"
+        }
+        runs = rows("ultra-compact.jsonl")
+        self.assertEqual(len(runs), 90)
+        self.assertEqual(len({r["worker_sha256"] for r in runs}), 1)
+        self.assertEqual(
+            {r["model_sha256"] for r in runs},
+            {
+                r["model_sha256"]
+                for r in rows("ultra-m5/ab.jsonl")
+                if r["variant"] == "q4"
+            },
+        )
+        for key, ref in refs.items():
+            sample = [r for r in runs if r["audio_sha256"] == key]
+            self.assertEqual(len(sample), 18)
+            for mode in ("q4", "wide", "compact"):
+                arm = [r for r in sample if r["variant"] == mode]
+                self.assertCountEqual([r["trial"] for r in arm], range(1, 7))
+                self.assertCountEqual([r["order"] for r in arm], [1, 2, 3] * 2)
+            for r in sample:
+                self.assertEqual(r["device"], "Apple M5 Max")
+                self.assertEqual(r["lanes"], 8)
+                self.assertGreater(r["tree_peak_bytes"], 0)
+                self.assertAlmostEqual(r["rtfx"], r["audio_s"] / r["wall_s"])
+                for k in (
+                    "text_sha256",
+                    "segments_sha256",
+                    "steps",
+                    "joint_calls",
+                    "errors",
+                    "last_segment_s",
+                    "reference_words",
+                    "case",
+                    "audio_s",
+                ):
+                    self.assertEqual(r.get(k), ref.get(k), k)
+                check_portuguese(key, r["case"], r, device=r["device"])
+
+        resident = rows("ultra-compact-warm.jsonl")
+        self.assertEqual(len(resident), 32)
+        for case in ("en-ted-ken-robinson", "pt-5min"):
+            batch = [r for r in resident if r["case"] == case]
+            for mode in ("q4", "compact"):
+                self.assertCountEqual(
+                    [r["trial"] for r in batch if r["variant"] == mode], range(1, 9)
+                )
+            for field in ("encoder_sha256", "trace_sha256"):
+                self.assertEqual(len({r[field] for r in batch}), 1)
+
+        allocations = rows("ultra-compact-allocations.jsonl")
+        self.assertCountEqual(
+            [(r["case"], r["variant"]) for r in allocations],
+            [
+                (case, label)
+                for case in ("en-ted-ken-robinson", "pt-5min", None)
+                for label in ("q4", "wide", "compact")
+            ],
+        )
+        for r in allocations:
+            ref = refs[r["audio_sha256"]]
+            for k in ("text_sha256", "segments_sha256"):
+                self.assertEqual(r[k], ref[k])
+            for k in ("samples", "mlx_peak", "metal_peak"):
+                self.assertGreater(r[k], 0)
+
     def test_wide_encoder(self):
         runs = rows("ultra-wide.jsonl")
         self.assertEqual(len(runs), 56)
