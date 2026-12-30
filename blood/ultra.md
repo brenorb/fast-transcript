@@ -12,6 +12,17 @@ The [upstream encoder](https://github.com/Heman10x-NGU/whisper.blood/blob/504c2b
 
 Run the [memory regression](test_ultra_memory.py) with the same environment as the decoder check below. Use the TED or Portuguese five-minute WAV, model directory and matching manifest. The test repeats the full batch after varying the number of rows and checks decisions, valid lengths and MLX high-water marks.
 
+## Experimental compact Ultra weights
+
+Create a separate directory once using the same pinned MLX environment. The converter writes an additional 404 MiB of weights and leaves the original snapshot intact. Use the result only with the Blood lane worker. The standard Photon SDK expects the original snapshot.
+
+```sh
+uv run --no-project --python 3.12 --with mlx==0.33.0 python pack_ultra.py "$ULTRA_DIR" build/ultra-q4
+./build/fscript "$TED" --model ultra --model-dir build/ultra-q4 --lanes 8 -D --json --stdout
+```
+
+The [converter](pack_ultra.py) packs eight projections per Conformer layer with affine 4-bit groups of 64 weights. Relative positions, the audio front end and the recurrent decoder retain their precision. The worker recognizes the packed directory from its config, runs packed matrix multiplications directly and targets 48 MiB of idle buffers. Q4 can change recognized words, punctuation and timing. Keep it experimental. Converting a snapshot adds setup work and the converter itself loads the source weights. Conversion time and peak memory are outside the inference measurements.
+
 ## Fresh CLI runs on Apple M5 Max
 
 [All 33 trials](ultra.jsonl) include audio and transcript hashes. Each column shows its own median over three separate CLI launches with rotating order. Times are in seconds. Speed divides recording duration by command wall time. The full range shows variation under other system activity. The 5-minute and full-length Portuguese runs were separate jobs. The English-only models ran on the TED talk.

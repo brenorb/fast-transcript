@@ -1,4 +1,4 @@
-"""Local FP16 Parakeet Ultra encoder and shared-weight Metal TDT decoder."""
+"""Local Parakeet Ultra encoder and shared-weight Metal TDT decoder."""
 
 import contextlib
 import ctypes as ct
@@ -32,7 +32,8 @@ def silu(x):
 
 
 class Encoder:
-    def __init__(self, weights):
+    def __init__(self, weights, packed):
+        self.packed = packed
         self.window = mx.array(np.pad(np.hanning(400), 56), mx.float32)
         self.bank = mel_bank()
         self.weights = {
@@ -46,9 +47,15 @@ class Encoder:
             block = {
                 k[len(prefix) :]: v for k, v in weights.items() if k.startswith(prefix)
             }
-            block["qkv"] = mx.concatenate(
-                [block.pop(f"self_attn.{q}_proj.weight") for q in "qkv"]
-            )
+            if not packed:
+                block["qkv"] = mx.concatenate(
+                    [block.pop(f"self_attn.{q}_proj.weight") for q in "qkv"]
+                )
+                for name in (
+                    "conv.pointwise_conv1.weight",
+                    "conv.pointwise_conv2.weight",
+                ):
+                    block[name] = block[name][:, :, 0]
             self.blocks.append(block)
         self.rel = mx.stack(
             [w.pop("self_attn.relative_k_proj.weight") for w in self.blocks]
@@ -128,27 +135,38 @@ class Encoder:
         for i, block in enumerate(self.blocks):
             x = self.block(x, valid, relative[i], block)
             # Limit the number of attention workspaces queued at once.
-            if x.shape[0] == 4 and i % 4 == 3:
+            if (self.packed and i % 2 == 1) or (x.shape[0] == 4 and i % 4 == 3):
                 mx.eval(x)
         return x @ w["encoder_projector.weight"].T + w[
             "encoder_projector.bias"
         ], lengths
 
-    @staticmethod
-    def block(x, valid, relative, w):
+    def block(self, x, valid, relative, w):
+        def linear(x, name):
+            if not self.packed:
+                return x @ w[name].T
+            return mx.quantized_matmul(
+                x,
+                w[name],
+                w[name + ".scales"],
+                w[name + ".biases"],
+                bits=4,
+                group_size=64,
+            )
+
         def norm(x, name):
             return mx.fast.layer_norm(
                 x, w["norm_" + name + ".weight"], w["norm_" + name + ".bias"], 1e-5
             )
 
         def ff(x, name):
-            y = silu(norm(x, name) @ w[name + ".linear1.weight"].T)
-            return x + 0.5 * (y @ w[name + ".linear2.weight"].T)
+            y = silu(linear(norm(x, name), name + ".linear1.weight"))
+            return x + 0.5 * linear(y, name + ".linear2.weight")
 
         x = ff(x, "feed_forward1")
         b, t, _ = x.shape
         qkv = (
-            (norm(x, "self_att") @ w["qkv"].T)
+            linear(norm(x, "self_att"), "qkv")
             .reshape(b, t, 3, 8, 128)
             .transpose(2, 0, 3, 1, 4)
         )
@@ -166,12 +184,11 @@ class Encoder:
         y = mx.fast.scaled_dot_product_attention(
             q + w["self_attn.bias_u"][:, None, :], k, v, scale=128**-0.5, mask=mask
         )
-        x = (
-            x
-            + y.transpose(0, 2, 1, 3).reshape(b, t, -1) @ w["self_attn.o_proj.weight"].T
+        x = x + linear(
+            y.transpose(0, 2, 1, 3).reshape(b, t, -1), "self_attn.o_proj.weight"
         )
         left, right = mx.split(
-            norm(x, "conv") @ w["conv.pointwise_conv1.weight"][:, :, 0].T, 2, axis=-1
+            linear(norm(x, "conv"), "conv.pointwise_conv1.weight"), 2, axis=-1
         )
         y = left * mx.sigmoid(right) * valid[:, :, None]
         y = mx.conv1d(
@@ -184,7 +201,7 @@ class Encoder:
             w["conv.norm.running_var"] + 1e-5
         )
         y = silu(y * w["conv.norm.weight"] + w["conv.norm.bias"])
-        x = x + y @ w["conv.pointwise_conv2.weight"][:, :, 0].T
+        x = x + linear(y, "conv.pointwise_conv2.weight")
         return norm(ff(x, "feed_forward2"), "out")
 
 
@@ -205,9 +222,12 @@ class Ultra:
             or c["encoder_config"]["subsampling_factor"] != 8
         ):
             raise ValueError("incompatible Parakeet Ultra config")
+        if c.get("fscript_format") not in (None, "ultra-q4-v1"):
+            raise ValueError("unsupported Ultra weight format")
+        packed = c.get("fscript_format") == "ultra-q4-v1"
         # Each new sequence length can leave different buffer sizes in
         # MLX's process-wide allocator. This CLI worker owns its runtime.
-        mx.set_cache_limit(128 * 1024**2)
+        mx.set_cache_limit((48 if packed else 128) * 1024**2)
         self.lanes = lanes
         self.tokenizer = Tokenizer.from_file(str(root / "tokenizer.json"))
         if (
@@ -216,12 +236,12 @@ class Ultra:
         ):
             raise ValueError("incompatible Ultra tokenizer")
         w = {
-            k: v.astype(mx.float16)
+            k: v if packed and v.dtype == mx.uint32 else v.astype(mx.float16)
             for k, v in mx.load(str(root / "model.safetensors")).items()
         }
         if "vad_head.out.weight" not in w:
             raise ValueError("expected Ultra model weights")
-        self.encoder = Encoder(w)
+        self.encoder = Encoder(w, packed)
         parameters = []
 
         def add(x, shape):

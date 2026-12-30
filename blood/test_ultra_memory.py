@@ -32,7 +32,12 @@ def main():
         parser.error("use the TED or five-minute Portuguese recording")
     model = Ultra(args.model_dir, 8)
     weights = mx.get_active_memory()
-    assert weights < 1250 * 2**20
+    packed = (
+        json.loads((args.model_dir / "config.json").read_text()).get("fscript_format")
+        == "ultra-q4-v1"
+    )
+    # A compressed model must remain packed between projections.
+    assert weights < (420 if packed else 1250) * 2**20
     mx.reset_peak_memory()
     records = []
     # Exercise both sides of the four-row split and a partial second batch.
@@ -62,7 +67,7 @@ def main():
         )
         # MLX reclaims excess on the next allocation, so allow slack above
         # the target. Neither limit grows with the number of batches.
-        assert cache <= 256 * 2**20, records
+        assert cache <= (112 if packed else 256) * 2**20, records
         assert scratch <= 1024 * 2**20, records
     print(
         json.dumps(
