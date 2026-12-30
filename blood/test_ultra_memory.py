@@ -68,10 +68,10 @@ def main():
         parser.error("use the TED or five-minute Portuguese recording")
     model = Ultra(args.model_dir, 8)
     weights = mx.get_active_memory()
-    packed = (
-        json.loads((args.model_dir / "config.json").read_text()).get("fscript_format")
-        == "ultra-q4-v1"
+    layout = json.loads((args.model_dir / "config.json").read_text()).get(
+        "fscript_format"
     )
+    packed = layout is not None
     # A compressed model must remain packed between projections.
     assert weights < (420 if packed else 1250) * 2**20
     mx.reset_peak_memory()
@@ -104,7 +104,7 @@ def main():
         # MLX reclaims excess on the next allocation, so allow slack above
         # the target. Neither limit grows with the number of batches.
         assert cache <= (112 if packed else 256) * 2**20, records
-        assert scratch <= 1024 * 2**20, records
+        assert scratch <= (256 if layout == "ultra-q4-v2" else 1024) * 2**20, records
     check_front(model, pcm, cuts)
     print(
         json.dumps(

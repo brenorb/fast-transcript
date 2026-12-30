@@ -4,6 +4,7 @@ import contextlib
 import ctypes as ct
 import itertools
 import json
+import math
 import sys
 import time
 import unicodedata
@@ -124,8 +125,51 @@ def subsample(kernel, params, x, lengths):
     )[0]
 
 
+def mapped_weights(path):
+    """Share one private file mapping with Metal for locally packed Q4 weights."""
+    types = {"F16": mx.float16, "F32": mx.float32, "U32": mx.uint32, "I64": mx.int64}
+    with path.open("rb") as stream:
+        size = int.from_bytes(stream.read(8), "little")
+        if not 0 < size <= 2**20:
+            raise ValueError("invalid packed Ultra header size")
+        header = json.loads(stream.read(size))
+        data = np.memmap(stream, mode="c", dtype=np.uint8)
+    if not isinstance(header, dict):
+        raise TypeError("invalid packed Ultra header")
+    raw = mx.from_dlpack(data, copy=False)
+    start = 8 + size
+    weights = {}
+    spans = []
+    for name, item in header.items():
+        if name == "__metadata__":
+            continue
+        dtype = types[item["dtype"]]
+        shape = item["shape"]
+        a, b = item["data_offsets"]
+        if (
+            type(a) is not int
+            or type(b) is not int
+            or not 0 <= a < b <= raw.size - start
+            or (start + a) % dtype.size
+            or len(shape) > 4
+            or not all(type(d) is int and 0 < d <= 65536 for d in shape)
+            or math.prod(shape) * dtype.size != b - a
+        ):
+            raise ValueError(f"invalid packed Ultra tensor {name}")
+        spans.append((a, b))
+        weights[name] = raw[start + a : start + b].view(dtype).reshape(shape)
+    offset = 0
+    for a, b in sorted(spans):
+        if a != offset:
+            raise ValueError("invalid packed Ultra tensor offsets")
+        offset = b
+    if start + offset != raw.size:
+        raise ValueError("invalid packed Ultra file size")
+    return weights
+
+
 class Encoder:
-    def __init__(self, weights, packed):
+    def __init__(self, weights, packed, precomputed):
         self.packed = packed
         self.window = mx.array(np.pad(np.hanning(400), 56), mx.float32)
         self.bank = mel_bank()
@@ -152,10 +196,18 @@ class Encoder:
                 ):
                     block[name] = block[name][:, :, 0]
             self.blocks.append(block)
-        self.rel = mx.stack(
-            [w.pop("self_attn.relative_k_proj.weight") for w in self.blocks]
-        )
-        mx.eval(self.rel, self.blocks, self.weights)
+        self.position = None
+        if precomputed:
+            self.position = weights["position"]
+            if self.position.shape != (24, 775, 1024):
+                raise ValueError("invalid Ultra relative projection")
+            mx.eval(self.position)
+        else:
+            self.rel = mx.stack(
+                [w.pop("self_attn.relative_k_proj.weight") for w in self.blocks]
+            )
+            mx.eval(self.rel)
+        mx.eval(self.blocks, self.weights, self.params)
 
     def features(self, samples, cuts):
         sizes = np.diff(cuts)
@@ -177,7 +229,7 @@ class Encoder:
             spectrum = mx.abs(mx.fft.rfft(batch_frames * self.window)) ** 2
             return mx.log(spectrum @ self.bank + 2**-24)
 
-        if batch <= 4:
+        if batch <= 4 or self.position is None:
             logmel = mel(frames)
         else:
             first = mel(frames[:4])
@@ -194,6 +246,8 @@ class Encoder:
         x, lengths = self.features(samples, cuts)
         # Release FFT scratch before the first expansion. The decoder still
         # sees one complete batch, including any partial final group.
+        if self.position is not None:
+            mx.eval(x, lengths)
         if x.shape[0] <= 4:
             return self.encode_features(x, lengths)
         first = self.encode_features(x[:4], lengths[:4])
@@ -204,6 +258,8 @@ class Encoder:
     def encode_features(self, x, lengths):
         w = self.weights
         x = subsample(self.front, self.params, x, lengths)
+        if self.position is not None:
+            mx.eval(x)
         lengths = (lengths + 3) // 4
         for i in (3, 5, 6):
             prefix = f"encoder.subsampling.layers.{i}."
@@ -225,15 +281,27 @@ class Encoder:
         # Release convolution scratch before the attention projections.
         if x.shape[0] == 4:
             mx.eval(x, valid, lengths)
-        phase = mx.arange(t - 1, -t, -1, dtype=mx.float32)[:, None] * mx.power(
-            10000.0, -mx.arange(512) / 512
-        )
-        pos = mx.stack([mx.sin(phase), mx.cos(phase)], axis=-1).reshape(2 * t - 1, 1024)
-        relative = pos.astype(mx.float16) @ self.rel.swapaxes(-1, -2)
+        if self.position is None:
+            phase = mx.arange(t - 1, -t, -1, dtype=mx.float32)[:, None] * mx.power(
+                10000.0, -mx.arange(512) / 512
+            )
+            pos = mx.stack([mx.sin(phase), mx.cos(phase)], axis=-1).reshape(
+                2 * t - 1, 1024
+            )
+            relative = pos.astype(mx.float16) @ self.rel.swapaxes(-1, -2)
+        else:
+            # Offsets t-1 through 1-t are centered on zero at index 387.
+            relative = self.position[:, 388 - t : 387 + t]
         for i, block in enumerate(self.blocks):
+            previous = x
             x = self.block(x, valid, relative[i], block)
-            # Limit the number of attention workspaces queued at once.
-            if (self.packed and i % 2 == 1) or (x.shape[0] > 1 and i % 4 == 3):
+            if self.position is not None:
+                # Build the next graph on the CPU while the GPU evaluates
+                # the previous one. Submit only one workspace at a time.
+                if i:
+                    mx.eval(previous)
+                mx.async_eval(x)
+            elif (self.packed and i % 2 == 1) or (x.shape[0] > 1 and i % 4 == 3):
                 mx.eval(x)
         return x @ w["encoder_projector.weight"].T + w[
             "encoder_projector.bias"
@@ -320,12 +388,17 @@ class Ultra:
             or c["encoder_config"]["subsampling_factor"] != 8
         ):
             raise ValueError("incompatible Parakeet Ultra config")
-        if c.get("fscript_format") not in (None, "ultra-q4-v1"):
+        layout = c.get("fscript_format")
+        if layout not in (None, "ultra-q4-v1", "ultra-q4-v2"):
             raise ValueError("unsupported Ultra weight format")
-        packed = c.get("fscript_format") == "ultra-q4-v1"
+        packed = layout is not None
+        precomputed = layout == "ultra-q4-v2"
         # Each new sequence length can leave different buffer sizes in
         # MLX's process-wide allocator. This CLI worker owns its runtime.
-        mx.set_cache_limit((48 if packed else 128) * 1024**2)
+        self.cache_limit = {None: 128, "ultra-q4-v1": 48, "ultra-q4-v2": 32}[
+            layout
+        ] * 1024**2
+        mx.set_cache_limit(self.cache_limit)
         self.lanes = lanes
         self.tokenizer = Tokenizer.from_file(str(root / "tokenizer.json"))
         if (
@@ -333,13 +406,15 @@ class Ultra:
             or self.tokenizer.token_to_id("<pad>") != 2
         ):
             raise ValueError("incompatible Ultra tokenizer")
+        path = root / "model.safetensors"
+        source = mapped_weights(path) if precomputed else mx.load(str(path))
         w = {
             k: v if packed and v.dtype == mx.uint32 else v.astype(mx.float16)
-            for k, v in mx.load(str(root / "model.safetensors")).items()
+            for k, v in source.items()
         }
         if "vad_head.out.weight" not in w:
             raise ValueError("expected Ultra model weights")
-        self.encoder = Encoder(w, packed)
+        self.encoder = Encoder(w, packed, precomputed)
         parameters = []
 
         def add(x, shape):

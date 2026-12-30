@@ -18,14 +18,14 @@ Run the [memory regression](test_ultra_memory.py) with the same environment as t
 
 ## Experimental compact Ultra weights
 
-Create a separate directory once using the same pinned MLX environment. The converter writes an additional 404 MiB of weights and leaves the original snapshot intact. Use the result only with the Blood lane worker. The standard Photon SDK expects the original snapshot.
+Create a separate directory once using the same pinned MLX environment. The converter writes an additional 392 MiB of weights and leaves the original snapshot intact. Use the result only with the Blood lane worker. The standard Photon SDK expects the original snapshot.
 
 ```sh
-uv run --no-project --python 3.12 --with mlx==0.33.0 python pack_ultra.py "$ULTRA_DIR" build/ultra-q4
-./build/fscript "$TED" --model ultra --model-dir build/ultra-q4 --lanes 8 -D --json --stdout
+uv run --no-project --python 3.12 --with mlx==0.33.0 python pack_ultra.py "$ULTRA_DIR" build/ultra-q4-v2
+./build/fscript "$TED" --model ultra --model-dir build/ultra-q4-v2 --lanes 8 -D --json --stdout
 ```
 
-The [converter](pack_ultra.py) packs eight projections per Conformer layer with affine 4-bit groups of 64 weights. Relative positions, the audio front end and the recurrent decoder retain their precision. The worker recognizes the packed directory from its config, runs packed matrix multiplications directly and targets 48 MiB of idle buffers. Q4 can change recognized words, punctuation and timing. Keep it experimental. Converting a snapshot adds setup work and the converter itself loads the source weights. Conversion time and peak memory are outside the inference measurements.
+The [converter](pack_ultra.py) packs eight projections per Conformer layer with affine 4-bit groups of 64 weights. Relative positions, the audio front end and the recurrent decoder retain their precision. The converter also evaluates the relative position projections for all 775 offsets supported by the encoder. Each shorter sequence uses a centered slice. The worker maps the packed safetensors file privately and passes it to Metal through MLX's DLPack interface. It uses a 32 MiB idle cache and overlaps CPU graph construction with one GPU block at a time. Clean file-backed pages can be evicted, so process footprint and total Metal allocations tell different stories. Leave the source directory intact during inference. The worker still accepts Q4 v1 directories created with the earlier converter and retains their 48 MiB cache setting. Q4 can change recognized words, punctuation and timing. Keep it experimental. Converting a snapshot adds setup work and the converter itself loads the source weights. Conversion time and peak memory are outside the inference measurements.
 
 ## Fresh CLI runs on Apple M5 Max
 

@@ -47,7 +47,20 @@ def pack(source, target):
             weights[key], weights[key + ".scales"], weights[key + ".biases"] = (
                 mx.quantize(matrix, group_size=64, bits=4)
             )
-    config["fscript_format"] = "ultra-q4-v1"
+    # The largest allowed lane has 388 encoder frames. Its relative
+    # projection contains every offset needed by shorter inputs, in order.
+    rel = mx.stack(
+        [
+            weights.pop(f"encoder.layers.{i}.self_attn.relative_k_proj.weight")
+            for i in range(24)
+        ]
+    )
+    phase = mx.arange(387, -388, -1, dtype=mx.float32)[:, None] * mx.power(
+        10000.0, -mx.arange(512) / 512
+    )
+    positions = mx.stack([mx.sin(phase), mx.cos(phase)], axis=-1).reshape(775, 1024)
+    weights["position"] = positions.astype(mx.float16) @ rel.swapaxes(-1, -2)
+    config["fscript_format"] = "ultra-q4-v2"
     with tempfile.TemporaryDirectory(dir=target.parent) as temp:
         staging = Path(temp) / "packed"
         staging.mkdir()
