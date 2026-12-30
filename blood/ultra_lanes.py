@@ -5,6 +5,7 @@ import ctypes as ct
 import itertools
 import json
 import math
+import os
 import sys
 import time
 import unicodedata
@@ -168,9 +169,57 @@ def mapped_weights(path):
     return weights
 
 
+def mask_kernel():
+    # Score rows have 2*t-1 entries centered on t-1. The scale is 1/sqrt(128).
+    return mx.fast.metal_kernel(
+        name="relative_mask",
+        input_names=["scores", "valid"],
+        output_names=["mask"],
+        source="""
+        const uint j = thread_position_in_grid.x;
+        const uint i = thread_position_in_grid.y;
+        const uint h = thread_position_in_grid.z;
+        const uint t = scores_shape[2];
+        mask[(h * t + i) * t + j] = valid[(h / 8) * t + j]
+            ? scores[(h * t + i) * (2 * t - 1) + t - 1 - i + j] * half(0.08838834764831845)
+            : -INFINITY;
+        """,
+    )
+
+
+def relative_mask(scores, valid, kernel):
+    """Fuse the relative shift, scale and key padding into a single FP16 output."""
+    b, heads, t, offsets = scores.shape
+    if (
+        heads != 8
+        or not 1 <= t <= 388
+        or offsets != 2 * t - 1
+        or scores.dtype != mx.float16
+        or valid.shape != (b, t)
+        or valid.dtype != mx.bool_
+    ):
+        raise ValueError("invalid Ultra attention mask inputs")
+    return kernel(
+        inputs=[scores, valid],
+        grid=(t, t, b * heads),
+        threadgroup=(32, 8, 1),
+        output_shapes=[(b, heads, t, t)],
+        output_dtypes=[mx.float16],
+    )[0]
+
+
+def residual(x, y):
+    return x + 0.5 * y
+
+
 class Encoder:
     def __init__(self, weights, packed, precomputed):
         self.packed = packed
+        self.wide = precomputed and os.environ.get("FSCRIPT_ULTRA_WIDE") == "1"
+        if self.wide:
+            self.mask = mask_kernel()
+            self.activation = mx.compile(silu, shapeless=True)
+            self.residual = mx.compile(residual, shapeless=True)
         self.window = mx.array(np.pad(np.hanning(400), 56), mx.float32)
         self.bank = mel_bank()
         self.weights = {
@@ -250,12 +299,26 @@ class Encoder:
             mx.eval(x, lengths)
         if x.shape[0] <= 4:
             return self.encode_features(x, lengths)
+        # Short sequences and partial batches can select different FP16
+        # reductions after grouping. Only join full batches with a normal
+        # 25 s (or longer) lane. The centered STFT includes a final frame.
+        if self.wide and x.shape[0] == 8 and x.shape[1] >= 25 * 100 + 1:
+            # Keep the large feature maps in groups of four. Once reduced to
+            # encoder frames, all lanes share a single pass through each layer.
+            left = self.stem(x[:4], lengths[:4])
+            right = self.stem(x[4:], lengths[4:])
+            merged = tuple(mx.concatenate(pair) for pair in zip(left, right))
+            del left, right
+            return self.project(*merged, wide=True)
         first = self.encode_features(x[:4], lengths[:4])
         mx.eval(*first)
         second = self.encode_features(x[4:], lengths[4:])
         return tuple(mx.concatenate(pair) for pair in zip(first, second))
 
     def encode_features(self, x, lengths):
+        return self.project(*self.stem(x, lengths), wide=False)
+
+    def stem(self, x, lengths):
         w = self.weights
         x = subsample(self.front, self.params, x, lengths)
         if self.position is not None:
@@ -281,6 +344,11 @@ class Encoder:
         # Release convolution scratch before the attention projections.
         if x.shape[0] == 4:
             mx.eval(x, valid, lengths)
+        return x, valid, lengths
+
+    def project(self, x, valid, lengths, *, wide):
+        w = self.weights
+        t = x.shape[1]
         if self.position is None:
             phase = mx.arange(t - 1, -t, -1, dtype=mx.float32)[:, None] * mx.power(
                 10000.0, -mx.arange(512) / 512
@@ -294,7 +362,9 @@ class Encoder:
             relative = self.position[:, 388 - t : 387 + t]
         for i, block in enumerate(self.blocks):
             previous = x
-            x = self.block(x, valid, relative[i], block)
+            x = self.block(x, valid, relative[i], block, wide=wide)
+            if wide:
+                continue
             if self.position is not None:
                 # Build the next graph on the CPU while the GPU evaluates
                 # the previous one. Submit only one workspace at a time.
@@ -307,7 +377,15 @@ class Encoder:
             "encoder_projector.bias"
         ], lengths
 
-    def block(self, x, valid, relative, w):
+    def block(self, x, valid, relative, w, *, wide):
+        # In wide mode, build one sublayer while its predecessor is running.
+        # Wait before submitting the next GPU workspace to cap live scratch.
+        def submit(previous, result):
+            if wide:
+                mx.eval(previous)
+                mx.async_eval(result)
+            return result
+
         def linear(x, name):
             if not self.packed:
                 return x @ w[name].T
@@ -326,10 +404,12 @@ class Encoder:
             )
 
         def ff(x, name):
-            y = silu(linear(norm(x, name), name + ".linear1.weight"))
-            return x + 0.5 * linear(y, name + ".linear2.weight")
+            activation = self.activation if wide else silu
+            add = self.residual if wide else residual
+            y = activation(linear(norm(x, name), name + ".linear1.weight"))
+            return add(x, linear(y, name + ".linear2.weight"))
 
-        x = ff(x, "feed_forward1")
+        x = submit(x, ff(x, "feed_forward1"))
         b, t, _ = x.shape
         qkv = (
             linear(norm(x, "self_att"), "qkv")
@@ -340,18 +420,27 @@ class Encoder:
         rel = relative.reshape(2 * t - 1, 8, 128).transpose(1, 2, 0)
         scores = (q + w["self_attn.bias_v"][:, None, :]) @ rel
         # For query i and key j, use relative position i-j.
-        shifted = mx.as_strided(
-            scores,
-            (b, 8, t, t),
-            (8 * t * (2 * t - 1), t * (2 * t - 1), 2 * t - 2, 1),
-            t - 1,
-        )
-        mask = mx.where(valid[:, None, None, :], shifted * (128**-0.5), -float("inf"))
+        if wide:
+            mask = relative_mask(scores, valid, self.mask)
+        else:
+            shifted = mx.as_strided(
+                scores,
+                (b, 8, t, t),
+                (8 * t * (2 * t - 1), t * (2 * t - 1), 2 * t - 2, 1),
+                t - 1,
+            )
+            mask = mx.where(
+                valid[:, None, None, :], shifted * (128**-0.5), -float("inf")
+            )
         y = mx.fast.scaled_dot_product_attention(
             q + w["self_attn.bias_u"][:, None, :], k, v, scale=128**-0.5, mask=mask
         )
-        x = x + linear(
-            y.transpose(0, 2, 1, 3).reshape(b, t, -1), "self_attn.o_proj.weight"
+        x = submit(
+            x,
+            x
+            + linear(
+                y.transpose(0, 2, 1, 3).reshape(b, t, -1), "self_attn.o_proj.weight"
+            ),
         )
         left, right = mx.split(
             linear(norm(x, "conv"), "conv.pointwise_conv1.weight"), 2, axis=-1
@@ -366,9 +455,10 @@ class Encoder:
         y = (y - w["conv.norm.running_mean"]) * mx.rsqrt(
             w["conv.norm.running_var"] + 1e-5
         )
-        y = silu(y * w["conv.norm.weight"] + w["conv.norm.bias"])
-        x = x + linear(y, "conv.pointwise_conv2.weight")
-        return norm(ff(x, "feed_forward2"), "out")
+        activation = self.activation if wide else silu
+        y = activation(y * w["conv.norm.weight"] + w["conv.norm.bias"])
+        x = submit(x, x + linear(y, "conv.pointwise_conv2.weight"))
+        return submit(x, norm(ff(x, "feed_forward2"), "out"))
 
 
 class Ultra:
