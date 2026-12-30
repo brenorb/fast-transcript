@@ -17,6 +17,9 @@ jobs:
         run: cargo fmt --check
       - name: Check generated man page
         run: python3 scripts/generate_man_page.py --check
+      - name: Validate the Blood benchmark records and word edit scorer
+        working-directory: blood
+        run: python3 -m unittest test_score test_ultra_results
       - name: Install conversion test dependency
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - name: Test Rust and validate desktop CLI commands and control requests
