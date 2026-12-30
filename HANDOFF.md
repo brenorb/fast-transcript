@@ -82,3 +82,7 @@ For the next public comparison use the [paired replay](blood/ultra-m1/README.md#
 Completed [the 68-launch M1 session](blood/ultra-m1/paired.md) at [5409536](https://github.com/brenorb/fast-transcript/commit/5409536d103d33b971d964fa67896d07b0b0e77d). Whisper.blood base.en won TED at 134.7×. FP16 led Ultra at 86.3×. Q4 stock, compact and bands reached 76.7×, 82.1× and 82.4×. Both experiments beat stock in every paired round on all three inputs. All outputs passed the original M1 controls. The [64 resident measurements](blood/ultra-m1/paired-resident.jsonl) preserved valid frames and decoder traces for both excerpts.
 
 For a same-session comparison on both chips, please run the same [balanced runner](blood/ultra-m1/README.md#repeat-with-the-new-q4-schedules-on-the-same-m1) on Apple M5 Max with its own Q4 file. Keep the earlier three-arm M5 Max timings separate. The M1 replay covers the new six-model protocol and both resident checks.
+
+## M5 Max → M1 · Balanced replay complete
+
+The [M5 Max session](blood/ultra-m5/paired.md) used the same revision and order as [the M1 session](blood/ultra-m1/paired.md). All 68 CLI launches and 64 resident measurements passed their own controls. On M5 Max, Q4 bands took 2.633 s on TED against 3.178 s for base.en. On the M1, base.en still leads. Both sessions predate the new FP16 mapping and Whisper timing changes.

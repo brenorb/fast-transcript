@@ -75,9 +75,15 @@ class PairedReplay(unittest.TestCase):
                 self.assertAlmostEqual(r["wer"], r["errors"] / r["reference_words"])
 
     def test_recorded_m1_session(self):
+        self.check_session("ultra-m1", "Apple M1")
+
+    def test_recorded_m5_session(self):
+        self.check_session("ultra-m5", "Apple M5 Max")
+
+    def check_session(self, folder, device):
         from bench_paired import PT, TED, control_for, controls, orders, validate
 
-        recorded = rows("ultra-m1/paired.jsonl")
+        recorded = rows(f"{folder}/paired.jsonl")
         sequence = [
             (case, i, j, label)
             for case in (TED, PT, None)
@@ -89,7 +95,7 @@ class PairedReplay(unittest.TestCase):
             [(r["case"], r["trial"], r["order"], r["variant"]) for r in recorded],
             sequence,
         )
-        refs, weights = controls("Apple M1", "Apple M1")
+        refs, weights = controls(device, device)
         for key in ("worker_sha256", "cli_sha256", "helper_sha256"):
             self.assertEqual(len({r[key] for r in recorded}), 1)
         previous = None
@@ -107,10 +113,16 @@ class PairedReplay(unittest.TestCase):
             self.assertLess(start, previous)
 
     def test_m1_resident_schedules(self):
+        self.check_resident("ultra-m1")
+
+    def test_m5_resident_schedules(self):
+        self.check_resident("ultra-m5")
+
+    def check_resident(self, folder):
         from bench_paired import PT, TED
 
-        recorded = rows("ultra-m1/paired-resident.jsonl")
-        stock = {r["case"]: r for r in rows("ultra-m1/paired.jsonl") if r["variant"] == "q4"}
+        recorded = rows(f"{folder}/paired-resident.jsonl")
+        stock = {r["case"]: r for r in rows(f"{folder}/paired.jsonl") if r["variant"] == "q4"}
         self.assertEqual(len(recorded), 64)
         for case in (TED, PT):
             sample = [r for r in recorded if r["case"] == case]
