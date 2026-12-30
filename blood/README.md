@@ -84,6 +84,24 @@ Lane mode sets its own chunk sizes without overlap. It rejects streaming, explic
 
 `models set` writes a file-only choice in `file_model` alongside the previous general `model` for the release CLI, meetings and dictation. Choosing a general preset clears the file override. Reset clears both. An explicit `--model` wins. A standalone `--model-dir` or `FSCRIPT_MODEL_DIR` still selects the ONNX bundle. Use `FSCRIPT_TEST_TINYASR="$PWD/build/test-models/tinyasr" python3 -m unittest test_cli.Transcription.test_tinyasr` with an extracted pack to test both batch and streaming.
 
+### M1 streaming check
+
+The [six raw trials](file-models-m1.jsonl) use commit `89c00c3` and the same 300.032 s Portuguese WAV. Each trial launches the signed app’s CLI in a fresh process with cached weights. Both engines use the desktop streaming defaults. Wall time covers launch through exit including the JSON file write, excluding downloads, scoring and Swift rendering. The saved text matched the final event for every run. Each model returned identical text across its three runs.
+
+| Model | Median wall | Audio / wall | Word edits | WER |
+| --- | ---: | ---: | ---: | ---: |
+| TinyASR PT | 5.67 s | 52.94× | 98 | 9.92% |
+| Parakeet v3 INT8 | 30.71 s | 9.77× | 88 | 8.91% |
+
+TinyASR had 31 deletions versus 13 for Parakeet. This is one recording with a [988-word human-reviewed Ultra draft](../experiments/transcription_benchmarks/datasets/unified-v2/pt-5min.json). Compare within this table. Earlier lane benchmarks use different chunk boundaries and batching.
+
+To reproduce, select the app’s `Contents/Helpers/fscript` as `$CLI`, install the two models and verify the contiguous WAV with `bench_lanes.verify`. Time the first command through process exit. Run the pair in TinyASR/Parakeet, Parakeet/TinyASR and TinyASR/Parakeet order, setting `$MODEL` to `tinyasr-pt` or `parakeet-v3-int8`.
+
+```sh
+"$CLI" --stream --model "$MODEL" --json --output build/result.json -- "$WAV" > build/events.jsonl
+python3 score.py ../experiments/transcription_benchmarks/datasets/unified-v2/pt-5min.json < build/result.json
+```
+
 ### Shared models
 
 `fscript models --json` lists the native and SDK models. The Blood CLI reads the same saved choice as the release. Select `--model onnx`, `--model ultra`, `--model redux` or `--model phonon` per invocation. `models set NAME` and `models reset` update the shared preference. Use `FSCRIPT_CONFIG_FILE` to isolate tests. Photon and Phonon use the existing [Python worker](../src/python_worker.py), copied next to the binary by the build. They can reuse the pinned local SDK environments, accept `FSCRIPT_PYTHON_BINARY`, or invoke uv. The worker stays loaded for the job. SDK segment timestamps are interpolated across words for stitching. These estimates are less precise than native word onsets.

@@ -1,9 +1,33 @@
 import itertools
+import json
+from datetime import datetime
+from pathlib import Path
 import unittest
 
 from bench_insertions import alignment, compare, verify
 from bench_lanes import errors
 from score import word_edits
+
+
+class FileModelMeasurements(unittest.TestCase):
+    def test_stream_trials(self):
+        path = Path(__file__).with_name("file-models-m1.jsonl")
+        rows = [json.loads(line) for line in path.read_text().splitlines()]
+        self.assertEqual(len(rows), 6)
+        for key in ("commit", "audio_sha256", "audio_s", "reference_words"):
+            self.assertEqual(len({row[key] for row in rows}), 1)
+        for model in ("tinyasr-pt", "parakeet-v3-int8"):
+            trials = [row for row in rows if row["model"] == model]
+            self.assertEqual([row["trial"] for row in trials], [1, 2, 3])
+            self.assertEqual(len({row["text_sha256"] for row in trials}), 1)
+        for row in rows:
+            self.assertTrue(row["stream"])
+            self.assertRegex(row["commit"], r"^[0-9a-f]{40}$")
+            self.assertIsNotNone(datetime.fromisoformat(row["started_utc"]).tzinfo)
+            self.assertEqual(row["reference_words"], 988)
+            self.assertEqual(row["errors"], row["substitutions"] + row["insertions"] + row["deletions"])
+            self.assertAlmostEqual(row["errors"] / row["reference_words"], row["wer"], delta=1e-6)
+            self.assertAlmostEqual(row["audio_s"] / row["wall_s"], row["rtfx"], delta=0.001)
 
 
 class WordEdits(unittest.TestCase):
