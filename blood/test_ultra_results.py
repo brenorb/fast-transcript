@@ -416,6 +416,69 @@ class UltraMemoryResults(unittest.TestCase):
                     else:
                         self.assertNotIn("wer", row)
 
+    def test_coreml_offline_probe(self):
+        root = Path(__file__).parent / "ultra-coreml"
+        runs = rows("ultra-coreml/trials.jsonl")
+        controls = {
+            r.get("case"): r for r in rows("ultra-v2.jsonl") if r["variant"] == "q4"
+        }
+        self.assertEqual(len(runs), 36)
+        for key, filename in (
+            ("probe_sha256", "worker.py"),
+            ("bridge_sha256", "bridge.mm"),
+        ):
+            self.assertEqual(
+                {r[key] for r in runs},
+                {hashlib.sha256((root / filename).read_bytes()).hexdigest()},
+            )
+        for key in ("worker_sha256", "model_sha256"):
+            self.assertEqual(
+                {r[key] for r in runs}, {r[key] for r in rows("ultra-bands.jsonl")}
+            )
+        for case in ("en-ted-ken-robinson", "pt-5min", None):
+            ref = controls[case]
+            for mode in ("q4", "coreml"):
+                arm = [r for r in runs if r["case"] == case and r["variant"] == mode]
+                self.assertCountEqual([r["trial"] for r in arm], range(1, 7))
+                for key in ("text_sha256", "segments_sha256", "words", "steps"):
+                    self.assertEqual(len({r[key] for r in arm}), 1)
+                for r in arm:
+                    first = (r["trial"] % 2 == 1) == (mode == "q4")
+                    self.assertEqual(r["order"], 1 if first else 2)
+                    for key in ("device", "audio_sha256", "audio_s", "lanes"):
+                        self.assertEqual(r[key], ref[key])
+                    self.assertAlmostEqual(r["rtfx"], r["audio_s"] / r["wall_s"])
+                    self.assertGreater(r["tree_peak_bytes"], 0)
+                    self.assertGreater(r["encoder_s"], 0)
+                    self.assertEqual(
+                        r["same_text"], r["text_sha256"] == ref["text_sha256"]
+                    )
+                    self.assertEqual(
+                        r["same_segments"],
+                        r["segments_sha256"] == ref["segments_sha256"],
+                    )
+                    if mode == "q4":
+                        self.assertTrue(r["same_text"] and r["same_segments"])
+                        self.assertEqual(r.get("errors"), ref.get("errors"))
+                    if case:
+                        self.assertEqual(r["reference_words"], ref["reference_words"])
+                        self.assertEqual(
+                            r["errors"],
+                            r["insertions"] + r["substitutions"] + r["deletions"],
+                        )
+                        self.assertEqual(
+                            r["words"] - r["reference_words"],
+                            r["insertions"] - r["deletions"],
+                        )
+                        self.assertAlmostEqual(
+                            r["wer"], r["errors"] / r["reference_words"]
+                        )
+                    else:
+                        self.assertNotIn("wer", r)
+                        # This historical trial changed a word outside the short clip.
+                        if mode == "coreml":
+                            self.assertFalse(r["same_text"])
+
     def test_compact_encoder(self):
         self.check_schedules("compact", ("q4", "wide", "compact"))
 
