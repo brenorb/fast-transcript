@@ -4,6 +4,14 @@ On the same English talk, Ultra with eight lanes took **2.27 s** and Whisper.blo
 
 For the full [Cozinha de Pedra lecture](https://www.youtube.com/watch?v=QSdh8Gj0mEg), eight lanes took **6.36 s** against **29.47 s** for the SDK in the same series. That 4.63× gain includes changing runtimes, segmentation, encoder and decoder. With the new runtime fixed, batching reduced wall time from 8.73 s to 6.36 s. We decoded all 28,601,412 samples in 66 pieces, with 12,412 token/duration decisions over 1,952 joint calls. All eight rows were live for 1,296 calls. The last segment ended at 1,783.67 s. The source runs for 1,787.58825 s. It was recovered from YouTube and differs by about 47 ms from the historical WAV duration. The older [M1 README measurement](../README.md#release-version) used different hardware and software.
 
+## Bounded encoder storage
+
+These historical results used [8380b78](https://github.com/brenorb/fast-transcript/commit/8380b7831f4318bd5b1084f6a17bb7000c0efe74). On long recordings, variable sequence lengths left different sizes of reusable buffers in the MLX cache. The decoder already used fixed storage for its weights and state. The main excess came from the encoder and the allocator.
+
+The [upstream encoder](https://github.com/Heman10x-NGU/whisper.blood/blob/504c2b633eeab9fbd8d55aac74b3d63343b93179/src/encoder.blood#L42-L78) allocates a workspace for a single window. Its [lane loop](https://github.com/Heman10x-NGU/whisper.blood/blob/504c2b633eeab9fbd8d55aac74b3d63343b93179/src/lanes.blood#L100-L128) reuses this workspace across windows and preserves each decoder state. Ultra now stages at most four pieces through the encoder at once. It evaluates large intermediate results before queuing more layers, then sends all rows to the original shared decoder. The dedicated FP16 worker targets 128 MiB of idle MLX buffers. This excludes active tensors, native Metal allocations and process overhead.
+
+Run the [memory regression](test_ultra_memory.py) with the same environment as the decoder check below. Use the TED or Portuguese five-minute WAV, model directory and matching manifest. The test repeats the full batch after varying the number of rows and checks decisions, valid lengths and MLX high-water marks.
+
 ## Fresh CLI runs on Apple M5 Max
 
 [All 33 trials](ultra.jsonl) include audio and transcript hashes. Each column shows its own median over three separate CLI launches with rotating order. Times are in seconds. Speed divides recording duration by command wall time. The full range shows variation under other system activity. The 5-minute and full-length Portuguese runs were separate jobs. The English-only models ran on the TED talk.

@@ -81,6 +81,16 @@ class Encoder:
 
     def encode(self, samples, cuts):
         x, lengths = self.features(samples, cuts)
+        # The first convolution expands the input to 256 channels. Keep
+        # at most four rows in flight, then decode all lanes together.
+        if x.shape[0] <= 4:
+            return self.encode_features(x, lengths)
+        first = self.encode_features(x[:4], lengths[:4])
+        mx.eval(*first)
+        second = self.encode_features(x[4:], lengths[4:])
+        return tuple(mx.concatenate(pair) for pair in zip(first, second))
+
+    def encode_features(self, x, lengths):
         x = x[..., None]
         w = self.weights
         for i in (0, 2, 3, 5, 6):
@@ -107,6 +117,9 @@ class Encoder:
             x @ w["encoder.subsampling.linear.weight"].T
             + w["encoder.subsampling.linear.bias"]
         )
+        # Release convolution scratch before the attention projections.
+        if x.shape[0] == 4:
+            mx.eval(x, valid, lengths)
         phase = mx.arange(t - 1, -t, -1, dtype=mx.float32)[:, None] * mx.power(
             10000.0, -mx.arange(512) / 512
         )
@@ -114,6 +127,9 @@ class Encoder:
         relative = pos.astype(mx.float16) @ self.rel.swapaxes(-1, -2)
         for i, block in enumerate(self.blocks):
             x = self.block(x, valid, relative[i], block)
+            # Limit the number of attention workspaces queued at once.
+            if x.shape[0] == 4 and i % 4 == 3:
+                mx.eval(x)
         return x @ w["encoder_projector.weight"].T + w[
             "encoder_projector.bias"
         ], lengths
@@ -189,6 +205,9 @@ class Ultra:
             or c["encoder_config"]["subsampling_factor"] != 8
         ):
             raise ValueError("incompatible Parakeet Ultra config")
+        # Each new sequence length can leave different buffer sizes in
+        # MLX's process-wide allocator. This CLI worker owns its runtime.
+        mx.set_cache_limit(128 * 1024**2)
         self.lanes = lanes
         self.tokenizer = Tokenizer.from_file(str(root / "tokenizer.json"))
         if (
