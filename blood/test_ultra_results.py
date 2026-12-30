@@ -13,6 +13,64 @@ def rows(filename):
 
 
 class UltraMemoryResults(unittest.TestCase):
+    def test_parallel_load(self):
+        runs = rows("ultra-startup.jsonl")
+        self.assertEqual(len(runs), 76)
+        refs = {
+            (r["audio_sha256"], r["model"]): r
+            for r in rows("ultra-wide.jsonl")
+            if r["variant"] != "wide"
+        }
+        self.assertEqual(len(refs), 9)
+        for key, prior in refs.items():
+            count = {"pt-15s": 12, "pt-5min": 6}.get(prior["case"], 4)
+            labels = (
+                ["q4", "parallel"] if prior["model"] == "ultra" else [prior["model"]]
+            )
+            for label in labels:
+                sample = [
+                    r
+                    for r in runs
+                    if r["audio_sha256"] == key[0] and r["variant"] == label
+                ]
+                self.assertEqual(
+                    sorted(r["trial"] for r in sample), list(range(1, count + 1))
+                )
+                for row in sample:
+                    self.assertEqual(row["model"], key[1])
+                    for field in (
+                        "case",
+                        "device",
+                        "audio_s",
+                        "text_sha256",
+                        "segments_sha256",
+                        "last_segment_s",
+                        "errors",
+                        "reference_words",
+                        "words",
+                        "lanes",
+                        "steps",
+                        "joint_calls",
+                    ):
+                        self.assertEqual(row.get(field), prior.get(field), field)
+                    for field in (
+                        "load_s",
+                        "wall_s",
+                        "cpu_s",
+                        "tree_peak_bytes",
+                        "tree_rss_peak_bytes",
+                        "samples",
+                    ):
+                        self.assertGreater(row[field], 0)
+                    self.assertLess(row["load_s"], row["wall_s"])
+                    self.assertAlmostEqual(row["rtfx"], row["audio_s"] / row["wall_s"])
+                    if "errors" in prior:
+                        self.assertAlmostEqual(
+                            row["wer"], prior["errors"] / prior["reference_words"]
+                        )
+                    else:
+                        self.assertNotIn("wer", row)
+
     def test_wide_encoder(self):
         runs = rows("ultra-wide.jsonl")
         self.assertEqual(len(runs), 56)

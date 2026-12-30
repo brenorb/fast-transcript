@@ -90,7 +90,14 @@ def main():
         action="store_true",
         help="time the first eight verified lanes after a warmup",
     )
+    parser.add_argument(
+        "--parallel-load",
+        action="store_true",
+        help="compare parallel and serial Q4 startup instead of encoder schedules",
+    )
     args = parser.parse_args()
+    if args.parallel_load and args.resident:
+        parser.error("startup comparison requires fresh processes")
     if args.runs < 1:
         parser.error("positive run count required")
     config = json.loads((args.weights / "config.json").read_text())
@@ -101,7 +108,8 @@ def main():
         duration = f.getnframes() / 16000
     ref = ends = None
     case = None
-    arms = ["q4", "wide"]
+    candidate = "parallel" if args.parallel_load else "wide"
+    arms = ["q4", candidate]
     if args.manifest:
         manifest = json.loads(args.manifest.read_text())
         case = manifest["case"]
@@ -117,6 +125,7 @@ def main():
         ["sysctl", "-n", "machdep.cpu.brand_string"], text=True
     ).strip()
     meta = {"device": device, "case": case, "audio_sha256": digest, "audio_s": duration}
+    os.environ["FSCRIPT_ULTRA_PARALLEL_LOAD"] = "0"
     if args.resident:
         resident(args, ends, meta)
         return
@@ -134,7 +143,10 @@ def main():
                 stats = Path(td) / f"{i}-{label}"
                 model = label if label.startswith("whisper-") else "ultra"
                 os.environ["FSCRIPT_ULTRA_WIDE"] = str(int(label == "wide"))
-                exe = args.binary if label == "wide" else args.baseline
+                os.environ["FSCRIPT_ULTRA_PARALLEL_LOAD"] = str(
+                    int(label == "parallel")
+                )
+                exe = args.binary if label == candidate else args.baseline
                 row, hyp = trial(
                     exe,
                     args.audio,
