@@ -55,7 +55,7 @@ priv fn run(o: Options, mut seq: u64) needs { std.sys.Stdio, std.sys.Fs, std.sys
     try {
         if jsonl { seq = 2; event(1,"ready","{\"model\":${std.json.encode(r.model)},\"source_start_s\":$offset,\"model_ready_seconds\":${r.load_seconds}}")? }
         if o.lanes > 0 {
-            decode_lanes(mut child,mut r,o,vocab,offset,tmp.path(),root)?
+            decode_lanes(mut child,mut r,o,vocab,offset,tmp.path(),root,mut worker)?
         } else {
             decode(mut child,mut r,o,vocab,offset,mut worker,tmp.path(),mut seq)?
         }
@@ -86,7 +86,7 @@ Usage: fscript INPUT [OUTPUT] [OPTIONS]
   --stream              incremental text or JSONL
   --start TIME --end TIME | --last TIME  (seconds, MM:SS, HH:MM:SS)
   --chunk SECONDS --overlap SECONDS      (120 and 2 by default)
-  --lanes N             experimental batch decoding with quiet cuts (1 to 8)
+  --lanes N             experimental batch decoding (1 to 8, ONNX, Ultra Metal or Whisper)
   --model onnx|ultra|redux|phonon --device auto|cpu|mps|mlx|cuda
   --diarize coreml|lseend-dihard3  -n SPEAKERS  -t THRESHOLD
   --model whisper-base.en|whisper-small.en   English Metal batch only (8 lanes)
@@ -127,7 +127,11 @@ pub fn main() -> u8 {
                     o.chunk = 1201.0
                     o.overlap = 0.0
                 } else if o.lanes > 0 {
-                    if o.model != "parakeet-v3-int8" { fail Problem { message:"--lanes requires --model onnx" } }
+                    if o.model == "parakeet-ultra" {
+                        if o.device != "auto" && o.device != "mps" && o.device != "mlx" { fail Problem { message:"Ultra lanes require Metal (auto, mlx or mps)" } }
+                    } else if o.model != "parakeet-v3-int8" {
+                        fail Problem { message:"--lanes requires onnx, ultra or Whisper" }
+                    }
                     o.chunk = (30*o.lanes+1).to_f64()
                     o.overlap = 0.0
                 }

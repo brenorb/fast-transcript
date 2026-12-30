@@ -11,6 +11,8 @@ This branch builds the [Blood transcription engine and CLI](blood/README.md) on 
 ./blood/build/fscript tests/fixtures/jfk.wav --model onnx --text --stdout
 ```
 
+For experimental Parakeet Ultra GPU batching, install uv and run `./blood/build/fscript lecture.wav --model ultra --lanes 8 -D --json --stdout`. See the [Ultra and Whisper.blood comparison](blood/ultra.md) for end-to-end speed, word error rates and the effect of batching on the decoder.
+
 Run `./blood/desktop.sh` with Xcode and Rust installed to build the Swift app with the Blood helper. Recording, meeting and system integrations use a separately named Rust companion. See the [benchmark, setup and compatibility notes](blood/README.md) for details.
 
 ## Release version

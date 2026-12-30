@@ -43,7 +43,7 @@ priv fn lane_cuts(pcm: [u8], limit: u64) -> Vec<u64> {
     cuts
 }
 
-priv fn decode_lanes(mut child: std.sys.IoChild, mut r: Transcript, o: Options, vocab: Vec<str>, offset: f64, tmp: str, root: str)
+priv fn decode_lanes(mut child: std.sys.IoChild, mut r: Transcript, o: Options, vocab: Vec<str>, offset: f64, tmp: str, root: str, mut worker: Option<std.sys.IoChild>)
     needs { Graphs, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, Problem } {
     let pcm = std.bytes.Bytes.new()
     let pos: u64 = 0
@@ -69,7 +69,11 @@ priv fn decode_lanes(mut child: std.sys.IoChild, mut r: Transcript, o: Options, 
             n = cuts[cuts.len()-1]
             let begin = std.sys.Clock.now()
             let stats = BatchStats {}
-            let lanes = recognize_batch(pcm,cuts,vocab,mut stats)?
+            let lanes = if o.model == "parakeet-ultra" {
+                ultra_batch(mut worker,pcm.view_of()[0..n],cuts,mut stats,"$tmp/block.wav")?
+            } else {
+                recognize_batch(pcm,cuts,vocab,mut stats)?
+            }
             let raw = ""
             for i in 0..lanes.len() {
                 let start = offset + (pos+cuts[i]).to_f64()/32000.0

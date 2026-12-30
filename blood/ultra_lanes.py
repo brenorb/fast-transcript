@@ -1,0 +1,399 @@
+"""Local FP16 Parakeet Ultra encoder and shared-weight Metal TDT decoder."""
+
+import contextlib
+import ctypes as ct
+import itertools
+import json
+import sys
+import time
+import unicodedata
+import wave
+import weakref
+from pathlib import Path
+
+import mlx.core as mx
+import numpy as np
+from tokenizers import Tokenizer
+
+
+def mel_bank():
+    # 128 area-normalized Slaney bands at 16 kHz, 512-point transform.
+    unit = np.log(6.4) / 27
+    m = np.linspace(0, 15 + np.log(8) / unit, 130)
+    edges = np.where(m < 15, m * (200 / 3), 1000 * np.exp((m - 15) * unit))
+    offsets = np.linspace(0, 8000, 257)[:, None] - edges
+    slopes = np.diff(edges)
+    bands = np.minimum(offsets[:, :-2] / slopes[:-1], -offsets[:, 2:] / slopes[1:])
+    return mx.array(np.maximum(bands, 0) * 2 / (edges[2:] - edges[:-2]), mx.float32)
+
+
+def silu(x):
+    return x * mx.sigmoid(x)
+
+
+class Encoder:
+    def __init__(self, weights):
+        self.window = mx.array(np.pad(np.hanning(400), 56), mx.float32)
+        self.bank = mel_bank()
+        self.weights = {
+            k: v
+            for k, v in weights.items()
+            if k.startswith(("encoder.subsampling.", "encoder_projector."))
+        }
+        self.blocks = []
+        for i in range(24):
+            prefix = f"encoder.layers.{i}."
+            block = {
+                k[len(prefix) :]: v for k, v in weights.items() if k.startswith(prefix)
+            }
+            block["qkv"] = mx.concatenate(
+                [block.pop(f"self_attn.{q}_proj.weight") for q in "qkv"]
+            )
+            self.blocks.append(block)
+        self.rel = mx.stack(
+            [w.pop("self_attn.relative_k_proj.weight") for w in self.blocks]
+        )
+        mx.eval(self.rel, self.blocks, self.weights)
+
+    def features(self, samples, cuts):
+        sizes = np.diff(cuts)
+        if not all(320 <= size <= 31 * 16000 for size in sizes):
+            raise ValueError("expected 20 ms to 31 s of audio per Ultra lane")
+        batch, width = len(sizes), int(max(sizes))
+        staged = np.zeros((batch, width + 512), dtype=np.float32)
+        for i, (a, b) in enumerate(itertools.pairwise(cuts)):
+            staged[i, 256] = samples[a]
+            staged[i, 257 : 256 + b - a] = (
+                samples[a + 1 : b] - 0.97 * samples[a : b - 1]
+            )
+        count = width // 160 + 1
+        frames = mx.as_strided(
+            mx.array(staged), (batch, count, 512), (width + 512, 160, 1)
+        )
+        spectrum = mx.abs(mx.fft.rfft(frames * self.window)) ** 2
+        logmel = mx.log(spectrum @ self.bank + 2**-24)
+        lengths = mx.array((sizes // 160).astype(np.int32))
+        valid = (mx.arange(count)[None, :] < lengths[:, None])[:, :, None]
+        n = lengths[:, None, None].astype(mx.float32)
+        centered = (logmel - (logmel * valid).sum(1, keepdims=True) / n) * valid
+        std = mx.sqrt(mx.square(centered).sum(1, keepdims=True) / (n - 1))
+        return (centered / (std + 1e-5)).astype(mx.float16), lengths
+
+    def encode(self, samples, cuts):
+        x, lengths = self.features(samples, cuts)
+        x = x[..., None]
+        w = self.weights
+        for i in (0, 2, 3, 5, 6):
+            prefix = f"encoder.subsampling.layers.{i}."
+            weight = w[prefix + "weight"].transpose(0, 2, 3, 1)
+            bias = w[prefix + "bias"]
+            if i in (3, 6):
+                x = mx.maximum(x @ weight[:, 0, 0, :].T + bias, 0)
+            else:
+                x = (
+                    mx.conv2d(
+                        x, weight, stride=2, padding=1, groups=1 if i == 0 else 256
+                    )
+                    + bias
+                )
+                lengths = (lengths + 1) // 2
+                valid = mx.arange(x.shape[1])[None, :] < lengths[:, None]
+                x = x * valid[:, :, None, None]
+                if i == 0:
+                    x = mx.maximum(x, 0)
+        b, t = x.shape[:2]
+        x = x.transpose(0, 1, 3, 2).reshape(b, t, -1)
+        x = (
+            x @ w["encoder.subsampling.linear.weight"].T
+            + w["encoder.subsampling.linear.bias"]
+        )
+        phase = mx.arange(t - 1, -t, -1, dtype=mx.float32)[:, None] * mx.power(
+            10000.0, -mx.arange(512) / 512
+        )
+        pos = mx.stack([mx.sin(phase), mx.cos(phase)], axis=-1).reshape(2 * t - 1, 1024)
+        relative = pos.astype(mx.float16) @ self.rel.swapaxes(-1, -2)
+        for i, block in enumerate(self.blocks):
+            x = self.block(x, valid, relative[i], block)
+        return x @ w["encoder_projector.weight"].T + w[
+            "encoder_projector.bias"
+        ], lengths
+
+    @staticmethod
+    def block(x, valid, relative, w):
+        def norm(x, name):
+            return mx.fast.layer_norm(
+                x, w["norm_" + name + ".weight"], w["norm_" + name + ".bias"], 1e-5
+            )
+
+        def ff(x, name):
+            y = silu(norm(x, name) @ w[name + ".linear1.weight"].T)
+            return x + 0.5 * (y @ w[name + ".linear2.weight"].T)
+
+        x = ff(x, "feed_forward1")
+        b, t, _ = x.shape
+        qkv = (
+            (norm(x, "self_att") @ w["qkv"].T)
+            .reshape(b, t, 3, 8, 128)
+            .transpose(2, 0, 3, 1, 4)
+        )
+        q, k, v = (qkv[i] for i in range(3))
+        rel = relative.reshape(2 * t - 1, 8, 128).transpose(1, 2, 0)
+        scores = (q + w["self_attn.bias_v"][:, None, :]) @ rel
+        # For query i and key j, use relative position i-j.
+        shifted = mx.as_strided(
+            scores,
+            (b, 8, t, t),
+            (8 * t * (2 * t - 1), t * (2 * t - 1), 2 * t - 2, 1),
+            t - 1,
+        )
+        mask = mx.where(valid[:, None, None, :], shifted * (128**-0.5), -float("inf"))
+        y = mx.fast.scaled_dot_product_attention(
+            q + w["self_attn.bias_u"][:, None, :], k, v, scale=128**-0.5, mask=mask
+        )
+        x = (
+            x
+            + y.transpose(0, 2, 1, 3).reshape(b, t, -1) @ w["self_attn.o_proj.weight"].T
+        )
+        left, right = mx.split(
+            norm(x, "conv") @ w["conv.pointwise_conv1.weight"][:, :, 0].T, 2, axis=-1
+        )
+        y = left * mx.sigmoid(right) * valid[:, :, None]
+        y = mx.conv1d(
+            y,
+            w["conv.depthwise_conv.weight"].transpose(0, 2, 1),
+            padding=4,
+            groups=1024,
+        )
+        y = (y - w["conv.norm.running_mean"]) * mx.rsqrt(
+            w["conv.norm.running_var"] + 1e-5
+        )
+        y = silu(y * w["conv.norm.weight"] + w["conv.norm.bias"])
+        x = x + y @ w["conv.pointwise_conv2.weight"][:, :, 0].T
+        return norm(ff(x, "feed_forward2"), "out")
+
+
+class Ultra:
+    def __init__(self, directory, lanes):
+        root = Path(directory)
+        c = json.loads((root / "config.json").read_text())
+        if not 1 <= lanes <= 8 or not mx.metal.is_available():
+            raise ValueError("Ultra requires Apple Metal and 1 to 8 lanes")
+        if (
+            c["durations"] != list(range(5))
+            or c["blank_token_id"] != 8192
+            or c["vocab_size"] != 8193
+            or c["num_decoder_layers"] != 2
+            or c["max_symbols_per_step"] != 10
+            or c["decoder_hidden_size"] != 640
+            or c["encoder_config"]["num_hidden_layers"] != 24
+            or c["encoder_config"]["subsampling_factor"] != 8
+        ):
+            raise ValueError("incompatible Parakeet Ultra config")
+        self.lanes = lanes
+        self.tokenizer = Tokenizer.from_file(str(root / "tokenizer.json"))
+        if (
+            self.tokenizer.token_to_id("<blank>") != 8192
+            or self.tokenizer.token_to_id("<pad>") != 2
+        ):
+            raise ValueError("incompatible Ultra tokenizer")
+        w = {
+            k: v.astype(mx.float16)
+            for k, v in mx.load(str(root / "model.safetensors")).items()
+        }
+        if "vad_head.out.weight" not in w:
+            raise ValueError("expected Ultra model weights")
+        self.encoder = Encoder(w)
+        parameters = []
+
+        def add(x, shape):
+            if x.shape != shape:
+                raise ValueError("incompatible Ultra decoder matrix")
+            parameters.append(np.ascontiguousarray(x, dtype=np.float16))
+
+        add(w["decoder.embedding.weight"], (8193, 640))
+        for i in range(2):
+
+            def parts(name, i=i):
+                return [w[f"decoder.lstm.{name}_{part}_l{i}"] for part in ("ih", "hh")]
+
+            add(mx.concatenate(parts("weight"), axis=1), (2560, 1280))
+            add(sum(parts("bias")), (2560,))
+        for name, rows in (("decoder.decoder_projector", 640), ("joint.head", 8198)):
+            add(w[name + ".weight"], (rows, 640))
+            add(w[name + ".bias"], (rows,))
+        path = Path(__file__)
+        gpu = ct.CDLL(str(path.parent / "lib" / "libultra.dylib"))
+        ptr, uint = ct.c_void_p, ct.c_uint
+        gpu.ultra_create.argtypes = [uint, ct.c_char_p, ct.POINTER(ptr)]
+        gpu.ultra_create.restype = ptr
+        gpu.ultra_free.argtypes = [ptr]
+        gpu.ultra_free.restype = None
+        gpu.ultra_decode.argtypes = [ptr, ptr, uint, uint, ptr, ptr, ptr]
+        gpu.ultra_decode.restype = ct.c_int
+        weights = (ptr * len(parameters))(*(a.ctypes.data for a in parameters))
+        self.handle = gpu.ultra_create(
+            lanes, path.with_name("ultra.metal").read_bytes(), weights
+        )
+        if not self.handle:
+            raise RuntimeError("cannot initialize Ultra decoder")
+        self.gpu = gpu
+        self.close = weakref.finalize(self, gpu.ultra_free, self.handle)
+
+    def decode(self, encoded, lengths):
+        x = np.ascontiguousarray(encoded, dtype=np.float16)
+        limits = np.ascontiguousarray(lengths, dtype=np.uint32)
+        b, t, h = x.shape
+        if (
+            not self.close.alive
+            or not 1 <= b <= self.lanes
+            or not 1 <= t <= 388
+            or h != 640
+            or limits.shape != (b,)
+        ):
+            raise ValueError("invalid Ultra encoder output")
+        if not np.isfinite(x).all():
+            raise ValueError("non-finite Ultra encoder output")
+        trace = np.empty((b, 10 * t, 2), dtype=np.uint32)
+        counts = np.empty(b, dtype=np.uint32)
+        calls = self.gpu.ultra_decode(
+            self.handle,
+            x.ctypes.data,
+            b,
+            t,
+            limits.ctypes.data,
+            trace.ctypes.data,
+            counts.ctypes.data,
+        )
+        if calls < 0:
+            raise RuntimeError("Ultra Metal decode failed")
+        return [row[:size].tolist() for row, size in zip(trace, counts)], calls
+
+    def words(self, row, duration):
+        # SentencePiece boundaries and cumulative TDT durations in 80 ms frames.
+        words, ids = [], []
+        frame = start = end = 0
+
+        def flush():
+            if ids:
+                text = self.tokenizer.decode(ids, skip_special_tokens=True).strip()
+                if text:
+                    words.append(
+                        {
+                            "text": text,
+                            "start_s": min(duration, start * 0.08),
+                            "end_s": min(duration, end * 0.08),
+                        }
+                    )
+                ids.clear()
+
+        for token, step in row:
+            before = frame
+            frame += step
+            if token in (8192, 2):
+                continue
+            raw = self.tokenizer.id_to_token(token) or ""
+            if raw.startswith("▁"):
+                flush()
+            if not ids:
+                piece = self.tokenizer.decode([token], skip_special_tokens=True)
+                if piece.strip() and all(
+                    unicodedata.category(c).startswith("P") for c in piece.strip()
+                ):
+                    if words:
+                        words[-1]["text"] += piece
+                        words[-1]["end_s"] = min(duration, frame * 0.08)
+                    continue
+                start = before
+            ids.append(token)
+            end = frame
+        flush()
+        return words
+
+    def transcribe(self, path, cuts):
+        with wave.open(path) as f:
+            if f.getparams()[:3] != (1, 2, 16000):
+                raise ValueError("expected signed 16 kHz mono PCM")
+            samples = (
+                np.frombuffer(f.readframes(f.getnframes()), "<i2").astype(np.float32)
+                / 32768
+            )
+        if (
+            not 2 <= len(cuts) <= self.lanes + 1
+            or cuts[0] != 0
+            or cuts[-1] != len(samples)
+            or any(type(k) is not int for k in cuts)
+        ):
+            raise ValueError("invalid Ultra sample offsets")
+        start = time.perf_counter()
+        e, lengths = self.encoder.encode(samples, cuts)
+        mx.eval(e, lengths)
+        middle = time.perf_counter()
+        decisions, calls = self.decode(e, lengths)
+        end = time.perf_counter()
+        words = [
+            self.words(row, (b - a) / 16000)
+            for row, a, b in zip(decisions, cuts, cuts[1:])
+        ]
+        return {
+            "words": words,
+            "lane_steps": list(map(len, decisions)),
+            "joint_calls": calls,
+            "encoder_seconds": middle - start,
+            "decoder_seconds": end - middle,
+        }
+
+
+def main():
+    repo, revision, local, lanes = sys.argv[1:]
+    if repo != "moondream/parakeet-ultra":
+        raise ValueError("expected Parakeet Ultra")
+    protocol = sys.stdout
+
+    def send(msg):
+        print(
+            json.dumps(msg, ensure_ascii=False, allow_nan=False),
+            file=protocol,
+            flush=True,
+        )
+
+    with contextlib.redirect_stdout(sys.stderr):
+        if local:
+            directory = str(Path(local).resolve())
+        else:
+            from huggingface_hub import snapshot_download
+
+            files = ["config.json", "tokenizer.json", "model.safetensors"]
+            try:
+                from huggingface_hub.errors import LocalEntryNotFoundError
+
+                directory = snapshot_download(
+                    repo, revision=revision, allow_patterns=files, local_files_only=True
+                )
+                missing = any(not (Path(directory) / f).is_file() for f in files)
+            except LocalEntryNotFoundError:
+                missing = True
+            if missing:
+                directory = snapshot_download(
+                    repo, revision=revision, allow_patterns=files
+                )
+        started = time.perf_counter()
+        model = Ultra(directory, int(lanes))
+        send(
+            {
+                "ready": True,
+                "model_dir": directory,
+                "device": "metal",
+                "load_seconds": time.perf_counter() - started,
+            }
+        )
+        for line in sys.stdin:
+            request = json.loads(line)
+            send(model.transcribe(request["audio_path"], request["cuts"]))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as exc:
+        print(json.dumps({"error": str(exc)}), flush=True)
+        raise

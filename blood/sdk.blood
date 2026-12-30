@@ -42,22 +42,29 @@ priv fn start_worker(o: Options, root: str, mut r: Transcript) -> std.sys.IoChil
     }
     let cache = std.sys.Env.var("FSCRIPT_RUNTIME_DIR") ?? "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support/fast-transcript/runtimes"
     let tag = if photon { "sdk-201bd0aa6a5a837c" } else { "sdk-3a2a6c524f7d2e5f" }
+    let ultra = o.lanes > 0
     let py = std.sys.Env.var("FSCRIPT_PYTHON_BINARY") ?? "$cache/$tag/bin/python"
     let cmd = std.sys.command(py)
-    if std.sys.Env.var("FSCRIPT_PYTHON_BINARY").is_none() && !std.sys.Fs.exists(py)? {
+    if std.sys.Env.var("FSCRIPT_PYTHON_BINARY").is_none() && (ultra || !std.sys.Fs.exists(py)?) {
         cmd = std.sys.command("uv")
-        cmd.args = ["run","--no-project","--python","3.12","--with","torch==2.14.0"]
-        let packages = if photon {
-            "moondream==2.4.1 kestrel==0.8.1 tokenizers==0.23.3"
+        cmd.args = ["run","--no-project","--python","3.12"]
+        if ultra { cmd.args.push("--quiet") }
+        let packages = if ultra {
+            "mlx==0.33.0 numpy==2.5.5 tokenizers==0.23.3 huggingface-hub==2.8.0"
+        } else if photon {
+            "torch==2.14.0 moondream==2.4.1 kestrel==0.8.1 tokenizers==0.23.3"
         } else {
-            "fermion-research==0.2.3 transformers==5.17.0 soundfile==0.14.0 scipy==1.18.1 zstandard==0.25.0 mlx==0.32.3 mlx-audio==0.5.7 mlx-lm==0.31.3"
+            "torch==2.14.0 fermion-research==0.2.3 transformers==5.17.0 soundfile==0.14.0 scipy==1.18.1 zstandard==0.25.0 mlx==0.32.3 mlx-audio==0.5.7 mlx-lm==0.31.3"
         }
         for p in packages.split(" ") { cmd.args.push("--with"); cmd.args.push(p.clone()) }
         cmd.args.push("python")
     }
-    for arg in ["-u","$root/python_worker.py",repo.clone(),revision.clone(),o.device.clone(),o.dir.clone()] {
-        cmd.args.push(arg.clone())
+    let args = if ultra {
+        ["-u","$root/ultra_lanes.py",repo.clone(),revision.clone(),o.dir.clone(),"${o.lanes}"]
+    } else {
+        ["-u","$root/python_worker.py",repo.clone(),revision.clone(),o.device.clone(),o.dir.clone()]
     }
+    for arg in args { cmd.args.push(arg.clone()) }
     let process = std.sys.spawn_io(cmd,std.sys.SpawnOptions {
         stdin:.Pipe, stdout:.Capture, stderr:.Inherit, own_group:true, reset_sigpipe:true,
     })?
@@ -69,7 +76,7 @@ priv fn start_worker(o: Options, root: str, mut r: Transcript) -> std.sys.IoChil
     if !hello.ready { fail Problem { message:"model worker is not ready" } }
     r.model_dir = hello.model_dir.clone()
     r.load_seconds = hello.load_seconds
-    r.model = Metadata { name:o.model.clone(), runtime:if photon { "photon" } else { "phonon" },
+    r.model = Metadata { name:o.model.clone(), runtime:if ultra { "ultra-metal" } else if photon { "photon" } else { "phonon" },
                          device:hello.device.clone(), source_url:"https://huggingface.co/$repo" }
     move process
 }
@@ -126,4 +133,43 @@ priv fn stop(move worker: Option<std.sys.IoChild>) needs { std.sys.Process } {
 test "SDK receives signed mono PCM without resampling" {
     let data = wav([1,2,3,4])
     assert data.len() == 48 && data[44] == 1 && data[47] == 4
+}
+
+@derive(std.Json)
+priv struct UltraReply {
+    words: Vec<Vec<Segment>>
+    lane_steps: Vec<u64>
+    encoder_seconds: f64
+    decoder_seconds: f64
+    joint_calls: u64
+}
+
+// A single request carries the whole contiguous batch. Send sample offsets
+// so the worker can slice it without another resample or timestamp rounding.
+priv fn ultra_batch(mut worker: Option<std.sys.IoChild>, pcm: [u8], cuts: Vec<u64>, mut stats: BatchStats, file: str) -> Vec<Lane>
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Problem } {
+    let .Some(process) = std.mem.replace(mut worker,.None) else { fail Problem { message:"missing Ultra worker" } }
+    errdefer process.abort()
+    let samples: Vec<u64> = []
+    for at in cuts { samples.push(at/2) }
+    std.sys.Fs.write(file,wav(pcm))?
+    process.write_all("{\"audio_path\":${std.json.encode(file)},\"cuts\":${std.json.encode(samples)}}\n")?
+    let reply = receive(mut process)?
+    let answer = std.json.decode<UltraReply>(reply) catch {
+        std.json.Bad { .. } => fail Problem { message:"invalid Ultra batch" },
+    }
+    if answer.words.len()+1 != cuts.len() || answer.lane_steps.len() != answer.words.len() {
+        fail Problem { message:"incomplete Ultra batch" }
+    }
+    let lanes: Vec<Lane> = []
+    for i in 0..answer.words.len() {
+        let duration = (cuts[i+1]-cuts[i]).to_f64()/32000.0
+        lanes.push(Lane { frames:0, duration:duration, words:std.mem.replace(mut answer.words[i],[]) })
+    }
+    stats.lane_steps = move answer.lane_steps
+    stats.encoder_seconds = .Some(answer.encoder_seconds)
+    stats.decoder_seconds = answer.decoder_seconds
+    stats.joint_calls = answer.joint_calls
+    stop(std.mem.replace(mut worker,.Some(move process)))
+    lanes
 }

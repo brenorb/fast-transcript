@@ -24,21 +24,25 @@ Batch inference defaults to 120 s chunks with 2 s overlap. Streaming opens with 
 
 ## Experimental lane decoding
 
-For batch transcription on Apple silicon, try either of these paths. Both keep the existing media handling, source offsets, exports and optional speaker alignment. The ordinary ONNX command still uses 120 s chunks and 2 s overlap. Streaming, SDK models, saved model preferences and the desktop are unchanged. See the [measurements and accuracy tradeoffs](lanes.md) before using the experimental paths.
+For batch transcription on Apple silicon, choose one of these paths. They keep the existing media handling, source offsets, exports and optional speaker alignment. The ordinary ONNX command still uses 120 s chunks and 2 s overlap. The default Ultra command still uses Photon. Streaming, saved model preferences and the desktop controls are unchanged. See the [measurements and accuracy tradeoffs](lanes.md) before using the experimental paths.
 
 ```sh
 ./build.sh
 ./build/fscript lecture.wav --model onnx --lanes 8 --json --stdout
+./build/fscript lecture.wav --model ultra --lanes 8 -D --json --stdout
 ./build-metal.sh base.en
 ./build/fscript talk.wav --model whisper-base.en --text --stdout
 ```
 
 * **Parakeet v3 INT8 on CPU** uses the existing ONNX bundle. With `--lanes 1` through `--lanes 8`, split at the lowest-energy 200 ms pause between 25 and 30 seconds, on a 10 ms grid. The final piece can run to 31 seconds. The cuts match [the benchmark partitioner](../scripts/prepare_asr_benchmarks.py). The encoder processes each piece once. Each decoder step packs only live lanes into one ONNX joint call, retaining a separate frame cursor, previous token and recurrent state for each piece. Quantization can change the winning token in a batch. One lane uses the same cuts and isolates the effect of batching.
+* **Parakeet Ultra on Metal** uses the same quiet cuts as the ONNX experiment. The [MLX encoder](ultra_lanes.py) batches up to eight pieces. The [Metal decoder](ultra.metal) reads each matrix tile once for all eight recurrent states. The [native driver](ultra.mm) keeps the model resident for the file. Select `--lanes 1` as a control with the same cuts. See the [Ultra trials and accuracy comparison](ultra.md).
 * **English Whisper on Metal** uses [Hemant’s whisper.blood](https://github.com/Heman10x-NGU/whisper.blood/tree/504c2b633eeab9fbd8d55aac74b3d63343b93179) with a [Blood entry point](metal_main.blood.in) that returns decoded text and segment times. It splits near evenly spaced points at the quietest 200 ms within five seconds, with up to eight lanes by default. Changing `--lanes` changes both the cuts and the batch. Each lane can span many 30 s windows. For long recordings, a fresh helper handles each block of roughly 20 minutes to bound Metal allocations. The helper reports token-limit warnings on stderr through fscript. Check those passages for repetitions and omissions.
+
+For Ultra, `./build.sh` builds the driver and copies the worker and shader. Keep `build/lib/libultra.dylib`, `build/ultra_lanes.py` and `build/ultra.metal` with the CLI. Install uv for the pinned Python 3.12 environment. An explicit `FSCRIPT_PYTHON_BINARY` must provide MLX 0.33.0, NumPy 2.5.5, tokenizers 0.23.3 and huggingface-hub 2.8.0. The first use can download packages and the [pinned Ultra snapshot](https://huggingface.co/moondream/parakeet-ultra/tree/510e6f5a1c4619f39c72b083c091476935734e65). To use local weights, pass `--model-dir DIR` containing config.json, tokenizer.json and model.safetensors. Use the default device, `mlx` or `mps` for lane mode. All select the Metal backend.
 
 Use `./build-metal.sh small.en` and `--model whisper-small.en` for the larger English model. Setup compiles the pinned revision and verifies the requested model by SHA-256 in `build/whisper-models`. For offline setup, set `WHISPER_BLOOD_SOURCE` to a local Git checkout containing that revision, run `./build-metal.sh` with no argument and supply `--model-dir DIR` containing `ggml-base.en.bin` or `ggml-small.en.bin` at runtime. Keep the helper, license and third-party notices together. The two English choices are per-invocation only, so they cannot become the shared default for the release CLI.
 
-Lane mode sets its own chunk sizes without overlap. It rejects streaming, explicit chunk/overlap overrides and SDK decoders. Each JSON chunk covers one batch. Its `batch` field records source-relative lane ends and total decoder time, with `joint_calls` counting Parakeet joint evaluations (zero on Whisper). Whisper boundaries are in 10 ms frames. Chunk ends retain the complete sample duration. All model loads are included in `load_seconds`, including repeated helper starts on long inputs. Use CLI wall time for comparisons including FFmpeg and shutdown.
+Lane mode sets its own chunk sizes without overlap. It rejects streaming, explicit chunk/overlap overrides and the Redux and Phonon models. Each JSON chunk covers one batch. Its `batch` field records source-relative lane ends and total decoder time, with `joint_calls` counting Parakeet joint evaluations (zero on Whisper). Ultra records `encoder_seconds` and actual per-lane decision counts in `lane_steps`. Its `joint_calls` includes padding to 16 steps per GPU submission. Whisper boundaries are in 10 ms frames. Chunk ends retain the complete sample duration. All model loads are included in `load_seconds`, including repeated helper starts on long inputs. Use CLI wall time for comparisons including FFmpeg and shutdown.
 
 ## Models and desktop
 
@@ -54,6 +58,7 @@ blood lint
 blood test
 python3 test_cli.py -v
 FSCRIPT_TEST_METAL_MODELS="$PWD/build/whisper-models" python3 test_cli.py -v  # after build-metal.sh base.en
+FSCRIPT_TEST_ULTRA="$ULTRA_DIR" python3 test_cli.py -v  # local Ultra snapshot
 ./verify_desktop.sh  # after desktop.sh
 python3 bench.py ../experiments/transcription_benchmarks/audio/audio_5min_16k_mono.wav --rust ../target/release/fscript
 ```

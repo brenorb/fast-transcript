@@ -6,7 +6,9 @@ if [ -x ../target/blood-toolchain/blood ]; then
 fi
 mkdir -p build/lib
 cp model.sh build/model.sh
-cp ../src/python_worker.py build/python_worker.py
+cp ../src/python_worker.py ultra_lanes.py ultra.metal build/
+c++ -mmacosx-version-min=15.0 -O3 -std=c++17 -fobjc-arc -dynamiclib ultra.mm \
+    -framework Foundation -framework Metal -o build/lib/libultra.dylib
 ort=build/onnxruntime-osx-arm64-1.24.2
 if [ ! -f "$ort/include/onnxruntime_cxx_api.h" ]; then
     curl --fail --location --retry 3 -o build/ort.tgz https://github.com/microsoft/onnxruntime/releases/download/v1.24.2/onnxruntime-osx-arm64-1.24.2.tgz

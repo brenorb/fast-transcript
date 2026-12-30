@@ -30,7 +30,8 @@ class Transcription(unittest.TestCase):
     def test_lane_options(self):
         for flags in (["--lanes", "0"], ["--lanes", "9"], ["--lanes", "-1"],
                       ["--lanes", "2", "--chunk", "30"], ["--lanes", "2", "--overlap", "0"],
-                      ["--lanes", "2", "--stream"], ["--lanes", "2", "--model", "ultra"],
+                      ["--lanes", "2", "--stream"], ["--lanes", "2", "--model", "redux"],
+                      ["--lanes", "8", "--model", "ultra", "--device", "cpu"],
                       ["--model", "whisper-base.en", "--stream"],
                       ["--model", "whisper-base.en", "--device", "cpu"]):
             self.assertFalse(run(CLIP, *flags, ok=False))
@@ -131,6 +132,72 @@ class Transcription(unittest.TestCase):
         self.assertEqual(json.loads(run("export", "-", "--format", "json",
                                         data=raw.encode())), doc)
         run("export", "-", data=raw.splitlines()[0].encode(), ok=False)
+
+    def test_ultra_batch_protocol(self):
+        with tempfile.TemporaryDirectory() as directory:
+            audio = Path(directory) / "silence.wav"
+            with wave.open(str(audio), "wb") as f:
+                f.setparams((1, 2, 16000, 0, "NONE", ""))
+                f.writeframes(bytes(32000 * 208 + 2))
+            worker = Path(directory) / "python"
+            worker.write_text("""#!/usr/bin/env python3
+import json, os, sys, wave
+assert sys.argv[2].endswith("ultra_lanes.py") and sys.argv[-1] == "8"
+print(json.dumps(dict(ready=True, device="metal", model_dir="test", load_seconds=0.1)), flush=True)
+for i, line in enumerate(sys.stdin):
+    request = json.loads(line)
+    cuts = request["cuts"]
+    assert cuts == ([k*400000 for k in range(9)] if i == 0 else [0, 112001])
+    with wave.open(request["audio_path"]) as f:
+        assert f.getnframes() == cuts[-1]
+    n = len(cuts)-1
+    words = [[dict(start_s=0.1,end_s=0.2,text=f"part{i}.{j}")] for j in range(n)]
+    if i and os.getenv("TRUNCATE_BATCH"):
+        words = []
+    print(json.dumps(dict(words=words, lane_steps=[12]*n, joint_calls=16,
+                          encoder_seconds=0.5, decoder_seconds=0.1)), flush=True)
+""")
+            worker.chmod(0o700)
+            env = dict(os.environ, FSCRIPT_PYTHON_BINARY=str(worker))
+            cmd = [CLI, audio, "--start", "1", "--model", "ultra", "--lanes", "8",
+                   "--json", "--stdout", "-D"]
+            doc = json.loads(subprocess.check_output(cmd, env=env, timeout=30))
+            self.assertEqual(doc["model"]["runtime"], "ultra-metal")
+            self.assertEqual(doc["text"].split(), [f"part0.{k}" for k in range(8)]+["part1.0"])
+            self.assertEqual(doc["chunks"][0]["batch"]["lane_steps"], [12]*8)
+            self.assertAlmostEqual(doc["chunks"][-1]["end_s"], 208+1/16000)
+            self.assertAlmostEqual(doc["segments"][-1]["start_s"], 201.1)
+            self.assertEqual(json.loads(run("export", "-", "--format", "json",
+                                            data=json.dumps(doc).encode())), doc)
+            failed = subprocess.run(cmd, env=dict(env, TRUNCATE_BATCH="1"), capture_output=True, timeout=30)
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertIn(b"incomplete Ultra batch", failed.stderr)
+            self.assertFalse(failed.stdout)
+
+    @unittest.skipUnless(os.environ.get("FSCRIPT_TEST_ULTRA"), "optional Ultra weights")
+    def test_ultra_metal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            audio = Path(directory) / "lanes.wav"
+            with wave.open(str(CLIP)) as w:
+                speech = w.readframes(w.getnframes())
+            with wave.open(str(audio), "wb") as w:
+                w.setparams((1, 2, 16000, 0, "NONE", ""))
+                w.writeframes((speech + bytes(14*32000))*7 + speech)
+            def transcribe(n):
+                return json.loads(run(audio, "--model", "ultra", "--lanes", str(n),
+                                      "--model-dir", os.environ["FSCRIPT_TEST_ULTRA"], "-D", "--json", "--stdout"))
+            packed, serial = transcribe(8), transcribe(1)
+            self.assertEqual(packed["text"], serial["text"])
+            self.assertEqual(packed["text"].lower().count("fellow americans"), 8)
+            # Fast math in the recurrent gates once caused long runs of
+            # the same word, even on lanes that started correctly.
+            tokens = packed["text"].lower().split()
+            self.assertFalse(any(len(set(tokens[i:i+5])) == 1 for i in range(len(tokens)-4)))
+            batch = packed["chunks"][0]["batch"]
+            self.assertEqual(batch["lane_steps"], [c["batch"]["lane_steps"][0] for c in serial["chunks"]])
+            self.assertGreater(min(batch["lane_steps"]), 0)
+            self.assertEqual(batch["joint_calls"], 16*((max(batch["lane_steps"])+15)//16))
+            self.assertLess(batch["joint_calls"], sum(batch["lane_steps"]))
 
     def test_worker_reuse(self):
         with tempfile.TemporaryDirectory() as directory:

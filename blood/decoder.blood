@@ -46,6 +46,8 @@ priv struct BatchStats {
     decoder_seconds: f64 = 0.0
     joint_calls: u64 = 0
     lane_ends_s: Vec<f64> = []
+    @std.Json(omit_empty) lane_steps: Vec<u64> = []
+    @std.Json(omit_empty) encoder_seconds: Option<f64> = .None
 }
 
 priv struct Lane {
