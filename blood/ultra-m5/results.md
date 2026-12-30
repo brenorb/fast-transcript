@@ -48,3 +48,28 @@ The lecture has no reviewed reference. On the reviewed 988-word clip the M5 Max 
 The M5 Max FP16 instrumented median was lower than normal in this small sample. Synchronization changes scheduling, and system load can mask its cost. The feed-forward projections remain the largest group on both chips. A new kernel needs separate precision controls, uninstrumented full-file timings, the existing Portuguese checks and a bounded working set.
 
 See the [runner and setup](README.md) and [integrity tests](../test_ultra_results.py).
+
+## A projection change that passed the short test and failed the lecture
+
+Keep the stock Q4 packer. In a separate M5 Max sensitivity test I changed only the precomputed position projection. The [six output checks](position.jsonl) used the same isolated build, recordings, eight lanes and decoder as the matched runs. Repeating all pairs in reverse order reproduced the same text and segment hashes. No timing claim follows from this test.
+
+| Audio | Stock → CPU projection |
+| --- | --- |
+| Reviewed Portuguese | Identical text and segments, 38 edits against 988 words |
+| Cozinha de Pedra | Two of 432 segments changed. One article disappeared at 04:53. At 11:07, “caldo de ossos” became “cal de ossos”. Timing stayed the same. |
+| TED | Same text and 285 edits. One shared segment boundary moved from 98.71 s to 98.79 s. |
+
+The full lecture lacks a reviewed reference. Its output drift is sufficient to reject this change under the Portuguese speed benchmark guard. The CPU projection differs from both stock [M1 and M5 Max projections](../../HANDOFF.md). This isolates sensitivity on the M5 Max only. It cannot explain differences between machines.
+
+To reproduce with the [matched setup](README.md), copy [pack_ultra.py](../pack_ultra.py) into scratch. Replace the assignment to `weights["position"]` in that copy with the following block. Keep the phase calculation on the GPU and round the input to FP16 as usual.
+
+```python
+    positions = positions.astype(mx.float16)
+    mx.eval(positions, rel)
+    with mx.stream(mx.cpu):
+        projection = positions.astype(mx.float32) @ rel.swapaxes(-1, -2).astype(mx.float32)
+        weights["position"] = projection.astype(mx.float16)
+        mx.eval(weights["position"])
+```
+
+Pack into a new directory. Verify with [ultra_fingerprint.py](../ultra_fingerprint.py) that the 1,041 other records match and the position SHA-256 is `e3da353cb0d6586cf4ba03826ad9c2784dc7e7eff12a2d9e49111e4a24228b4f`. Run the stock CLI for each audio and directory with `"$build/fscript" "$input" --model ultra --json --quiet -D --stdout --model-dir "$weights" --lanes 8`. Compare the UTF-8 text hash and the hash of Python's `json.dumps(doc["segments"], sort_keys=True).encode()` as in [bench_ultra.py](../bench_ultra.py).

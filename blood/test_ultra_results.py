@@ -104,6 +104,38 @@ class UltraM1Results(unittest.TestCase):
             if row["shape"][0] == 4:
                 self.assertEqual(row["max_diff"], 0)
 
+    def test_projection_drift_on_full_lecture(self):
+        from bench_wide import check_portuguese
+
+        controls = {
+            r["case"]: r
+            for r in rows("ultra-m5/ab.jsonl")
+            if r["variant"] == "q4" and r["mode"] == "stock"
+        }
+        trials = rows("ultra-m5/position.jsonl")
+        self.assertCountEqual(
+            [(r["case"], r["projection"]) for r in trials],
+            [(case, arm) for case in controls for arm in ("stock", "cpu32")],
+        )
+        for r in trials:
+            case = r["case"]
+            ref = controls[case]
+            self.assertEqual(r["audio_sha256"], ref["audio_sha256"])
+            changed = r["projection"] == "cpu32"
+            for field, expected in [
+                ("text_sha256", changed and case is None),
+                ("segments_sha256", changed and case != "pt-5min"),
+            ]:
+                self.assertEqual(r[field] != ref[field], expected)
+            self.assertEqual(r["errors"], ref.get("errors"))
+            if case == "en-ted-ken-robinson":
+                continue
+            if case is None and changed:
+                with self.assertRaisesRegex(ValueError, "Cozinha de Pedra"):
+                    check_portuguese(r["audio_sha256"], case, r, device=r["device"])
+            else:
+                check_portuguese(r["audio_sha256"], case, r, device=r["device"])
+
     def test_matched_m1_replay(self):
         from bench_wide import check_portuguese
 

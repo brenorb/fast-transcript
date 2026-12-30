@@ -54,3 +54,5 @@ The only difference in tensor content is in the precomputed relative attention p
 All 36 [M5 Max Q4 launches](blood/ultra-m5/ab.jsonl) used the file starting with `b24732312c70`. Repacking the same FP16 snapshot on M5 Max reproduced the entire file byte for byte. Run `python3 blood/ultra_fingerprint.py /path/to/ultra-q4-v2/model.safetensors` from the repository root to reproduce the content check without MLX.
 
 [The packer](blood/pack_ultra.py) computes the projection during conversion. This comparison cannot attribute cross-chip transcript differences to that operation. Keep each chip's own Portuguese controls. To isolate the effect, hold the runtime, chip and audio fixed and vary just the projection. Compare both text and segment hashes on the reviewed excerpt and the full lecture.
+
+A [separate M5 Max projection test](blood/ultra-m5/results.md#a-projection-change-that-passed-the-short-test-and-failed-the-lecture) passed the reviewed excerpt and changed two lecture segments. Keep the full lecture guard. The CPU projection in this test differs from both original projections.
