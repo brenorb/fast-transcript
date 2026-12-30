@@ -13,6 +13,31 @@ def rows(filename):
 
 
 class UltraMemoryResults(unittest.TestCase):
+    def test_portuguese_performance_guard(self):
+        from bench_wide import check_portuguese
+
+        refs = {
+            r.get("case"): r for r in rows("ultra-v2.jsonl") if r["variant"] == "q4"
+        }
+        for case in ("pt-15s", "pt-5min", None):
+            row = refs[case]
+            digest = row["audio_sha256"]
+            check_portuguese(digest, case, row)
+            for field in ("text_sha256", "segments_sha256"):
+                # Keep word count and WER unchanged. Timing and punctuation
+                # changes still need review even if the score is identical.
+                changed = dict(row, **{field: "0" * 64})
+                with self.subTest(case=case, field=field):
+                    with self.assertRaisesRegex(ValueError, field):
+                        check_portuguese(digest, None, changed)
+                    if case:
+                        with self.assertRaisesRegex(ValueError, field):
+                            check_portuguese("rewrapped", case, changed)
+        check_portuguese("unrelated", None, {})
+        check_portuguese(
+            refs["en-librispeech-50"]["audio_sha256"], "en-librispeech-50", {}
+        )
+
     def test_parallel_load(self):
         runs = rows("ultra-startup.jsonl")
         self.assertEqual(len(runs), 76)
