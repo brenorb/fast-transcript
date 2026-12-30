@@ -102,6 +102,37 @@ To reproduce, select the app’s `Contents/Helpers/fscript` as `$CLI`, install t
 python3 score.py ../experiments/transcription_benchmarks/datasets/unified-v2/pt-5min.json < build/result.json
 ```
 
+### TinyASR and Whisper on the M1
+
+[All 24 launches](file-models-m1-extended.jsonl) used the signed Blood app's CLI built from `89c00c3`. The benchmark checkout was `acec14c`. The intervening commit added tests, documentation and data only. The M1 had 16 GiB of RAM and ran macOS 26.2 on battery, with Low Power Mode off at the start. Each row includes UTC start time, power source, both revisions, SHA-256 of the runner and CLI, recording hash, transcript and segment hashes, and timing. This is a separate series from the earlier six runs above.
+
+| WAV | Model | Mode | Wall time, median (range) | Audio / wall | Word edits | WER |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| PT 29:47 | tinyasr-pt | Stream | 26.66 s (26.44–28.86) | 67.06× | — | — |
+| PT 29:47 | tinyasr-pt | Batch | 17.90 s (17.79–19.20) | 99.85× | — | — |
+| PT 5:00 | tinyasr-pt | Stream | 4.62 s (4.57–4.92) | 64.99× | 98 | 9.92% |
+| PT 5:00 | tinyasr-pt | Batch | 3.00 s (2.99–3.29) | 100.10× | 80 | 8.10% |
+| TED 18:59 | tinyasr-en | Stream | 16.19 s (16.13–17.69) | 70.34× | 355 | 11.43% |
+| TED 18:59 | tinyasr-en | Batch | 12.06 s (12.03–12.52) | 94.48× | 302 | 9.72% |
+| TED 18:59 | whisper-base.en | Batch | 8.75 s (8.49–9.03) | 130.24× | 318 | 10.24% |
+| TED 18:59 | whisper-small.en | Batch | 26.12 s (25.93–29.63) | 43.62× | 253 | 8.15% |
+
+The TinyASR batch median was about 33% shorter on the full lecture. On the five-minute excerpt it made 18 fewer word edits than streaming. On TED, Whisper base.en finished first and small.en had the fewest edits. TinyASR batch fell between the two on both measures. Each configuration reproduced the same text and timestamps across all three trials.
+
+The Swift app uses streaming for TinyASR and batch for Whisper. To run TinyASR in batch on the CLI, omit `--stream`. The default streaming schedule uses short overlapping chunks for early updates. TinyASR batch uses 120 s chunks with 2 s overlap. Whisper uses its own Metal lane cuts. Compare end-to-end behavior on identical audio. The engines use different internal segmentation.
+
+The runner checked all three original WAV hashes, full input coverage and agreement between final streaming text and saved JSON. The 1,787.58825 s Portuguese lecture has no reviewed transcript. Its duration and final chunk establish coverage only. Word edits use the 988-word reviewed excerpt and 3,106 edited TED caption words. Captions can differ from spoken words.
+
+For each model, warm the local cache with JFK, then time three fresh processes per configuration in rotating order. Wall time includes model loading, media handling, recognition and JSON delivery through exit. It excludes warmup, downloads, scoring and Swift rendering. Each row reports audio duration divided by its own elapsed time. Use the [runner](bench_file_models.py) from `blood/` after building the app. Point `$KIT` at the directory containing the three WAVs and `$BUILD_COMMIT` at the revision used for that app. Set `FSCRIPT_MODELS_HOME` if using a dedicated model cache.
+
+```sh
+CLI="../target/desktop/Fast Transcript Blood.app/Contents/Helpers/fscript"
+for name in tinyasr-pt whisper-base.en whisper-small.en; do
+    "$CLI" models install "$name"
+done
+python3 bench_file_models.py "$KIT" --build-commit "$BUILD_COMMIT" > build/file-models-replay.jsonl
+```
+
 ### Shared models
 
 `fscript models --json` lists the native and SDK models. The Blood CLI reads the same saved choice as the release. Select `--model onnx`, `--model ultra`, `--model redux` or `--model phonon` per invocation. `models set NAME` and `models reset` update the shared preference. Use `FSCRIPT_CONFIG_FILE` to isolate tests. Photon and Phonon use the existing [Python worker](../src/python_worker.py), copied next to the binary by the build. They can reuse the pinned local SDK environments, accept `FSCRIPT_PYTHON_BINARY`, or invoke uv. The worker stays loaded for the job. SDK segment timestamps are interpolated across words for stitching. These estimates are less precise than native word onsets.

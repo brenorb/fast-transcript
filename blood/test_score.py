@@ -10,6 +10,33 @@ from score import word_edits
 
 
 class FileModelMeasurements(unittest.TestCase):
+    def test_bundled_file_engines(self):
+        from bench_file_models import CASES, HASHES
+
+        path = Path(__file__).with_name("file-models-m1-extended.jsonl")
+        rows = [json.loads(line) for line in path.read_text().splitlines()]
+        self.assertEqual(len(rows), 24)
+        for key in ("commit", "checkout", "runner_sha256", "cli_sha256"):
+            self.assertEqual(len({row[key] for row in rows}), 1)
+        for case in CASES:
+            group = [r for r in rows if (r["case"], r["model"], r["stream"]) == case]
+            self.assertEqual([r["trial"] for r in group], [1, 2, 3])
+            for key in ("text_sha256", "segments_sha256"):
+                self.assertEqual(len({r[key] for r in group}), 1)
+        for r in rows:
+            self.assertEqual(r["audio_sha256"], HASHES[r["case"]])
+            self.assertRegex(r["commit"], r"^[0-9a-f]{40}$")
+            self.assertIsNotNone(datetime.fromisoformat(r["started_utc"]).tzinfo)
+            self.assertAlmostEqual(r["audio_s"], r["last_chunk_s"], delta=1 / 16000)
+            self.assertAlmostEqual(r["rtfx"], r["audio_s"] / r["wall_s"])
+            if r["case"] == "cozinha-de-pedra":
+                self.assertNotIn("wer", r)
+                self.assertGreater(r["last_speech_s"], 1780)
+            else:
+                self.assertEqual(r["reference_words"], 3106 if r["case"] == "ted" else 988)
+                self.assertEqual(r["errors"], r["substitutions"] + r["insertions"] + r["deletions"])
+                self.assertAlmostEqual(r["wer"], r["errors"] / r["reference_words"])
+
     def test_stream_trials(self):
         path = Path(__file__).with_name("file-models-m1.jsonl")
         rows = [json.loads(line) for line in path.read_text().splitlines()]

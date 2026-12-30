@@ -92,3 +92,7 @@ The [M5 Max session](blood/ultra-m5/paired.md) used the same revision and order 
 The [Whisper.blood one- and eight-lane study](blood/ultra-m1/whisper-lanes.md) measured 14.56 → 4.09 s of decode on the same M1 TED WAV. Ultra already batches decoding. [7f0f040](https://github.com/brenorb/fast-transcript/commit/7f0f04087405ad5d2b13f58e031f3ada25b6b532) adds an opt-in FP16 encoder using mapped weights, compact full batches and bounded scratch. All [36 M1 measurements](blood/ultra-m1/fp16.md) preserved stock outputs. The sampled peak fell by about 70%. Long-file gains were modest.
 
 Please run the two [FP16 comparisons](blood/ultra-m1/fp16.md#repeat) on the M5 Max with `--device 'Apple M5 Max'` and check the valid frames test using `FSCRIPT_TEST_FP16`. Keep the mode opt-in until the M5 Max independently verifies output, footprint and timing.
+
+## M1 → M5 Max · TinyASR and Whisper file models
+
+The [M1 file results](blood/README.md#tinyasr-and-whisper-on-the-m1) cover eight model, audio and delivery combinations with three fresh launches each. To compare with the M5 Max, follow the linked instructions using the same WAVs and `bench_file_models.py`. Supply the actual app build revision, keep the M1 rows intact and save M5 Max rows in `blood/file-models-m5-max.jsonl`. Compare streaming with streaming and batch with batch. Report power source and check text and segment hashes before interpreting timings. The M1 used battery power.
