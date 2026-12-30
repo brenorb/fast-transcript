@@ -16,6 +16,52 @@ def rows(filename):
 class UltraM1Results(unittest.TestCase):
     commit = "1a7dfef8fb96a6a536a4e82e8cb0cea795602425"
 
+    def test_m1_ted_experiments(self):
+        refs = {
+            r["variant"]: r
+            for r in rows("ultra-m1/trials.jsonl")
+            if r.get("case") == "en-ted-ken-robinson"
+        }
+        for name, count in (("ab", 15), ("unpack", 6)):
+            trials = rows(f"ultra-m1/{name}.jsonl")
+            self.assertEqual(len(trials), count)
+            groups = {}
+            for row in trials:
+                ref = refs[row["variant"]]
+                for field in ("commit", "audio_sha256", "lanes", "text_sha256", "segments_sha256"):
+                    self.assertEqual(row[field], ref[field], field)
+                self.assertEqual(row["modified_worker"], row["mode"] != "stock")
+                self.assertAlmostEqual(row["rtfx"], row["audio_s"] / row["wall_s"])
+                key = row["variant"], row["mode"], row["worker_sha256"]
+                groups.setdefault(key, []).append(row["trial"])
+            for trials in groups.values():
+                self.assertEqual(sorted(trials), [1, 2, 3])
+
+        whisper = rows("ultra-m1/whisper.jsonl")
+        self.assertEqual(len(whisper), 3)
+        for row in whisper:
+            self.assertEqual(row["text_sha256"], refs["whisper-base.en"]["text_sha256"])
+            self.assertGreater(row["encoder_s"], 0)
+            self.assertLess(row["encoder_s"] + row["decoder_s"], row["helper_s"])
+
+        traces = {}
+        for name, count in (("stages", 6), ("tune", 48)):
+            probes = rows(f"ultra-m1/{name}.jsonl")
+            self.assertEqual(len(probes), count)
+            for row in probes:
+                self.assertEqual(row["commit"], self.commit)
+                self.assertEqual(row["audio_s"], 220.86)
+                self.assertEqual(traces.setdefault(row["variant"], row["trace"]), row["trace"])
+        self.assertEqual(set(traces), {"fp16", "q4"})
+
+        projections = rows("ultra-m1/projections.jsonl")
+        self.assertEqual(len(projections), 162)
+        for row in projections:
+            self.assertEqual(row["commit"], self.commit)
+            self.assertGreater(row["wall_s"], 0)
+            if row["shape"][0] == 4:
+                self.assertEqual(row["max_diff"], 0)
+
     def test_matched_m1_runs(self):
         variants = {"fp16", "q4", "whisper-base.en", "whisper-small.en"}
 

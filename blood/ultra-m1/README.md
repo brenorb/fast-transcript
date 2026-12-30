@@ -2,6 +2,8 @@
 
 On the M1, Ultra FP16 transcribed the full Cozinha de Pedra lecture in **19.81 s (90.3× real time)**. Q4 v2 took 22.36 s and cut peak physical memory from 2,091 to 462 MiB. On TED, Whisper.blood base.en finished first on the M1 at **134.3×**, while Ultra FP16 had the fastest median on the M5 Max at **406.2×**. The two M5 Max timing ranges overlap.
 
+The [M1 encoder investigation](encoder.md) breaks down the TED reversal and tests batching, cache limits and Q4 projections.
+
 ## Matched recordings
 
 [40 M1 launches](trials.jsonl) on 2026-12-30, 01:35–01:45 UTC−03:00, at [1a7dfef](https://github.com/brenorb/fast-transcript/commit/1a7dfef8fb96a6a536a4e82e8cb0cea795602425). Each row records the full commit, commit date and trial timestamps. The [M5 Max reference](../ultra-v2.md) used the same inference code and converter through [3512c46](https://github.com/brenorb/fast-transcript/commit/3512c4693575cf3ed88a9fba849d294f1649887a). This series predates the later opt-in Q4 width and startup experiments.
