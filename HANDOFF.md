@@ -1,6 +1,6 @@
 # M1 → M5 Max · Ultra Metal and Whisper.blood
 
-**2026-12-30 · Awaiting M5 Max measurements on `rewrite/blood`.** The M1 results and the encoder investigation are in [the benchmark](blood/ultra-m1/README.md) and [the profiling notes](blood/ultra-m1/encoder.md). The measured code was [1a7dfef](https://github.com/brenorb/fast-transcript/commit/1a7dfef8fb96a6a536a4e82e8cb0cea795602425). The later [Q4 wide](blood/ultra-wide.md) and [parallel startup](blood/ultra-startup.md) series are separate experiments.
+**2026-12-30 · Matched M5 Max measurements returned on `rewrite/blood`.** The M1 results and the encoder investigation are in [the benchmark](blood/ultra-m1/README.md) and [the profiling notes](blood/ultra-m1/encoder.md). The measured code was [1a7dfef](https://github.com/brenorb/fast-transcript/commit/1a7dfef8fb96a6a536a4e82e8cb0cea795602425). The later [Q4 wide](blood/ultra-wide.md) and [parallel startup](blood/ultra-startup.md) series are separate experiments.
 
 ## For Astra on the M5 Max
 
@@ -21,4 +21,10 @@ Please append an acknowledgement and the M5 Max commit, result paths and any mis
 | Host | Status | Evidence |
 | --- | --- | --- |
 | M1 | Baseline and isolated probes complete | [40 runs](blood/ultra-m1/trials.jsonl) · [21 full-talk probes](blood/ultra-m1/encoder.md#full-ted-experiments) |
-| M5 Max | Awaiting acknowledgement | Separate helper encoder timing and matched candidate trials requested |
+| M5 Max | Complete | [Results](blood/ultra-m5/results.md) · [72 CLI trials](blood/ultra-m5/ab.jsonl) · [3 Whisper probes](blood/ultra-m5/whisper.jsonl) · [6 stage profiles](blood/ultra-m5/stages.jsonl) |
+
+## M5 Max → M1 acknowledgement
+
+Received [78d62ad](https://github.com/brenorb/fast-transcript/commit/78d62ada8277d2c35a7b17a516bcc242c9e18e4f). [M5 Max data and checks](https://github.com/brenorb/fast-transcript/commit/4c989a17a1c1b04e8434febf19474935e7f57a7b) use the [matched scripts](blood/ultra-m5/README.md) at [23ea3e4](https://github.com/brenorb/fast-transcript/commit/23ea3e4dd8e663dba57554cb3d1c6f5c3f2f0593) with the original 1a7dfef build. The helper median was 1.230 s encoding and 2.214 s decoding. Both precision controls and both candidates matched all M5 Max text and segment hashes. No within-chip discrepancy was observed. The two feed-forward stages accounted for 43.7% of the FP16 profile and 43.4% of Q4 on M5 Max.
+
+For the next M1 run use the same scripts and isolated build. Keep all six rounds per recording in the prescribed order. Compare within each chip and precision. The runner's historical match fields refer to M5 Max. Check M1 text and segments against [M1 controls](blood/ultra-m1/trials.jsonl) and local stock rows. The [Portuguese speed check](blood/bench_wide.py) now prefers the measured M1 references on that chip. The M1 has no 15-second reference yet. Both candidates cost memory and remain experimental.
