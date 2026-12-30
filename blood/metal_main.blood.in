@@ -8,6 +8,7 @@ priv struct Cue { start_s: f64, end_s: f64, text: str }
 @derive(std.Json)
 priv struct Reply {
     load_s: f64
+    encoder_s: f64
     decoder_s: f64
     ends: Vec<f64>
     segments: Vec<Cue> = []
@@ -32,7 +33,8 @@ priv fn process(args: Vec<str>) -> Reply needs { GpuSys } fails { GpuError } {
     let encoder = Encoder.open(gpu,m,masks,(cuts.len()-1).to_u32())?
     let decoder = Decoder.open(gpu,m,masks,encoder)?
     let tr = run_lanes(gpu,m,mel,encoder,decoder,cuts)?
-    let reply = Reply { load_s:load, decoder_s:tr.times.decode_ns.to_f64()/1e9, ends:[] }
+    let reply = Reply { load_s:load, encoder_s:tr.times.encode_ns.to_f64()/1e9,
+        decoder_s:tr.times.decode_ns.to_f64()/1e9, ends:[] }
     for w in tr.windows { if w.hit_limit { reply.limited += 1 } }
     for lane in tr.lanes {
         reply.ends.push(lane.end.to_f64()/100.0)

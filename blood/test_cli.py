@@ -69,7 +69,12 @@ class Transcription(unittest.TestCase):
         doc = json.loads(run(CLIP, "--model", "whisper-base.en", "--model-dir",
                              os.environ["FSCRIPT_TEST_METAL_MODELS"], "--json", "--stdout"))
         self.assertEqual(doc["model"]["device"], "metal")
-        self.assertEqual(doc["chunks"][0]["batch"]["lane_ends_s"], [11])
+        batch = doc["chunks"][0]["batch"]
+        self.assertEqual(batch["lane_ends_s"], [11])
+        self.assertGreater(batch["encoder_seconds"], 0)
+        self.assertGreater(batch["decoder_seconds"], 0)
+        self.assertLessEqual(batch["encoder_seconds"] + batch["decoder_seconds"],
+                             doc["chunks"][0]["transcribe_seconds"])
         self.assertIn("my fellow americans", doc["text"].lower())
         self.assertEqual(doc["text"], " ".join(s["text"] for s in doc["segments"]))
 

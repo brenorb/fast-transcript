@@ -7,6 +7,7 @@ priv fn whisper(name: str) -> bool {
 @derive(std.Json)
 priv struct MetalReply {
     load_s: f64
+    encoder_s: Option<f64> = .None
     decoder_s: f64
     ends: Vec<f64>
     segments: Vec<Segment>
@@ -25,7 +26,7 @@ priv fn metal_batch(mut r: Transcript, o: Options, pcm: [u8], base: f64, file: s
     if answer.limited > 0 {
         std.sys.Stdio.eprintln("warning: ${answer.limited} Whisper windows hit the token limit, check for repeated or missing speech")
     }
-    let stats = BatchStats { decoder_seconds:answer.decoder_s }
+    let stats = BatchStats { encoder_seconds:answer.encoder_s, decoder_seconds:answer.decoder_s }
     for end in answer.ends { stats.lane_ends_s.push(base+end) }
     let raw = ""
     for s in answer.segments {

@@ -56,12 +56,14 @@ def trial(binary, audio, model, lanes, directory, duration, ends, *, wrapper=())
         assert chunks[0]["start_s"] == 0
         assert all(a["end_s"] == b["start_s"] for a, b in itertools.pairwise(chunks))
         row["decoder_s"] = sum(b["decoder_seconds"] for b in batches)
+        # Older Whisper helpers did not report encoding. Keep that field absent.
+        if model == "ultra" or all("encoder_seconds" in b for b in batches):
+            row["encoder_s"] = sum(b["encoder_seconds"] for b in batches)
         if model == "ultra":
             cuts = [round(end * 16000) for b in batches for end in b["lane_ends_s"]]
             if ends:
                 assert cuts == ends
             assert cuts[-1] == round(duration * 16000)
-            row["encoder_s"] = sum(b["encoder_seconds"] for b in batches)
             steps = [b["lane_steps"] for b in batches]
             assert all(
                 len(v) == len(b["lane_ends_s"]) <= lanes
