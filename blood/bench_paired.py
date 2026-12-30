@@ -27,7 +27,11 @@ WHISPER = {
 }
 
 
-def orders(case):
+def orders(case, fp16_pairs=0):
+    if fp16_pairs:
+        pair = ["fp16", "mapped-fp16"]
+        return [pair[::-1] if i % 2 else pair[:] for i in range(fp16_pairs)]
+
     # Even-sized Williams design. Each arm occupies each slot once and
     # immediately follows every other arm once across the rounds.
     arms = ["q4", "fp16", "compact", "bands"]
@@ -59,6 +63,8 @@ def controls(device, expected):
 
 
 def control_for(label):
+    if label == "mapped-fp16":
+        return "fp16"
     return "q4" if label in ("compact", "bands") else label
 
 
@@ -89,7 +95,8 @@ def validate(row, ref):
 
 def launch(label, weights, cli, audio, seconds, ends=None, *, wrapper=()):
     arm = control_for(label)
-    os.environ["FSCRIPT_ULTRA_WIDE"] = label if label != arm else "0"
+    mode = "fp16" if label == "mapped-fp16" else label
+    os.environ["FSCRIPT_ULTRA_WIDE"] = mode if label != arm else "0"
     model = label if label in WHISPER else "ultra"
     return trial(cli, audio, model, 8, weights.get(arm), seconds, ends, wrapper=wrapper)
 
@@ -103,9 +110,22 @@ def main():
         raise RuntimeError("run with assertions enabled")
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--device", choices=SERIES, required=True)
-    for key in ("ted", "pt", "lecture", "fp16", "q4"):
-        p.add_argument("--" + key, required=True, type=Path)
+    p.add_argument(
+        "--fp16-pairs", type=int, default=0,
+        help="compare original and mapped FP16 in N alternating pairs per supplied WAV",
+    )
+    p.add_argument("--fp16", required=True, type=Path)
+    for key in ("ted", "pt", "lecture", "q4"):
+        p.add_argument("--" + key, type=Path)
     args = p.parse_args()
+    if args.fp16_pairs < 0 or args.fp16_pairs % 2:
+        p.error("use an even number of FP16 pairs")
+    inputs = [(TED, args.ted), (PT, args.pt), (None, args.lecture)]
+    if args.fp16_pairs:
+        if not any(path for _, path in inputs):
+            p.error("supply at least one WAV for the FP16 comparison")
+    elif not args.q4 or not all(path for _, path in inputs):
+        p.error("the full comparison requires --q4, --ted, --pt and --lecture")
     device = subprocess.check_output(
         ["sysctl", "-n", "machdep.cpu.brand_string"], text=True
     ).strip()
@@ -115,8 +135,13 @@ def main():
     worker = build / "ultra_lanes.py"
     if sha(worker) != sha(ROOT / worker.name):
         p.error("rebuild the Ultra worker")
-    weights = {"fp16": args.fp16, "q4": args.q4}
-    for name, layout in (("q4", "ultra-q4-v2"), ("fp16", None)):
+    weights = {"fp16": args.fp16}
+    if args.fp16_pairs:
+        models = {"fp16": models["fp16"]}
+    else:
+        weights["q4"] = args.q4
+    for name in weights:
+        layout = "ultra-q4-v2" if name == "q4" else None
         config = json.loads((weights[name] / "config.json").read_text())
         if config.get("fscript_format") != layout:
             p.error(f"unexpected {name} configuration")
@@ -129,7 +154,9 @@ def main():
         if sha(path) != digest:
             p.error(f"unexpected {name} weights on {device}")
     recordings = {}
-    for case, path in [(TED, args.ted), (PT, args.pt), (None, args.lecture)]:
+    for case, path in inputs:
+        if path is None:
+            continue
         digest = sha(path)
         if digest != refs[case, "q4"]["audio_sha256"]:
             p.error(f"unexpected audio for {case or 'lecture'}")
@@ -149,12 +176,14 @@ def main():
         "device": device,
         "macos": platform.mac_ver()[0],
         "worker_sha256": sha(worker),
+        "runner_sha256": sha(Path(__file__)),
         "cli_sha256": sha(cli),
-        "helper_sha256": sha(build / "fscript-metal"),
         "commit": subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
         ).strip(),
     }
+    if not args.fp16_pairs:
+        meta["helper_sha256"] = sha(build / "fscript-metal")
     os.environ.update(
         UV_OFFLINE="1",
         HF_HUB_OFFLINE="1",
@@ -170,11 +199,11 @@ def main():
         warm = ROOT.parent / "tests/fixtures/jfk.wav"
         with wave.open(str(warm)) as wav:
             seconds = wav.getnframes() / wav.getframerate()
-        for label in orders(TED)[0]:
+        for label in orders(TED, args.fp16_pairs)[0]:
             launch(label, weights, cli, warm, seconds)
         for case, (path, digest, ends, reference) in recordings.items():
             scores = {}
-            for i, order in enumerate(orders(case), 1):
+            for i, order in enumerate(orders(case, args.fp16_pairs), 1):
                 for j, label in enumerate(order, 1):
                     arm = control_for(label)
                     ref = refs[case, arm]

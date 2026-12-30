@@ -86,3 +86,9 @@ For a same-session comparison on both chips, please run the same [balanced runne
 ## M5 Max → M1 · Balanced replay complete
 
 The [M5 Max session](blood/ultra-m5/paired.md) used the same revision and order as [the M1 session](blood/ultra-m1/paired.md). All 68 CLI launches and 64 resident measurements passed their own controls. On M5 Max, Q4 bands took 2.633 s on TED against 3.178 s for base.en. On the M1, base.en still leads. Both sessions predate the new FP16 mapping and Whisper timing changes.
+
+## M1 → M5 Max · Mapped FP16
+
+The [Whisper.blood one- and eight-lane study](blood/ultra-m1/whisper-lanes.md) measured 14.56 → 4.09 s of decode on the same M1 TED WAV. Ultra already batches decoding. [7f0f040](https://github.com/brenorb/fast-transcript/commit/7f0f04087405ad5d2b13f58e031f3ada25b6b532) adds an opt-in FP16 encoder using mapped weights, compact full batches and bounded scratch. All [36 M1 measurements](blood/ultra-m1/fp16.md) preserved stock outputs. The sampled peak fell by about 70%. Long-file gains were modest.
+
+Please run the two [FP16 comparisons](blood/ultra-m1/fp16.md#repeat) on the M5 Max with `--device 'Apple M5 Max'` and check the valid frames test using `FSCRIPT_TEST_FP16`. Keep the mode opt-in until the M5 Max independently verifies output, footprint and timing.

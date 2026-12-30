@@ -157,6 +157,44 @@ class PairedReplay(unittest.TestCase):
                 permutations(arms, 2),
             )
 
+    def test_recorded_fp16_pairs(self):
+        from bench_paired import PT, TED, controls, orders, validate
+
+        refs, weights = controls("Apple M1", "Apple M1")
+        trials = rows("ultra-m1/fp16.jsonl")
+        for series, cases, count in [("all", [TED, PT, None], 4), ("lecture", [None], 6)]:
+            selected = [r for r in trials if r["series"] == series]
+            expected = [
+                (case, i, j, label)
+                for case in cases
+                for i, group in enumerate(orders(case, count), 1)
+                for j, label in enumerate(group, 1)
+            ]
+            self.assertEqual(
+                [(r["case"], r["trial"], r["order"], r["variant"]) for r in selected],
+                expected,
+            )
+            self.assertEqual(len({r["runner_sha256"] for r in selected}), 1)
+        self.assertEqual(len(trials), 36)
+        self.assertEqual(len({r["worker_sha256"] for r in trials}), 1)
+        self.assertEqual(len({r["cli_sha256"] for r in trials}), 1)
+        for r in trials:
+            self.assertEqual(r["commit"], "7f0f04087405ad5d2b13f58e031f3ada25b6b532")
+            self.assertEqual(r["model_sha256"], weights["fp16"])
+            validate(r, refs[r["case"], "fp16"])
+            self.assertAlmostEqual(r["rtfx"], r["audio_s"] / r["wall_s"])
+            self.assertGreater(r["encoder_s"], 0)
+            self.assertLess(datetime.fromisoformat(r["started_at"]),
+                            datetime.fromisoformat(r["finished_at"]))
+
+    def test_fp16_pairs(self):
+        from bench_paired import TED, control_for, orders
+
+        pair = ["fp16", "mapped-fp16"]
+        for case in (TED, None):
+            self.assertEqual(orders(case, 4), [pair, pair[::-1]] * 2)
+        self.assertEqual(control_for("mapped-fp16"), "fp16")
+
     def test_launch_resets_worker_and_selects_weights(self):
         import os
         from unittest.mock import patch
@@ -167,6 +205,7 @@ class PairedReplay(unittest.TestCase):
         with patch.dict(os.environ), patch("bench_paired.trial") as run:
             for label, mode, model, path in (
                 ("bands", "bands", "ultra", "packed"),
+                ("mapped-fp16", "fp16", "ultra", "dense"),
                 ("fp16", "0", "ultra", "dense"),
                 ("compact", "compact", "ultra", "packed"),
                 ("q4", "0", "ultra", "packed"),
