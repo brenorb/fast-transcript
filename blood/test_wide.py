@@ -36,6 +36,34 @@ class WideEncoder(unittest.TestCase):
                 )
                 np.testing.assert_array_equal(np.asarray(actual), expected)
 
+    def test_band_mask(self):
+        import mlx.core as mx
+        import numpy as np
+
+        from ultra_lanes import band_kernel, band_mask, mask_kernel, relative_mask
+
+        old, new = mask_kernel(), band_kernel()
+        rng = np.random.default_rng(175)
+        for t in (313, 354, 375, 376, 388):
+            with self.subTest(frames=t):
+                q = mx.array(
+                    rng.standard_normal((8, 8, t, 128), dtype=np.float32).astype(
+                        np.float16
+                    )
+                )
+                r = mx.array(
+                    rng.standard_normal((2 * t - 1, 1024), dtype=np.float32).astype(
+                        np.float16
+                    )
+                )
+                valid = mx.array(
+                    np.arange(t) < np.linspace(1, t, 8, dtype=int)[:, None]
+                )
+                full = q @ r.reshape(2 * t - 1, 8, 128).transpose(1, 2, 0)
+                expected = relative_mask(full, valid, old)
+                actual = band_mask(q, r, valid, new)
+                np.testing.assert_array_equal(np.asarray(actual), np.asarray(expected))
+
     def test_invalid_mask(self):
         import mlx.core as mx
 
@@ -73,6 +101,11 @@ class WideEncoder(unittest.TestCase):
         os.getenv("FSCRIPT_TEST_Q4"), "set FSCRIPT_TEST_Q4 to the v2 directory"
     )
     def test_compact_encoder(self):
+        for mode in ("compact", "bands"):
+            with self.subTest(mode=mode):
+                self.check_compact(mode)
+
+    def check_compact(self, mode):
         import mlx.core as mx
         import numpy as np
 
@@ -85,10 +118,11 @@ class WideEncoder(unittest.TestCase):
             (root / "ultra_lanes.py").read_bytes(),
             "run ./build.sh first",
         )
-        with patch.dict(os.environ, FSCRIPT_ULTRA_WIDE="compact"):
+        with patch.dict(os.environ, FSCRIPT_ULTRA_WIDE=mode):
             model = load_model("compact_test", build, os.environ["FSCRIPT_TEST_Q4"])
         e = model.encoder
         self.assertTrue(e.wide and e.compact)
+        self.assertEqual(e.bands, mode == "bands")
         rng = np.random.default_rng(2091)
         sec = 16000
         for sizes, expected in [

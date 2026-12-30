@@ -55,7 +55,8 @@ def resident(args, ends, meta):
     cuts = [0, *ends[:8]]
     with wave.open(str(args.audio)) as f:
         pcm = np.frombuffer(f.readframes(cuts[-1]), "<i2").astype(np.float32) / 32768
-    os.environ["FSCRIPT_ULTRA_WIDE"] = "compact" if args.compact else "1"
+    candidate = "bands" if args.bands else "compact" if args.compact else "wide"
+    os.environ["FSCRIPT_ULTRA_WIDE"] = candidate if args.compact else "1"
     engine = model("resident", args.binary.resolve().parent, args.weights)
     if not engine.encoder.wide:
         raise ValueError("expected Ultra Q4 v2 weights")
@@ -91,9 +92,7 @@ def resident(args, ends, meta):
                         {
                             **meta,
                             "trial": i,
-                            "variant": ("compact" if args.compact else "wide")
-                            if wide
-                            else "q4",
+                            "variant": candidate if wide else "q4",
                             "batch_s": cuts[-1] / 16000,
                             "wall_s": end - start,
                             "encoder_s": mid - start,
@@ -133,7 +132,14 @@ def main():
         action="store_true",
         help="compare Q4 schedules with the compact encoder on matched local weights",
     )
+    parser.add_argument(
+        "--bands",
+        action="store_true",
+        help="compare stock, compact and four-band Q4 attention",
+    )
     args = parser.parse_args()
+    if args.bands:
+        args.compact = True
     if args.compact and args.parallel_load:
         parser.error("compare only one change at a time")
     if args.parallel_load and args.resident:
@@ -150,6 +156,8 @@ def main():
     case = None
     candidate = "parallel" if args.parallel_load else "wide"
     arms = ["q4", "wide", "compact"] if args.compact else ["q4", candidate]
+    if args.bands:
+        arms = ["q4", "compact", "bands"]
     if args.manifest:
         manifest = json.loads(args.manifest.read_text())
         case = manifest["case"]
@@ -194,7 +202,9 @@ def main():
                 stats = Path(td) / f"{i}-{label}"
                 model = label if label.startswith("whisper-") else "ultra"
                 os.environ["FSCRIPT_ULTRA_WIDE"] = (
-                    "compact" if label == "compact" else str(int(label == "wide"))
+                    label
+                    if label in ("compact", "bands")
+                    else str(int(label == "wide"))
                 )
                 os.environ["FSCRIPT_ULTRA_PARALLEL_LOAD"] = str(
                     int(label == "parallel")

@@ -169,6 +169,49 @@ def mapped_weights(path):
     return weights
 
 
+def band_kernel():
+    # Each of four query bands has its own slice of relative offsets.
+    return mx.fast.metal_kernel(
+        name="band_mask",
+        input_names=["scores", "valid"],
+        output_names=["mask"],
+        source="""
+        const uint j = thread_position_in_grid.x;
+        const uint i = thread_position_in_grid.y;
+        const uint h = thread_position_in_grid.z;
+        const uint t = valid_shape[1], width = scores_shape[3];
+        const uint row = h * 4 * width + i;
+        const uint offset = width - 1 - (i % width) + j;
+        mask[(h * t + i) * t + j] = valid[(h / 8) * t + j]
+            ? scores[row * (width + t - 1) + offset] * half(0.08838834764831845)
+            : -INFINITY;
+        """,
+    )
+
+
+def band_mask(queries, relative, valid, kernel):
+    """Compute all t keys per query while skipping unused relative offsets."""
+    b, t = valid.shape
+    width = (t + 3) // 4
+    pad = 4 * width - t
+    if pad:
+        queries = mx.pad(queries, ((0, 0), (0, 0), (0, pad), (0, 0)))
+        relative = mx.pad(relative, ((pad, 0), (0, 0)))
+    # Query i uses [t-1-i, 2*t-1-i). A band of consecutive queries
+    # therefore needs t+width-1 offsets, starting earlier for later bands.
+    windows = mx.as_strided(
+        relative, (4, t + width - 1, 8, 128), (1024 * width, 1024, 128, 1)
+    )
+    scores = queries.reshape(b, 8, 4, width, 128) @ windows[::-1].transpose(2, 0, 3, 1)
+    return kernel(
+        inputs=[scores, valid],
+        grid=(t, t, b * 8),
+        threadgroup=(32, 8, 1),
+        output_shapes=[(b, 8, t, t)],
+        output_dtypes=[mx.float16],
+    )[0]
+
+
 def mask_kernel():
     # Score rows have 2*t-1 entries centered on t-1. The scale is 1/sqrt(128).
     return mx.fast.metal_kernel(
@@ -235,10 +278,11 @@ class Encoder:
     def __init__(self, weights, packed, precomputed):
         self.packed = packed
         schedule = os.environ.get("FSCRIPT_ULTRA_WIDE")
-        self.wide = precomputed and schedule in ("1", "compact")
-        self.compact = precomputed and schedule == "compact"
+        self.compact = precomputed and schedule in ("compact", "bands")
+        self.wide = self.compact or (precomputed and schedule == "1")
+        self.bands = precomputed and schedule == "bands"
         if self.wide:
-            self.mask = mask_kernel()
+            self.mask = band_kernel() if self.bands else mask_kernel()
             self.activation = mx.compile(silu, shapeless=True)
             self.residual = mx.compile(residual, shapeless=True)
         self.window = mx.array(np.pad(np.hanning(400), 56), mx.float32)
@@ -458,21 +502,27 @@ class Encoder:
             qkv = rows.expand(qkv)
         qkv = qkv.reshape(b, t, 3, 8, 128).transpose(2, 0, 3, 1, 4)
         q, k, v = (qkv[i] for i in range(3))
-        rel = relative.reshape(2 * t - 1, 8, 128).transpose(1, 2, 0)
-        scores = (q + w["self_attn.bias_v"][:, None, :]) @ rel
-        # For query i and key j, use relative position i-j.
-        if wide:
-            mask = relative_mask(scores, valid, self.mask)
+        queries = q + w["self_attn.bias_v"][:, None, :]
+        if rows is not None and self.bands:
+            mask = band_mask(queries, relative, valid, self.mask)
         else:
-            shifted = mx.as_strided(
-                scores,
-                (b, 8, t, t),
-                (8 * t * (2 * t - 1), t * (2 * t - 1), 2 * t - 2, 1),
-                t - 1,
-            )
-            mask = mx.where(
-                valid[:, None, None, :], shifted * (128**-0.5), -float("inf")
-            )
+            rel = relative.reshape(2 * t - 1, 8, 128).transpose(1, 2, 0)
+            scores = queries @ rel
+            # For query i and key j, use relative position i-j.
+            if wide:
+                mask = relative_mask(scores, valid, self.mask)
+            else:
+                shifted = mx.as_strided(
+                    scores,
+                    (b, 8, t, t),
+                    (8 * t * (2 * t - 1), t * (2 * t - 1), 2 * t - 2, 1),
+                    t - 1,
+                )
+                mask = mx.where(
+                    valid[:, None, None, :], shifted * (128**-0.5), -float("inf")
+                )
+            del rel, scores
+        del queries
         y = mx.fast.scaled_dot_product_attention(
             q + w["self_attn.bias_u"][:, None, :], k, v, scale=128**-0.5, mask=mask
         )
@@ -481,7 +531,7 @@ class Encoder:
             y = rows.pack(y)
         x = submit(x + linear(y, "self_attn.o_proj.weight"), boundary=True)
         if rows is not None:
-            del qkv, q, k, v, rel, scores, mask, y
+            del qkv, q, k, v, mask, y
         left, right = mx.split(
             linear(norm(x, "conv"), "conv.pointwise_conv1.weight"), 2, axis=-1
         )
