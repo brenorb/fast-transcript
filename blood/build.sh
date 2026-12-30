@@ -5,7 +5,7 @@ if [ -x ../target/blood-toolchain/blood ]; then
     export PATH="$PWD/../target/blood-toolchain:$PATH"
 fi
 mkdir -p build/lib
-cp model.sh build/model.sh
+cp model.sh install-model.sh build/
 cp ../src/python_worker.py ultra_lanes.py ultra.metal build/
 c++ -mmacosx-version-min=15.0 -O3 -std=c++17 -fobjc-arc -dynamiclib ultra.mm \
     -framework Foundation -framework Metal -o build/lib/libultra.dylib

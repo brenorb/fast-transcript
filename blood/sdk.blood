@@ -37,6 +37,20 @@ priv fn worker_repo(o: Options) -> str {
 
 priv fn start_worker(o: Options, root: str, mut r: Transcript) -> std.sys.IoChild
     needs { std.sys.Process, std.sys.Env, std.sys.Fs } fails { std.sys.IoError, Problem } {
+    if tiny(o.model) {
+        let dir = if o.dir.is_empty() { file_dir(o.model,root)? } else { o.dir.clone() }
+        let state = availability(o.model,root,dir)?
+        check_helper(o.model,state)?
+        if state != "installed" { fail Problem { message:"missing TinyASR weights, run fscript models install ${o.model} or pass --model-dir" } }
+        let cmd = std.sys.command("$root/fscript-tinyasr")
+        cmd.args = [dir.clone(),o.model[8..o.model.len()].clone()]
+        let process = std.sys.spawn_io(cmd,std.sys.SpawnOptions {
+            stdin:.Pipe, stdout:.Capture, stderr:.Inherit, own_group:true, reset_sigpipe:true,
+        })?
+        errdefer process.abort()
+        ready_worker(mut process,mut r,o)?
+        return move process
+    }
     let photon = o.model != "phonon-2"
     let repo = worker_repo(o)
     let revision = match o.model {
@@ -89,6 +103,11 @@ priv fn ready_worker(mut process: std.sys.IoChild, mut r: Transcript, o: Options
     if !hello.ready { fail Problem { message:"model worker is not ready" } }
     r.model_dir = hello.model_dir.clone()
     r.load_seconds = hello.load_seconds
+    if tiny(o.model) {
+        r.model = Metadata { name:o.model.clone(), runtime:"tinyasr", device:hello.device.clone(),
+            source_url:"https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84" }
+        return
+    }
     r.model = Metadata { name:o.model.clone(), runtime:if o.lanes > 0 { "ultra-metal" } else if photon { "photon" } else { "phonon" },
                          device:hello.device.clone(), source_url:"https://huggingface.co/$repo" }
 }

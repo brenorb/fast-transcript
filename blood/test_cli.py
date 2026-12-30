@@ -89,6 +89,57 @@ class Transcription(unittest.TestCase):
             self.assertEqual(models("get")["effective_model"], "parakeet-ultra")
             self.assertIsNone(models("reset")["saved_default"])
 
+    def test_file_catalog(self):
+        with tempfile.TemporaryDirectory() as folder:
+            config = Path(folder) / "default.json"
+            env = dict(os.environ, FSCRIPT_CONFIG_FILE=str(config), FSCRIPT_MODELS_HOME=folder)
+            env.pop("FSCRIPT_MODEL_DIR", None)
+            def invoke(*args, ok=True):
+                p = subprocess.run([CLI, *args], env=env, text=True, capture_output=True, timeout=30)
+                self.assertEqual(p.returncode == 0, ok, p.stderr)
+                return p.stdout if ok else p.stderr
+            def catalog():
+                return {m["name"]: m for m in json.loads(invoke("models", "--json"))["models"]}
+            invoke("models", "set", "ultra")
+            before = config.read_bytes()
+            items = catalog()
+            self.assertEqual({m["language"] for m in items.values() if m["runtime"] == "tinyasr"},
+                             {"pt", "en", "es", "it"})
+            self.assertTrue(items["whisper-base.en"]["batch_only"])
+            self.assertFalse(items["tinyasr-pt"]["batch_only"])
+            self.assertFalse((Path(folder) / "tinyasr").exists())
+            invoke("models", "set", "tinyasr-pt", ok=False)
+            invoke("models", "install", "../invalid", ok=False)
+            invoke(CLIP, "--model", "tinyasr-pt", "--device", "mps", ok=False)
+            self.assertEqual(config.read_bytes(), before)
+            if items["tinyasr-pt"]["availability"] == "download":
+                pack = Path(folder) / "tinyasr"
+                pack.mkdir()
+                (pack / "en-es-it-pt.tzf").touch()
+                self.assertEqual(catalog()["tinyasr-pt"]["availability"], "download")
+                (pack / "silero_vad.onnx").touch()
+                invoke("models", "set", "tinyasr-pt")
+                self.assertEqual(json.loads(config.read_text()),
+                                 {"model": "parakeet-ultra", "file_model": "tinyasr-pt"})
+                self.assertEqual(catalog()["tinyasr-it"]["availability"], "installed")
+                self.assertEqual(invoke("models", "get").strip(), "tinyasr-pt")
+                invoke("models", "set", "onnx")
+                self.assertNotIn("file_model", json.loads(config.read_text()))
+            config.write_text(json.dumps({"model": "parakeet-ultra", "file_model": "whisper-base.en"}))
+            for flags in (["--stream"], ["--chunk", "30"], ["--overlap", "1"]):
+                self.assertIn("batch", invoke(CLIP, *flags, ok=False))
+
+    @unittest.skipUnless(os.environ.get("FSCRIPT_TEST_TINYASR"), "optional TinyASR weights")
+    def test_tinyasr(self):
+        args = [CLIP, "--model", "tinyasr-en", "--model-dir", os.environ["FSCRIPT_TEST_TINYASR"], "--json"]
+        doc = json.loads(run(*args, "--stdout"))
+        self.assertEqual(doc["model"]["runtime"], "tinyasr")
+        self.assertIn("fellow americans", doc["text"].lower())
+        self.assertTrue(all(0 <= s["start_s"] <= s["end_s"] <= 11 for s in doc["segments"]))
+        events = [json.loads(line) for line in run(*args, "--stream").splitlines()]
+        self.assertEqual(events[-1]["type"], "completed")
+        self.assertIn("country", events[-1]["data"]["result"]["text"].lower())
+
     def test_stream_failure(self):
         out = run("/does/not/exist.wav", "--stream", "--json", ok=False)
         events = [json.loads(line) for line in out.splitlines()]

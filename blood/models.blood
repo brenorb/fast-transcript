@@ -1,12 +1,68 @@
 namespace fscript
 
 @derive(std.Json)
-priv struct Saved { model: str }
+priv struct Saved {
+    model: str
+    @std.Json(omit_empty) file_model: str = ""
+}
 
 @derive(std.Json)
-priv struct Preset { name: str, runtime: str, advice: str }
+priv struct Preset {
+    name: str
+    runtime: str
+    advice: str
+    title: str = ""
+    language: str = ""
+    availability: str = "managed"
+    download_mb: u64 = 0
+    file_only: bool = false
+    batch_only: bool = false
+}
+
+priv fn file_presets() -> Vec<Preset> {
+    let items: Vec<Preset> = []
+    for lang in ["pt","en","es","it"] {
+        items.push(Preset { name:"tinyasr-$lang", runtime:"tinyasr", title:"TinyASR", language:lang.clone(),
+            advice:"CPU · one download for Portuguese, English, Spanish and Italian", download_mb:34, file_only:true })
+    }
+    for size in ["base","small"] {
+        items.push(Preset { name:"whisper-$size.en", runtime:"whisper.blood", title:"Whisper $size", language:"en",
+            advice:"Metal · English only · text appears when the file finishes", download_mb:if size == "base" { 148 } else { 488 },
+            file_only:true, batch_only:true })
+    }
+    items
+}
+
+priv fn tiny(name: str) -> bool { name.starts_with("tinyasr-") }
+
+priv fn file_dir(name: str, root: str) -> str needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let cache = std.sys.Env.var("FSCRIPT_MODELS_HOME") ?? "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support/fast-transcript/models"
+    if tiny(name) { return "$cache/tinyasr" }
+    let file = "ggml-${name[8..name.len()]}.bin"
+    if std.sys.Fs.exists("$root/whisper-models/$file")? { return "$root/whisper-models" }
+    "$cache/whisper-models"
+}
+
+priv fn availability(name: str, root: str, dir: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let helper = if tiny(name) { "fscript-tinyasr" } else { "fscript-metal" }
+    if !std.sys.Fs.exists("$root/$helper")? { return "unavailable" }
+    let installed = if tiny(name) {
+        std.sys.Fs.exists("$dir/en-es-it-pt.tzf")? && std.sys.Fs.exists("$dir/silero_vad.onnx")?
+    } else {
+        std.sys.Fs.exists("$dir/ggml-${name[8..name.len()]}.bin")?
+    }
+    if installed { "installed" } else { "download" }
+}
+
+priv fn check_helper(name: str, state: str) fails { Problem } {
+    if state == "unavailable" {
+        let build = if tiny(name) { "./build-tinyasr.sh" } else { "./build-metal.sh" }
+        fail Problem { message:"missing helper for $name, run $build" }
+    }
+}
 
 priv fn canonical(name: str) -> str fails { Problem } {
+    for preset in file_presets() { if name == preset.name { return name.clone() } }
     match name {
         "onnx" | "default" | "parakeet-v3-int8" => "parakeet-v3-int8",
         "redux" | "parakeet-redux" => "parakeet-redux",
@@ -20,17 +76,24 @@ priv fn settings() -> str needs { std.sys.Env } {
     std.sys.Env.var("FSCRIPT_CONFIG_FILE") ?? "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support/fast-transcript/default-model.json"
 }
 
-priv fn preference() -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, Problem, std.Malformed } {
+priv fn read_saved() -> Saved needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, Problem, std.Malformed } {
     let file = settings()
-    if !std.sys.Fs.exists(file)? { return "" }
+    if !std.sys.Fs.exists(file)? { return Saved { model:"" } }
     let contents = std.sys.Fs.read_text(file)?
     let saved = std.json.decode<Saved>(contents) catch {
         std.json.Bad { .. } => fail Problem { message:"invalid model settings, run fscript models reset" },
     }
+    saved
+}
+
+priv fn preference() -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, Problem, std.Malformed } {
+    let saved = read_saved()?
+    if !saved.file_model.is_empty() { return canonical(saved.file_model)? }
+    if saved.model.is_empty() { return "" }
     canonical(saved.model)?
 }
 
-priv fn models(args: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
+priv fn models(args: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process }
     fails { std.sys.IoError, Problem, std.Malformed } {
     let all: Vec<Preset> = [
         Preset { name:"parakeet-v3-int8", runtime:"onnx", advice:"Native CPU transcription with INT8 weights" },
@@ -50,14 +113,39 @@ priv fn models(args: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
     }
     let n: u64 = if fields[0] == "models" && fields.len() > 1 { 2 } else { 1 }
     let file = settings()
-    if op == "set" && fields.len() == n+1 {
-        let value = Saved { model:canonical(fields[n])? }
-        std.sys.Fs.make_dir_all(std.path.parent(file) ?? ".")?
-        std.sys.Fs.write_atomic(file,std.json.encode(value))?
+    let root = std.path.parent(std.sys.Process.self_path()?) ?? "."
+    if (op == "set" || op == "install") && fields.len() == n+1 {
+        let name = canonical(fields[n])?
+        let value = Saved { model:name.clone() }
+        if tiny(name) || whisper(name) {
+            let dir = file_dir(name,root)?
+            let state = availability(name,root,dir)?
+            check_helper(name,state)?
+            if op == "install" {
+                let _ = execute("/bin/sh",["$root/install-model.sh",name.clone(),dir.clone()])?
+            } else {
+                if state != "installed" { fail Problem { message:"run fscript models install $name first" } }
+                // The platform companion reads only the general model.
+                let shared = read_saved()?.model
+                value.model = if shared.is_empty() { "parakeet-v3-int8" } else { shared.clone() }
+                value.file_model = name.clone()
+            }
+        } else if op == "install" {
+            fail Problem { message:"$name is managed on first use" }
+        }
+        if op == "set" {
+            std.sys.Fs.make_dir_all(std.path.parent(file) ?? ".")?
+            std.sys.Fs.write_atomic(file,std.json.encode(value))?
+        }
     } else if op == "reset" && fields.len() == n {
         if std.sys.Fs.exists(file)? { std.sys.Fs.remove(file)? }
     } else if (op != "list" && op != "get") || fields.len() != n {
-        fail Problem { message:"usage: fscript models [get | set NAME | reset] [--json]" }
+        fail Problem { message:"usage: fscript models [get | install NAME | set NAME | reset] [--json]" }
+    }
+    for item in file_presets() {
+        let preset = item.clone()
+        preset.availability = availability(item.name,root,file_dir(item.name,root)?)?
+        all.push(preset)
     }
     let pref = preference()?
     let effective = if pref.is_empty() { "parakeet-v3-int8" } else { pref.clone() }
@@ -65,9 +153,10 @@ priv fn models(args: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
         let saved = if pref.is_empty() { "null" } else { std.json.encode(pref) }
         std.sys.Stdio.write_out("{\"version\":1,\"saved_default\":$saved,\"effective_model\":${std.json.encode(effective)},\"environment_override\":null,\"models\":${std.json.encode(all)}}\n")?
     } else if op == "list" {
-        for m in all { std.sys.Stdio.write_out("${m.name}  ${m.advice}\n")? }
+        for m in all { std.sys.Stdio.write_out("${m.name}  [${m.availability}]  ${m.advice}\n")? }
     } else if op == "get" || !(args.contains("-q") || args.contains("--quiet")) {
-        std.sys.Stdio.write_out("$effective\n")?
+        let result = if op == "install" { fields[n].clone() } else { effective.clone() }
+        std.sys.Stdio.write_out("$result\n")?
     }
 }
 

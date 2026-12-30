@@ -33,7 +33,7 @@ priv fn run(o: Options, mut seq: u64) needs { std.sys.Stdio, std.sys.Fs, std.sys
     }
     if whisper(o.model) {
         let file = "ggml-${o.model[8..o.model.len()]}.bin"
-        r.model_dir = if o.dir.is_empty() { "$root/whisper-models" } else { o.dir.clone() }
+        r.model_dir = if o.dir.is_empty() { file_dir(o.model,root)? } else { o.dir.clone() }
         if !std.sys.Fs.exists("$root/fscript-metal")? || !std.sys.Fs.exists("${r.model_dir}/$file")? {
             fail Problem { message:"missing Metal helper or $file, run ./build-metal.sh ${o.model[8..o.model.len()]} or pass --model-dir" }
         }
@@ -79,7 +79,7 @@ priv fn help() -> str {
     """
 Fast Transcript • Blood edition
 Usage: fscript INPUT [OUTPUT] [OPTIONS]
-       fscript models [get | set NAME | reset] [--json]
+       fscript models [get | install NAME | set NAME | reset] [--json]
        fscript export TRANSCRIPT.json --format srt --stdout
 
   --text[=plain|compact|timestamps]  --json  --srt  --vtt
@@ -90,7 +90,8 @@ Usage: fscript INPUT [OUTPUT] [OPTIONS]
   --model onnx|ultra|redux|phonon --device auto|cpu|mps|mlx|cuda
   --diarize coreml|lseend-dihard3  -n SPEAKERS  -t THRESHOLD
   --model whisper-base.en|whisper-small.en   English Metal batch only (8 lanes)
-  --model-dir PATH      local Parakeet bundle or directory of ggml-*.en.bin
+  --model tinyasr-pt|tinyasr-en|tinyasr-es|tinyasr-it   CPU, one shared pack
+  --model-dir PATH      local model bundle for the selected runtime
   --stdout | -o PATH    '-' for stdin or stdout
   --quiet  --raw  --no-diarization
 
@@ -117,6 +118,12 @@ pub fn main() -> u8 {
                 if o.model.is_empty() && !o.export_only {
                     let saved = if !o.dir.is_empty() || std.sys.Env.var("FSCRIPT_MODEL_DIR").is_some() { "" } else { preference()? }
                     o.model = if saved.is_empty() { "parakeet-v3-int8" } else { saved.clone() }
+                }
+                if (o.lanes > 0 || whisper(o.model)) && (o.stream || o.export_only || o.explicit_chunk || o.explicit_overlap) {
+                    fail Problem { message:"lane decoding requires batch transcription with automatic chunking" }
+                }
+                if tiny(o.model) && o.device != "auto" && o.device != "cpu" {
+                    fail Problem { message:"TinyASR expects cpu or auto" }
                 }
                 if o.model == "parakeet-v3-int8" && o.device != "auto" && o.device != "cpu" {
                     fail Problem { message: "ONNX expects cpu or auto" }

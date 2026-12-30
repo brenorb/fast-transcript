@@ -23,20 +23,9 @@ cd "$stage/src"
 blood check
 blood build --release -o "$dest/fscript-metal"
 
-# Download only when a model was explicitly requested at setup.
-case "${1:-}" in
-    "") exit 0 ;;
-    base.en) sha=a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002 ;;
-    small.en) sha=c6138d6d58ecc8322097e0f987c32f1be8bb0a18532a3f88f734d1bbf9c41e5d ;;
-    *) echo 'usage: ./build-metal.sh [base.en|small.en]' >&2; exit 1 ;;
-esac
-mkdir -p "$dest/whisper-models"
-file="ggml-$1.bin"
-target="$dest/whisper-models/$file"
-if [ ! -f "$target" ]; then
-    curl -fL --retry 3 -o "$stage/$file" "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$file"
-    echo "$sha  $stage/$file" | shasum -a 256 -c -
-    mv "$stage/$file" "$target"
-else
-    echo "$sha  $target" | shasum -a 256 -c -
+if [ -n "${1:-}" ]; then
+    case "$1" in
+        base.en|small.en) /bin/sh "$dest/../install-model.sh" "whisper-$1" "$dest/whisper-models" ;;
+        *) echo 'usage: ./build-metal.sh [base.en|small.en]' >&2; exit 1 ;;
+    esac
 fi

@@ -24,7 +24,7 @@ Batch inference defaults to 120 s chunks with 2 s overlap. Streaming opens with 
 
 ## Experimental lane decoding
 
-For batch transcription on Apple silicon, choose one of these paths. They keep the existing media handling, source offsets, exports and optional speaker alignment. The ordinary ONNX command still uses 120 s chunks and 2 s overlap. The default Ultra command still uses Photon. Streaming, saved model preferences and the desktop controls are unchanged. See the [measurements and accuracy tradeoffs](lanes.md) before using the experimental paths.
+For batch transcription on Apple silicon, choose one of these paths. They keep the existing media handling, source offsets, exports and optional speaker alignment. The ordinary ONNX command still uses 120 s chunks and 2 s overlap. The default Ultra command still uses Photon. The Whisper presets support batch transcription only. See the [measurements and accuracy tradeoffs](lanes.md) before using the experimental paths.
 
 ```sh
 ./build.sh
@@ -54,13 +54,37 @@ The experimental `FSCRIPT_ULTRA_WIDE=compact` schedule skips padded frames in fr
 
 For Ultra, `./build.sh` builds the driver and copies the worker and shader. Keep `build/lib/libultra.dylib`, `build/ultra_lanes.py` and `build/ultra.metal` with the CLI. Install uv for the pinned Python 3.12 environment. An explicit `FSCRIPT_PYTHON_BINARY` must provide MLX 0.33.0, NumPy 2.5.5, tokenizers 0.23.3 and huggingface-hub 2.8.0. The first use can download packages and the [pinned Ultra snapshot](https://huggingface.co/moondream/parakeet-ultra/tree/510e6f5a1c4619f39c72b083c091476935734e65). To use local weights, pass `--model-dir DIR` containing config.json, tokenizer.json and model.safetensors. Use the default device, `mlx` or `mps` for lane mode. All select the Metal backend.
 
-Use `./build-metal.sh small.en` and `--model whisper-small.en` for the larger English model. Setup compiles the pinned revision and verifies the requested model by SHA-256 in `build/whisper-models`. For offline setup, set `WHISPER_BLOOD_SOURCE` to a local Git checkout containing that revision, run `./build-metal.sh` with no argument and supply `--model-dir DIR` containing `ggml-base.en.bin` or `ggml-small.en.bin` at runtime. Keep the helper, license and third-party notices together. The two English choices are per-invocation only, so they cannot become the shared default for the release CLI.
+Use `./build-metal.sh small.en` and `--model whisper-small.en` for the larger English model. Setup compiles the pinned revision and verifies the requested model by SHA-256 in `build/whisper-models`. For offline setup, set `WHISPER_BLOOD_SOURCE` to a local Git checkout containing that revision, run `./build-metal.sh` with no argument and supply `--model-dir DIR` containing `ggml-base.en.bin` or `ggml-small.en.bin` at runtime. Keep the helper, license and third-party notices together. Both English choices can be saved for Blood file transcription.
 
 Ultra lane mode starts loading the model while FFmpeg fills the first PCM buffer. During inference Blood reads up to one batch ahead, reusing the same buffer and waiting for the current reply before replacing its WAV. Its batch time includes any wait for that read. The command still checks the media process exit status and discards incomplete results on failure.
 
 Lane mode sets its own chunk sizes without overlap. It rejects streaming, explicit chunk/overlap overrides and the Redux and Phonon models. Each JSON chunk covers one batch. Its `batch` field records source-relative lane ends and total decoder time, with `joint_calls` counting Parakeet joint evaluations (zero on Whisper). Ultra records `encoder_seconds` and actual per-lane decision counts in `lane_steps`. Its `joint_calls` includes padding to 16 steps per GPU submission. Whisper boundaries are in 10 ms frames. Chunk ends retain the complete sample duration. All model loads are included in `load_seconds`, including repeated helper starts on long inputs. Use CLI wall time for comparisons including FFmpeg and shutdown.
 
 ## Models and desktop
+
+### Optional file models
+
+```sh
+./build.sh
+./build-tinyasr.sh                     # Rust 1.89+, Git, no model download
+./build/fscript models install tinyasr-pt
+./build/fscript models set tinyasr-pt
+./build/fscript aula.wav --stream --json
+./build/fscript talk.wav --model tinyasr-en --text --stdout
+./build-metal.sh
+./build/fscript models install whisper-base.en
+./build/fscript models set whisper-base.en
+./build/fscript talk.wav --json --stdout
+./build/fscript models reset
+```
+
+[TinyASR](https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84) runs on CPU in a local Rust helper. Select the spoken language explicitly with `tinyasr-pt`, `tinyasr-en`, `tinyasr-es` or `tinyasr-it`. All four share one INT4 pack and its voice detector (34 MB download). Keep the Apache license with the helper. The worker keeps weights resident across chunks, returning timestamped words to the existing file and JSONL pipelines. For offline use pass `--model-dir` with `en-es-it-pt.tzf` and `silero_vad.onnx`.
+
+`models` only inspects local files. Each optional entry reports its runtime, language, download size in decimal MB, file and batch restrictions, and availability. `unavailable` means the helper needs building. `download` means weights are missing. `installed` means the helper and files are present. Existing `managed` presets retain their first-use setup. `models install NAME` verifies SHA-256 before replacing each asset, without changing preferences. The cache defaults to `~/Library/Application Support/fast-transcript/models`, overridable for these downloads via `FSCRIPT_MODELS_HOME`. The CLI also recognizes existing `build/whisper-models` weights.
+
+`models set` writes a file-only choice in `file_model` alongside the previous general `model` for the release CLI, meetings and dictation. Choosing a general preset clears the file override. Reset clears both. An explicit `--model` wins. A standalone `--model-dir` or `FSCRIPT_MODEL_DIR` still selects the ONNX bundle. Use `FSCRIPT_TEST_TINYASR="$PWD/build/test-models/tinyasr" python3 -m unittest test_cli.Transcription.test_tinyasr` with an extracted pack to test both batch and streaming.
+
+### Shared models
 
 `fscript models --json` lists the native and SDK models. The Blood CLI reads the same saved choice as the release. Select `--model onnx`, `--model ultra`, `--model redux` or `--model phonon` per invocation. `models set NAME` and `models reset` update the shared preference. Use `FSCRIPT_CONFIG_FILE` to isolate tests. Photon and Phonon use the existing [Python worker](../src/python_worker.py), copied next to the binary by the build. They can reuse the pinned local SDK environments, accept `FSCRIPT_PYTHON_BINARY`, or invoke uv. The worker stays loaded for the job. SDK segment timestamps are interpolated across words for stitching. These estimates are less precise than native word onsets.
 

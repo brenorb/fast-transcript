@@ -99,7 +99,7 @@ priv fn options(args: Vec<str>) -> Options fails { Problem } {
                     "--output" | "-o" => { o.output = v.clone() },
                     "--model-dir" => { o.dir = v.clone() },
                     "--model" => {
-                        o.model = if whisper(v) { v.clone() } else { canonical(v)? }
+                        o.model = canonical(v)?
                     },
                     "--device" => {
                         if v != "cpu" && v != "auto" && v != "mps" && v != "mlx" && v != "cuda" {
@@ -143,9 +143,6 @@ priv fn options(args: Vec<str>) -> Options fails { Problem } {
     if o.input.is_empty() { fail Problem { message: "expected a recording" } }
     if o.last > 0.0 && range_given || o.end > 0.0 && o.end <= o.start {
         fail Problem { message: "invalid start, end or last combination" }
-    }
-    if (o.lanes > 0 || whisper(o.model)) && (o.stream || o.export_only || o.explicit_chunk || o.explicit_overlap) {
-        fail Problem { message:"lane decoding requires batch transcription with automatic chunking" }
     }
     if o.stream && (o.export_only || o.format == "vtt" || o.format == "srt") {
         fail Problem { message: "stream expects audio input with text or JSON output" }
