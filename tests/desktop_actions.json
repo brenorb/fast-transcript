@@ -47,7 +47,11 @@
     "name": "Set or reset the speech model",
     "gui": [
       "SourceControls Button {workspace.chooseModel(model.name)}",
-      "SourceControls Button workspace.resetModel"
+      "SourceControls Button workspace.resetModel",
+      "Workspace Group.managed",
+      "Workspace Group.installed",
+      "Workspace Group.download",
+      "Workspace Group.unavailable"
     ],
     "cli": [
       "models --json",

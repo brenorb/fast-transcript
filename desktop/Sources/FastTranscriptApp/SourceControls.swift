@@ -58,15 +58,25 @@ struct ModelMenu: View {
     var body: some View {
         Menu {
             if let models = workspace.models {
-                ForEach(models.models) { model in
-                    Button {
-                        workspace.chooseModel(model.name)
-                    } label: {
-                        if model.name == (models.saved_default ?? models.models.first?.name) {
-                            Label(model.name, systemImage: "checkmark")
-                        } else { Text(model.name) }
+                ForEach(ModelCatalog.Group.allCases, id: \.self) { group in
+                    let choices = models.models.filter { $0.group == group }
+                    if !choices.isEmpty {
+                        Section(group.rawValue) {
+                            ForEach(choices) { model in
+                                Button {
+                                    workspace.chooseModel(model.name)
+                                } label: {
+                                    if model.name == models.effective_model {
+                                        Label(model.menuLabel, systemImage: "checkmark")
+                                    } else if group == .download {
+                                        Label(model.menuLabel, systemImage: "arrow.down.circle")
+                                    } else { Text(model.menuLabel) }
+                                }
+                                .help(model.advice)
+                                .disabled(group == .unavailable)
+                            }
+                        }
                     }
-                    .help(model.advice)
                 }
                 if models.environment_override != nil {
                     Text("An environment override is active")
@@ -75,7 +85,7 @@ struct ModelMenu: View {
             }
             Button("Reset model preference", action: workspace.resetModel)
         } label: {
-            Label(workspace.models?.effective_model ?? "Model", systemImage: "cpu")
+            Label(workspace.models?.active?.label ?? workspace.models?.effective_model ?? "Model", systemImage: "cpu")
                 .lineLimit(1)
         }
         .menuStyle(.borderlessButton)

@@ -88,7 +88,7 @@ Lane mode sets its own chunk sizes without overlap. It rejects streaming, explic
 
 `fscript models --json` lists the native and SDK models. The Blood CLI reads the same saved choice as the release. Select `--model onnx`, `--model ultra`, `--model redux` or `--model phonon` per invocation. `models set NAME` and `models reset` update the shared preference. Use `FSCRIPT_CONFIG_FILE` to isolate tests. Photon and Phonon use the existing [Python worker](../src/python_worker.py), copied next to the binary by the build. They can reuse the pinned local SDK environments, accept `FSCRIPT_PYTHON_BINARY`, or invoke uv. The worker stays loaded for the job. SDK segment timestamps are interpolated across words for stitching. These estimates are less precise than native word onsets.
 
-Install full Xcode for the SwiftUI compiler plugins. Build the desktop app with `./desktop.sh`. It creates an ad-hoc signed local app at `../target/desktop/Fast Transcript Blood.app`. Quit any running release copy first. Both apps use the same single-instance lock and settings. The existing Swift interface calls the Blood executable for transcription, streaming, model settings and file exports. For a standalone CLI with the same platform services, run `./build.sh --with-platform`. This also builds the Rust executable as a separately named companion.
+Install full Xcode for the SwiftUI compiler plugins. Build the desktop app with `./desktop.sh`. It creates an ad-hoc signed local app at `../target/desktop/Fast Transcript Blood.app`. Quit any running release copy first. Both apps use the same single-instance lock and settings. The native Swift model menu groups general, installed, downloadable and unavailable choices using the CLI catalog. Choose a language under **Download & use · files only** to install and select it. Installation errors leave the previous selection in place. The app includes both helpers and their notices, without bundling model weights. TinyASR streams updates. Whisper displays the saved result at completion. Both support source ranges and exports. This is a local Blood build feature. The release app still reads the original catalog. For a standalone CLI with the same platform services, run `./build.sh --with-platform`. This also builds the Rust executable as a separately named companion.
 
 ## Verification
 
@@ -100,6 +100,11 @@ python3 test_cli.py -v
 FSCRIPT_TEST_METAL_MODELS="$PWD/build/whisper-models" python3 test_cli.py -v  # after build-metal.sh base.en
 FSCRIPT_TEST_ULTRA="$ULTRA_DIR" python3 test_cli.py -v  # local Ultra snapshot
 ./verify_desktop.sh  # after desktop.sh
+# Optional Swift end-to-end test with tinyasr-en and whisper-base.en already installed
+FSCRIPT_BLOOD_TEST_CLI="$PWD/../target/desktop/Fast Transcript Blood.app/Contents/Helpers/fscript" \
+FSCRIPT_BLOOD_TEST_CLIP="$PWD/../tests/fixtures/jfk.wav" \
+FSCRIPT_MODELS_HOME="$HOME/Library/Application Support/fast-transcript/models" \
+swift test --package-path ../desktop --scratch-path ../target/desktop-build --filter ModelSelectionTests
 python3 bench.py ../experiments/transcription_benchmarks/audio/audio_5min_16k_mono.wav --rust ../target/release/fscript
 ```
 

@@ -11,10 +11,46 @@ struct ModelCatalog: Decodable {
     let environment_override: String?
     let effective_model: String
     let models: [Model]
+    var active: Model? { models.first { $0.name == effective_model } }
+
+    enum Group: String, CaseIterable {
+        case managed = "General"
+        case installed = "Installed · files only"
+        case download = "Download & use · files only"
+        case unavailable = "Engine unavailable in this build"
+    }
+
     struct Model: Decodable, Identifiable {
         let name: String
         let advice: String
+        // The release CLI's v1 catalog predates these optional capabilities.
+        let title: String?
+        let language: String?
+        let availability: String?
+        let download_mb: Int?
+        let file_only: Bool?
+        let batch_only: Bool?
         var id: String { name }
+        var group: Group {
+            switch availability {
+            case "download": return .download
+            case "installed": return .installed
+            case nil, "managed": return .managed
+            default: return .unavailable
+            }
+        }
+        var label: String {
+            guard let title, !title.isEmpty else { return name }
+            guard let language, !language.isEmpty else { return title }
+            let spoken = Locale.current.localizedString(forLanguageCode: language) ?? language.uppercased()
+            return "\(title) · \(spoken)"
+        }
+        var menuLabel: String {
+            var result = label
+            if batch_only == true { result += " · batch" }
+            if group == .download, let download_mb { result += " · \(download_mb) MB" }
+            return result
+        }
     }
 }
 
@@ -376,16 +412,26 @@ final class Workspace {
     }
 
     func chooseModel(_ name: String) {
-        guard !busy else { return }
+        guard !busy, let model = models?.models.first(where: { $0.name == name }),
+              model.group != .unavailable else { return }
         savingPreference = true
         Task {
             defer { savingPreference = false }
             do {
-                await dictation.shutdown()
+                if model.group == .download {
+                    status = "Downloading \(model.label)…"
+                    _ = try await control(["models", "install", name, "--json", "--quiet"])
+                }
+                if model.file_only != true { await dictation.shutdown() }
                 _ = try await control(["models", "set", name, "--json", "--quiet"])
                 try await refreshModels()
+                status = model.file_only == true ? "\(model.label) · files only" : "Ready"
                 error = nil
-            } catch { self.error = error.localizedDescription }
+            } catch {
+                self.error = error.localizedDescription
+                status = "Couldn’t select \(model.label)"
+                try? await refreshModels()
+            }
         }
     }
 
@@ -472,13 +518,19 @@ final class Workspace {
                 await dictation.shutdown()
                 let directory = jobDirectory()
                 let output = directory.appendingPathComponent("transcript.json")
-                let arguments = ["--stream", "--json", "--output", output.path] + range + ["--", source]
+                let model = models?.active
+                let batch = model?.batch_only == true
+                var arguments = batch ? [] : ["--stream"]
+                if let model, model.file_only == true { arguments += ["--model", model.name] }
+                arguments += ["--json", "--output", output.path] + range + ["--", source]
+                if batch { self.status = "Transcribing · text appears when complete" }
                 var decoder = TranscriptStreamDecoder()
                 var diagnostics = Data()
                 var status: Int32?
-                for try await event in process.events(executable: installation.executable, arguments: arguments) {
+                for try await event in process.events(executable: installation.executable, arguments: arguments, environment: controlEnvironment) {
                     switch event {
                     case .stdout(let bytes):
+                        if batch { continue } // The batch CLI prints the output path.
                         for message in try decoder.append(bytes) {
                             switch message.type {
                             case "ready": self.status = "Transcribing…"
@@ -494,8 +546,15 @@ final class Workspace {
                     }
                 }
                 if cancelRequested { self.status = "Cancelled · partial text retained"; return }
-                do { try decoder.finish(exitStatus: status ?? 1) }
-                catch {
+                do {
+                    if batch {
+                        guard status == 0 else { throw ClientError("Batch transcription failed.") }
+                        let snapshot = try JSONDecoder().decode(TranscriptSnapshot.self, from: Data(contentsOf: output))
+                        transcript = snapshot.readingText
+                    } else {
+                        try decoder.finish(exitStatus: status ?? 1)
+                    }
+                } catch {
                     let details = String(decoding: diagnostics, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
                     if let message = decoder.errorMessage {
                         throw ClientError(details.isEmpty || details.contains(message) ? message : "\(message)\n\n\(details)")

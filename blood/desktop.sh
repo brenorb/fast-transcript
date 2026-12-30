@@ -12,12 +12,16 @@ if [[ ${1:-} != --use-built-app ]]; then
     ../scripts/build_macos_app.sh --sign-identity - --output "$app"
 fi
 ./build.sh
+./build-tinyasr.sh
+./build-metal.sh
 helpers="$app/Contents/Helpers"
 resources="$app/Contents/Resources"
 if [[ ! -e "$helpers/fscript-platform" ]]; then
     mv "$helpers/fscript" "$helpers/fscript-platform"
 fi
 mkdir -p "$helpers/lib"
+cp build/fscript-tinyasr build/fscript-metal build/install-model.sh "$helpers/"
+cp build/tinyasr-LICENSE build/whisper-LICENSE build/whisper-THIRD_PARTY.md "$resources/"
 cp build/fscript build/model.sh build/python_worker.py build/ultra_lanes.py build/ultra.metal "$helpers/"
 cp build/lib/libultra.dylib build/lib/libonnxruntime.1.24.2.dylib "$helpers/lib/"
 cp build/onnxruntime-osx-arm64-1.24.2/LICENSE "$resources/ONNXRuntime-LICENSE.txt"
@@ -26,6 +30,9 @@ cp build/onnxruntime-osx-arm64-1.24.2/ThirdPartyNotices.txt "$resources/ONNXRunt
 codesign --force --sign - "$helpers/lib/libonnxruntime.1.24.2.dylib"
 codesign --force --sign - "$helpers/lib/libultra.dylib"
 codesign --force --sign - "$helpers/fscript"
+codesign --force --sign - "$helpers/fscript-tinyasr"
+codesign --force --sign - "$helpers/fscript-metal"
+codesign --force --sign - "$helpers/install-model.sh"
 codesign --force --sign - "$helpers/model.sh"
 codesign --force --sign - "$helpers/python_worker.py"
 codesign --force --sign - "$helpers/ultra_lanes.py"
