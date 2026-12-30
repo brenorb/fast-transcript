@@ -56,6 +56,35 @@ class UltraFingerprint(unittest.TestCase):
 
 
 class PairedReplay(unittest.TestCase):
+    def test_original_cli_on_same_lecture(self):
+        from statistics import median
+
+        runs = rows("ultra-m5/history.jsonl")
+        control = next(
+            r for r in rows("ultra-m5/paired.jsonl")
+            if r["variant"] == "bands" and r["case"] is None
+        )
+        self.assertEqual([r["variant"] for r in runs], ["v0.1.0", "bands", "bands", "v0.1.0"] * 2)
+        self.assertEqual([(r["trial"], r["order"]) for r in runs],
+                         [(n, i) for n in range(1, 5) for i in (1, 2)])
+        for r in runs:
+            for k in ("device", "macos", "audio_sha256", "audio_s"):
+                self.assertEqual(r[k], control[k])
+            self.assertEqual(r["last_end_s"], r["audio_s"])
+            self.assertGreater(r["tree_peak_bytes"], 0)
+            self.assertAlmostEqual(r["rtfx"], r["audio_s"] / r["wall_s"])
+            if r["variant"] == "bands":
+                for k in ("commit", "cli_sha256", "text_sha256"):
+                    self.assertEqual(r[k], control[k])
+            else:
+                self.assertEqual(r["commit"], "16e21bcd7e17ae7c02529cb3c5a800bbb06583b4")
+        for variant, wall, peak in [("v0.1.0", 64.402, 3659.7), ("bands", 3.499, 625.0)]:
+            group = [r for r in runs if r["variant"] == variant]
+            for key in ("cli_sha256", "text_sha256"):
+                self.assertEqual(len({r[key] for r in group}), 1)
+            self.assertEqual(round(median(r["wall_s"] for r in group), 3), wall)
+            self.assertEqual(round(median(r["tree_peak_bytes"] for r in group) / 2**20, 1), peak)
+
     def test_whisper_lane_timings(self):
         from bench_paired import TED, WHISPER, controls, validate
 

@@ -1,5 +1,7 @@
 # Matched M5 Max measurements
 
+See [fscript 0.1.0 and Ultra Q4 on the same lecture](history.md) for the historical CLI replay.
+
 For the [balanced session with Whisper.blood](paired.md), see [68 CLI launches](paired.jsonl) and [64 resident checks](paired-resident.jsonl). Both chips used the same runner and model schedules. Compare timings within each chip.
 
 For the earlier build, see the [M5 Max results](results.md) and [paired trials](ab.jsonl).
