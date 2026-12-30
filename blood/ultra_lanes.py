@@ -490,12 +490,9 @@ class Ultra:
         ] * 1024**2
         mx.set_cache_limit(self.cache_limit)
         self.lanes = lanes
-        self.tokenizer = Tokenizer.from_file(str(root / "tokenizer.json"))
-        if (
-            self.tokenizer.token_to_id("<blank>") != 8192
-            or self.tokenizer.token_to_id("<pad>") != 2
-        ):
-            raise ValueError("incompatible Ultra tokenizer")
+        parallel = precomputed and os.environ.get("FSCRIPT_ULTRA_PARALLEL_LOAD") == "1"
+        if not parallel:
+            self._load_tokenizer(root)
         path = root / "model.safetensors"
         source = mapped_weights(path) if precomputed else mx.load(str(path))
         w = {
@@ -504,7 +501,45 @@ class Ultra:
         }
         if "vad_head.out.weight" not in w:
             raise ValueError("expected Ultra model weights")
-        self.encoder = Encoder(w, packed, precomputed)
+        if parallel:
+            from concurrent.futures import ThreadPoolExecutor
+
+            # Keep MLX on this thread. Only the native decoder and tokenizer
+            # start in the background, sharing no mutable encoder state.
+            with mx.stream(mx.cpu):
+                decoder = {
+                    k: v.astype(mx.float16)
+                    for k, v in source.items()
+                    if k.startswith(("decoder.", "joint."))
+                }
+                parameters = self._decoder_parameters(decoder)
+            try:
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    task = pool.submit(self._load_decoder, parameters, lanes)
+                    tokenizer = pool.submit(self._load_tokenizer, root)
+                    self.encoder = Encoder(w, packed, precomputed)
+                    task.result()
+                    tokenizer.result()
+            except BaseException:
+                # The pool has joined. Release any successful native allocation
+                # even if the encoder or tokenizer failed and retains a traceback.
+                if hasattr(self, "close"):
+                    self.close()
+                raise
+        else:
+            self.encoder = Encoder(w, packed, precomputed)
+            self._load_decoder(self._decoder_parameters(w), lanes)
+
+    def _load_tokenizer(self, root):
+        self.tokenizer = Tokenizer.from_file(str(root / "tokenizer.json"))
+        if (
+            self.tokenizer.token_to_id("<blank>") != 8192
+            or self.tokenizer.token_to_id("<pad>") != 2
+        ):
+            raise ValueError("incompatible Ultra tokenizer")
+
+    @staticmethod
+    def _decoder_parameters(w):
         parameters = []
 
         def add(x, shape):
@@ -523,6 +558,9 @@ class Ultra:
         for name, rows in (("decoder.decoder_projector", 640), ("joint.head", 8198)):
             add(w[name + ".weight"], (rows, 640))
             add(w[name + ".bias"], (rows,))
+        return parameters
+
+    def _load_decoder(self, parameters, lanes):
         path = Path(__file__)
         gpu = ct.CDLL(str(path.parent / "lib" / "libultra.dylib"))
         ptr, uint = ct.c_void_p, ct.c_uint
