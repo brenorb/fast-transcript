@@ -29,10 +29,10 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
       - name: Build release binary
         run: cargo build --release --locked
       - name: Install media test dependencies
@@ -92,7 +92,7 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Private live-speaker protocol properties
@@ -103,7 +103,7 @@ jobs:
           set -euo pipefail
           binary="$(swift build --package-path speakers --scratch-path target/speakers-build --show-bin-path)/FastTranscriptSpeakers"
           python3 scripts/test_live_speakers.py --binary "$binary" --model-dir target/speaker-models --report target/live-speakers-report.json
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: live-speaker-acceptance
@@ -118,7 +118,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Check desktop warnings and dismissal controls
