@@ -13,6 +13,61 @@ def rows(filename):
 
 
 class UltraMemoryResults(unittest.TestCase):
+    def test_mapped_weights_and_fused_encoder(self):
+        runs = rows("ultra-v2.jsonl")
+        self.assertEqual(len(runs), 102)
+        inputs = {r["audio_sha256"] for r in runs}
+        self.assertEqual(len(inputs), 5)
+        for audio in inputs:
+            sample = [r for r in runs if r["audio_sha256"] == audio]
+            case = sample[0].get("case", "")
+            n = {"en-ted-ken-robinson": 6, "en-librispeech-50": 3}.get(case, 4)
+            self.assertEqual(len(sample), n * (6 if case.startswith("en-") else 4))
+            for pair in [("baseline", "fp16"), ("baseline-q4", "q4")]:
+                for version in pair:
+                    self.assertEqual(
+                        sorted(r["trial"] for r in sample if r["variant"] == version),
+                        list(range(1, n + 1)),
+                    )
+                same = [r for r in sample if r["variant"] in pair]
+                for field in (
+                    "text_sha256",
+                    "segments_sha256",
+                    "steps",
+                    "joint_calls",
+                    "last_segment_s",
+                ):
+                    self.assertEqual(len({r[field] for r in same}), 1, field)
+            for row in sample:
+                self.assertGreater(row["tree_rss_peak_bytes"], 0)
+                self.assertGreater(row["tree_peak_bytes"], 0)
+                self.assertAlmostEqual(row["rtfx"], row["audio_s"] / row["wall_s"])
+        warm = rows("ultra-v2-warm.jsonl")
+        self.assertEqual(len(warm), 96)
+        for case in ("en-ted-ken-robinson", "pt-5min"):
+            for pair in [("baseline", "fp16"), ("baseline-q4", "q4")]:
+                sample = [r for r in warm if r["case"] == case and r["variant"] in pair]
+                self.assertEqual(len(sample), 24)
+                self.assertEqual(len({r["trace_sha256"] for r in sample}), 1)
+        for score in rows("ultra-v2-edits.jsonl"):
+            matched = [r for r in runs if r["text_sha256"] == score["text_sha256"]]
+            self.assertTrue(matched)
+            self.assertEqual({v["errors"] for v in matched}, {score["errors"]})
+            self.assertEqual(
+                score["errors"],
+                score["insertions"] + score["deletions"] + score["substitutions"],
+            )
+            self.assertEqual(
+                score["words"] - score["reference_words"],
+                score["insertions"] - score["deletions"],
+            )
+        for probe in rows("ultra-v2-allocations.jsonl"):
+            self.assertGreater(probe["metal"], 0)
+            self.assertIn(
+                probe["text_sha256"],
+                {v["text_sha256"] for v in runs if v["variant"] == probe["variant"]},
+            )
+
     def test_paired_recordings(self):
         runs = rows("ultra-memory.jsonl")
         self.assertEqual(len(runs), 67)

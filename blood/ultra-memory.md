@@ -68,7 +68,7 @@ The baseline TED worker ended with 8.62 GiB in the cache. Its active MLX peak wa
 
 ## Reproduce
 
-Run the [build and packing steps](ultra.md#experimental-compact-ultra-weights) in the Blood directory. Set OLD to the separate build directory from 8380b78, including its worker, driver and shader. Cache the pinned packages and local models before timing. Use the same TED, Portuguese and lecture WAVs as in the [original comparison](ultra.md#reproduce-on-apple-silicon).
+For this historical series use the build and Q4 converter from 1718b86 in the Blood directory. See [Q4 v2](ultra-v2.md) for the newer converter. Set OLD to the separate build directory from 8380b78, including its worker, driver and shader. Cache the pinned packages and local models before timing. Use the same TED, Portuguese and lecture WAVs as in the [original comparison](ultra.md#reproduce-on-apple-silicon).
 
 ```sh
 suite=../experiments/transcription_benchmarks/datasets/unified-v2

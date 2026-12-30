@@ -1,0 +1,3 @@
+{"case": "en-ted-ken-robinson", "text_sha256": "a79cc759e77896e1db33f2a49abdb574cd7eb6519052a437a749bc8edec57d20", "reference_words": 3106, "words": 3305, "errors": 285, "substitutions": 58, "insertions": 213, "deletions": 14, "wer": 0.09175788795878943}
+{"case": "en-ted-ken-robinson", "text_sha256": "57df3323a0b1200007d70053394fb71771dd5379434207f07750f9e3f16ff50e", "reference_words": 3106, "words": 3207, "errors": 318, "substitutions": 123, "insertions": 148, "deletions": 47, "wer": 0.10238248551191242}
+{"case": "en-ted-ken-robinson", "text_sha256": "a301fe201d374bea68fde4559f3aec75a3e6b2017489970a5573394e95f6c16e", "reference_words": 3106, "words": 3224, "errors": 251, "substitutions": 79, "insertions": 145, "deletions": 27, "wer": 0.08081133290405666}

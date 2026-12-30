@@ -1,0 +1,63 @@
+"""Count normalized word edits against a reference, with linear working memory."""
+
+import argparse
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+from bench_lanes import words
+
+
+def word_edits(reference, hypothesis):
+    """Break ties in favor of a diagonal move, then deletion, then insertion."""
+    cost = list(range(len(hypothesis) + 1))
+    changes = [0] * len(cost)
+    for i, a in enumerate(reference, 1):
+        row, subs = [i], [0]
+        for j, b in enumerate(hypothesis, 1):
+            diagonal = cost[j - 1] + (a != b)
+            delete = cost[j] + 1
+            add = row[-1] + 1
+            best = min(diagonal, delete, add)
+            row.append(best)
+            if diagonal == best:
+                subs.append(changes[j - 1] + (a != b))
+            elif delete == best:
+                subs.append(changes[j])
+            else:
+                subs.append(subs[-1])
+        cost, changes = row, subs
+    # Insertions minus deletions equals the difference in word counts.
+    delta = len(hypothesis) - len(reference)
+    insertions = (cost[-1] - changes[-1] + delta) // 2
+    return {
+        "errors": cost[-1],
+        "substitutions": changes[-1],
+        "insertions": insertions,
+        "deletions": insertions - delta,
+    }
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("manifest", type=Path)
+    args = parser.parse_args()
+    case = json.loads(args.manifest.read_text())
+    text = json.load(sys.stdin)["text"]
+    ref = words(" ".join(u["text"] for u in case["utterances"]))
+    hyp = words(text)
+    assert len(ref) == case["reference_words"] and ref
+    counts = word_edits(ref, hyp)
+    print(
+        json.dumps(
+            {
+                "case": case["case"],
+                "text_sha256": hashlib.sha256(text.encode()).hexdigest(),
+                "reference_words": len(ref),
+                "words": len(hyp),
+                **counts,
+                "wer": counts["errors"] / len(ref),
+            }
+        )
+    )

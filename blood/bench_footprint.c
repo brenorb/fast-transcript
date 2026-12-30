@@ -15,7 +15,7 @@ extern char **environ;
 enum { capacity = 64 };
 static pid_t seen[capacity];
 static unsigned count;
-static uint64_t total, largest_process;
+static uint64_t total, resident, largest_process;
 
 static void sample(pid_t pid) {
     for (unsigned i = 0; i < count; ++i)
@@ -28,6 +28,7 @@ static void sample(pid_t pid) {
     }
     seen[count++] = pid;
     total += usage.ri_phys_footprint;
+    resident += usage.ri_resident_size;
     if (usage.ri_lifetime_max_phys_footprint > largest_process)
         largest_process = usage.ri_lifetime_max_phys_footprint;
     pid_t children[capacity] = {0};
@@ -52,7 +53,7 @@ int main(int argc, char **argv) {
     int status;
     struct rusage usage;
     unsigned samples = 0;
-    uint64_t peak = 0, start = clock_gettime_nsec_np(CLOCK_MONOTONIC);
+    uint64_t peak = 0, rss_peak = 0, start = clock_gettime_nsec_np(CLOCK_MONOTONIC);
     for (;;) {
         pid_t done = wait4(pid, &status, WNOHANG, &usage);
         if (done == pid) break;
@@ -61,9 +62,10 @@ int main(int argc, char **argv) {
             return 2;
         }
         count = 0;
-        total = 0;
+        total = resident = 0;
         sample(pid);
         if (total > peak) peak = total;
+        if (resident > rss_peak) rss_peak = resident;
         ++samples;
         usleep(2000);
     }
@@ -74,8 +76,9 @@ int main(int argc, char **argv) {
     FILE *out = fopen(argv[1], "wx");
     if (!out) return 2;
     fprintf(out, "{\"tree_peak_bytes\":%" PRIu64 ",\"process_peak_bytes\":%" PRIu64
+                 ",\"tree_rss_peak_bytes\":%" PRIu64
                  ",\"mean_interval_ms\":%.4f,\"samples\":%u,\"cpu_s\":%.6f}\n",
-            peak, largest_process, elapsed * 1000 / samples, samples,
+            peak, largest_process, rss_peak, elapsed * 1000 / samples, samples,
             seconds(usage.ru_utime) + seconds(usage.ru_stime));
     return fclose(out) != 0;
 }

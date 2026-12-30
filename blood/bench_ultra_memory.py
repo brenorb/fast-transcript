@@ -20,6 +20,9 @@ def main():
     parser.add_argument("--baseline", type=Path, help="previous build/fscript")
     parser.add_argument("--binary", type=Path, default=Path("build/fscript"))
     parser.add_argument("--q4", type=Path, help="packed Ultra directory")
+    parser.add_argument(
+        "--baseline-q4", type=Path, help="older packed weights for --baseline"
+    )
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--lanes", type=int, default=8, choices=range(1, 9))
     args = parser.parse_args()
@@ -38,6 +41,10 @@ def main():
     arms = [("fp16", args.binary, "ultra", args.model_dir)]
     if args.baseline:
         arms.insert(0, ("baseline", args.baseline, "ultra", args.model_dir))
+    if args.baseline_q4:
+        if not args.baseline:
+            parser.error("--baseline-q4 requires --baseline")
+        arms.append(("baseline-q4", args.baseline, "ultra", args.baseline_q4))
     if args.q4:
         arms.append(("q4", args.binary, "ultra", args.q4))
     ends = ref = None

@@ -18,7 +18,12 @@ def model(name, root, weights):
     spec = importlib.util.spec_from_file_location(name, root / "ultra_lanes.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    return mod.Ultra(weights, 8)
+    engine = mod.Ultra(weights, 8)
+    # MLX controls one process-wide allocator even across imported modules.
+    # Remember the actual setting left by each worker's constructor.
+    engine.benchmark_cache_limit = mx.set_cache_limit(0)
+    mx.set_cache_limit(engine.benchmark_cache_limit)
+    return engine
 
 
 def main():
@@ -30,13 +35,15 @@ def main():
         "--baseline", type=Path, required=True, help="previous build directory"
     )
     parser.add_argument("--q4", type=Path, required=True)
+    parser.add_argument("--baseline-q4", type=Path)
     args = parser.parse_args()
-    native = mx.set_cache_limit(128 * 2**20)
     arms = {
         "baseline": model("baseline", args.baseline, args.model_dir),
         "fp16": model("fp16", Path("build").resolve(), args.model_dir),
         "q4": model("q4", Path("build").resolve(), args.q4),
     }
+    if args.baseline_q4:
+        arms["baseline-q4"] = model("baseline_q4", args.baseline, args.baseline_q4)
     case = json.loads(args.manifest.read_text())
     name = case["case"]
     path = args.audio
@@ -45,14 +52,12 @@ def main():
     with wave.open(str(path)) as w:
         pcm = np.frombuffer(w.readframes(ends[-1]), "<i2").astype(np.float32) / 32768
     traces = {}
-    for i in range(10):
+    for i in range(1 + 3 * len(arms)):
         order = list(arms)
-        j = i % 3
+        j = i % len(arms)
         for variant in order[j:] + order[:j]:
             engine = arms[variant]
-            mx.set_cache_limit(
-                {"baseline": native, "fp16": 128 * 2**20, "q4": 48 * 2**20}[variant]
-            )
+            mx.set_cache_limit(engine.benchmark_cache_limit)
             start = time.perf_counter()
             y, n = engine.encoder.encode(pcm, ends)
             mx.eval(y, n)
@@ -64,6 +69,8 @@ def main():
             assert traces.setdefault(variant, digest) == digest
             if variant == "fp16":
                 assert result and digest == traces["baseline"]
+            if "q4" in traces and "baseline-q4" in traces:
+                assert traces["q4"] == traces["baseline-q4"]
             if i:
                 print(
                     json.dumps(
