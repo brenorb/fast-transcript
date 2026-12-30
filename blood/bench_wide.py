@@ -13,24 +13,30 @@ from bench_lanes import errors, verify, words
 from bench_ultra import trial
 
 
-def check_portuguese(digest, case, row):
+def check_portuguese(digest, case, row, *, device=None):
     """Reject any change to Portuguese text or timing during a Q4 speed trial."""
-    with Path(__file__).with_name("ultra-v2.jsonl").open() as source:
-        for ref in map(json.loads, source):
-            # The lecture has no manifest. Match its WAV by digest. A verified
-            # manifest can also identify a clip with a different WAV header.
-            clip = ref.get("case")
-            if ref["variant"] != "q4" or clip not in (None, "pt-15s", "pt-5min"):
-                continue
-            if ref["audio_sha256"] != digest and (not case or case != clip):
-                continue
-            for field in ("text_sha256", "segments_sha256"):
-                if row.get(field) != ref[field]:
-                    name = clip or "Cozinha de Pedra"
-                    raise ValueError(
-                        f"{name}: Q4 Portuguese {field} changed. Review the transcript before comparing speed."
-                    )
-            return
+    root = Path(__file__).parent
+    # Floating-point results differ across chips. Prefer a measured control
+    # from this device. The M1 series has no 15-second trial, so retain the
+    # existing cross-chip check where a local reference is still missing.
+    sources = [root / "ultra-v2.jsonl"]
+    if device == "Apple M1":
+        sources.insert(0, root / "ultra-m1/trials.jsonl")
+    for path in sources:
+        with path.open() as source:
+            for ref in map(json.loads, source):
+                clip = ref.get("case")
+                if ref["variant"] != "q4" or clip not in (None, "pt-15s", "pt-5min"):
+                    continue
+                if ref["audio_sha256"] != digest and (not case or case != clip):
+                    continue
+                for field in ("text_sha256", "segments_sha256"):
+                    if row.get(field) != ref[field]:
+                        name = clip or "Cozinha de Pedra"
+                        raise ValueError(
+                            f"{name}: Q4 Portuguese {field} changed. Review the transcript before comparing speed."
+                        )
+                return
 
 
 def resident(args, ends, meta):
@@ -178,7 +184,7 @@ def main():
                     wrapper=(sampler, stats),
                 )
                 if model == "ultra":
-                    check_portuguese(digest, case, row)
+                    check_portuguese(digest, case, row, device=device)
                 if ref:
                     sha = row["text_sha256"]
                     if sha not in scores:

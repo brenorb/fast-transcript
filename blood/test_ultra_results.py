@@ -125,6 +125,28 @@ class UltraMemoryResults(unittest.TestCase):
             refs["en-librispeech-50"]["audio_sha256"], "en-librispeech-50", {}
         )
 
+    def test_portuguese_m1_references(self):
+        from bench_wide import check_portuguese
+
+        for file, device, other in (
+            ("ultra-m1/trials.jsonl", "Apple M1", "Apple M5 Max"),
+            ("ultra-v2.jsonl", "Apple M5 Max", "Apple M1"),
+        ):
+            refs = {r.get("case"): r for r in rows(file) if r["variant"] == "q4"}
+            for case in (None, "pt-5min"):
+                row = refs[case]
+                digest = row["audio_sha256"]
+                check_portuguese(digest, case, row, device=device)
+                with self.assertRaisesRegex(ValueError, "text_sha256"):
+                    check_portuguese(digest, case, row, device=other)
+                with self.assertRaisesRegex(ValueError, "segments_sha256"):
+                    check_portuguese(
+                        digest, case, dict(row, segments_sha256="0" * 64), device=device
+                    )
+        short = refs["pt-15s"]
+        with self.assertRaisesRegex(ValueError, "text_sha256"):
+            check_portuguese(short["audio_sha256"], None, {}, device="Apple M1")
+
     def test_parallel_load(self):
         runs = rows("ultra-startup.jsonl")
         self.assertEqual(len(runs), 76)
