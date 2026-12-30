@@ -31,10 +31,14 @@ priv fn receive(mut process: std.sys.IoChild) -> str fails { std.sys.IoError, Pr
 }
 
 
+priv fn worker_repo(o: Options) -> str {
+    if o.model == "phonon-2" { "FermionResearch/Phonon-2" } else { "moondream/${o.model}" }
+}
+
 priv fn start_worker(o: Options, root: str, mut r: Transcript) -> std.sys.IoChild
     needs { std.sys.Process, std.sys.Env, std.sys.Fs } fails { std.sys.IoError, Problem } {
     let photon = o.model != "phonon-2"
-    let repo = if photon { "moondream/${o.model}" } else { "FermionResearch/Phonon-2" }
+    let repo = worker_repo(o)
     let revision = match o.model {
         "parakeet-redux" => "af60db939ebab3ca8b95b5983174e669599a2352",
         "parakeet-ultra" => "510e6f5a1c4619f39c72b083c091476935734e65",
@@ -69,6 +73,15 @@ priv fn start_worker(o: Options, root: str, mut r: Transcript) -> std.sys.IoChil
         stdin:.Pipe, stdout:.Capture, stderr:.Inherit, own_group:true, reset_sigpipe:true,
     })?
     errdefer process.abort()
+    // The Ultra batch reader can fill its first buffer during model startup.
+    if !ultra { ready_worker(mut process,mut r,o)? }
+    move process
+}
+
+priv fn ready_worker(mut process: std.sys.IoChild, mut r: Transcript, o: Options)
+    fails { std.sys.IoError, Problem } {
+    let photon = o.model != "phonon-2"
+    let repo = worker_repo(o)
     let msg = receive(mut process)?
     let hello = std.json.decode<Hello>(msg) catch {
         std.json.Bad { .. } => fail Problem { message:"invalid worker startup response" },
@@ -76,9 +89,8 @@ priv fn start_worker(o: Options, root: str, mut r: Transcript) -> std.sys.IoChil
     if !hello.ready { fail Problem { message:"model worker is not ready" } }
     r.model_dir = hello.model_dir.clone()
     r.load_seconds = hello.load_seconds
-    r.model = Metadata { name:o.model.clone(), runtime:if ultra { "ultra-metal" } else if photon { "photon" } else { "phonon" },
+    r.model = Metadata { name:o.model.clone(), runtime:if o.lanes > 0 { "ultra-metal" } else if photon { "photon" } else { "phonon" },
                          device:hello.device.clone(), source_url:"https://huggingface.co/$repo" }
-    move process
 }
 
 priv fn wav(pcm: [u8]) -> Vec<u8> {
@@ -146,14 +158,16 @@ priv struct UltraReply {
 
 // A single request carries the whole contiguous batch. Send sample offsets
 // so the worker can slice it without another resample or timestamp rounding.
-priv fn ultra_batch(mut worker: Option<std.sys.IoChild>, pcm: [u8], cuts: Vec<u64>, mut stats: BatchStats, file: str) -> Vec<Lane>
-    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, Problem } {
-    let .Some(process) = std.mem.replace(mut worker,.None) else { fail Problem { message:"missing Ultra worker" } }
-    errdefer process.abort()
+priv fn send_ultra(mut process: std.sys.IoChild, pcm: [u8], cuts: Vec<u64>, file: str)
+    needs { std.sys.Fs } fails { std.sys.IoError } {
     let samples: Vec<u64> = []
     for at in cuts { samples.push(at/2) }
     std.sys.Fs.write(file,wav(pcm))?
     process.write_all("{\"audio_path\":${std.json.encode(file)},\"cuts\":${std.json.encode(samples)}}\n")?
+}
+
+priv fn receive_ultra(mut process: std.sys.IoChild, cuts: Vec<u64>, mut stats: BatchStats) -> Vec<Lane>
+    fails { std.sys.IoError, Problem } {
     let reply = receive(mut process)?
     let answer = std.json.decode<UltraReply>(reply) catch {
         std.json.Bad { .. } => fail Problem { message:"invalid Ultra batch" },
@@ -170,6 +184,5 @@ priv fn ultra_batch(mut worker: Option<std.sys.IoChild>, pcm: [u8], cuts: Vec<u6
     stats.encoder_seconds = .Some(answer.encoder_seconds)
     stats.decoder_seconds = answer.decoder_seconds
     stats.joint_calls = answer.joint_calls
-    stop(std.mem.replace(mut worker,.Some(move process)))
     lanes
 }

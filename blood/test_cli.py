@@ -133,6 +133,59 @@ class Transcription(unittest.TestCase):
                                         data=raw.encode())), doc)
         run("export", "-", data=raw.splitlines()[0].encode(), ok=False)
 
+    def test_ultra_read_ahead(self):
+        # A bounded handshake checks that the parent drains FFmpeg while
+        # waiting for both the initial hello and the next GPU completion.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            ffmpeg = root / "ffmpeg"
+            worker = root / "worker"
+            ffmpeg.write_text("""#!/usr/bin/env python3
+from pathlib import Path
+import sys
+sys.stdout.buffer.write(bytes(30 * 32000))
+sys.stdout.buffer.flush()
+Path(__file__).with_name("first").touch()
+sys.stdout.buffer.write(bytes(20 * 32000))
+sys.stdout.buffer.flush()
+Path(__file__).with_name("second").touch()
+""")
+            worker.write_text("""#!/usr/bin/env python3
+from pathlib import Path
+import json, os, sys, time, wave
+def wait(name):
+    limit = time.monotonic() + 5
+    while not Path(__file__).with_name(name).exists():
+        assert time.monotonic() < limit
+        time.sleep(0.01)
+wait("first")
+if os.getenv("BAD_HELLO"):
+    print(json.dumps({"error":"startup failed"}), flush=True)
+    sys.exit(1)
+print(json.dumps(dict(ready=True, device="metal", model_dir="test", load_seconds=0.1)), flush=True)
+for i, line in enumerate(sys.stdin):
+    request = json.loads(line)
+    wait("second")
+    with wave.open(request["audio_path"]) as f:
+        assert f.getnframes() == 400000
+    words = [[dict(start_s=0.1, end_s=0.2, text=f"batch{i}")]]
+    print(json.dumps(dict(words=words, lane_steps=[1], joint_calls=16,
+                          encoder_seconds=0.1, decoder_seconds=0.1)), flush=True)
+""")
+            for exe in (ffmpeg, worker):
+                exe.chmod(0o700)
+            env = dict(os.environ, PATH=directory + os.pathsep + os.environ["PATH"],
+                       FSCRIPT_PYTHON_BINARY=str(worker))
+            args = [CLI, CLIP, "--model", "ultra", "--lanes", "1", "--json", "--stdout", "-D"]
+            doc = json.loads(subprocess.check_output(args, env=env, timeout=20))
+            self.assertEqual(doc["text"], "batch0 batch1")
+            self.assertEqual(doc["audio_seconds"], 50)
+            self.assertEqual(doc["load_seconds"], 0.1)
+            failed = subprocess.run(args, env=dict(env, BAD_HELLO="1"), capture_output=True, timeout=20)
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertIn(b"startup failed", failed.stderr)
+            self.assertFalse(failed.stdout)
+
     def test_ultra_batch_protocol(self):
         with tempfile.TemporaryDirectory() as directory:
             audio = Path(directory) / "silence.wav"

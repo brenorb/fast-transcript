@@ -43,14 +43,32 @@ priv fn lane_cuts(pcm: [u8], limit: u64) -> Vec<u64> {
     cuts
 }
 
+priv fn fill_audio(mut child: std.sys.IoChild, mut pcm: std.bytes.Bytes, width: u64, mut eof: bool)
+    fails { std.sys.IoError } {
+    while pcm.len() <= width && !eof { eof = child.read_stdout_some(mut pcm)? == 0 }
+}
+
+priv fn advance_audio(mut pcm: std.bytes.Bytes, n: u64) {
+    let next = std.bytes.Bytes.new()
+    next.push_bytes(pcm.view_of()[n..pcm.len()])
+    pcm = move next
+}
+
 priv fn decode_lanes(mut child: std.sys.IoChild, mut r: Transcript, o: Options, vocab: Vec<str>, offset: f64, tmp: str, root: str, mut worker: Option<std.sys.IoChild>)
     needs { Graphs, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, Problem } {
     let pcm = std.bytes.Bytes.new()
     let pos: u64 = 0
     let eof = false
+    let ultra = o.model == "parakeet-ultra"
     let width = if whisper(o.model) { 1201*32000 } else { (30*o.lanes+1)*32000 }
     loop {
-        while pcm.len() <= width && !eof { eof = child.read_stdout_some(mut pcm)? == 0 }
+        fill_audio(mut child,mut pcm,width,mut eof)?
+        if ultra && pos == 0 {
+            let .Some(process) = std.mem.replace(mut worker,.None) else { fail Problem { message:"missing Ultra worker" } }
+            errdefer process.abort()
+            ready_worker(mut process,mut r,o)?
+            stop(std.mem.replace(mut worker,.Some(move process)))
+        }
         if pcm.is_empty() {
             if pos == 0 { fail Problem { message:"no audio in selected interval" } }
             break
@@ -69,8 +87,17 @@ priv fn decode_lanes(mut child: std.sys.IoChild, mut r: Transcript, o: Options, 
             n = cuts[cuts.len()-1]
             let begin = std.sys.Clock.now()
             let stats = BatchStats {}
-            let lanes = if o.model == "parakeet-ultra" {
-                ultra_batch(mut worker,pcm.view_of()[0..n],cuts,mut stats,"$tmp/block.wav")?
+            let lanes = if ultra {
+                let .Some(process) = std.mem.replace(mut worker,.None) else { fail Problem { message:"missing Ultra worker" } }
+                errdefer process.abort()
+                send_ultra(mut process,pcm.view_of()[0..n],cuts,"$tmp/block.wav")?
+                // Read at most one batch ahead. The worker owns the WAV
+                // until its reply, so only the in-memory PCM advances.
+                advance_audio(mut pcm,n)
+                fill_audio(mut child,mut pcm,width,mut eof)?
+                let result = receive_ultra(mut process,cuts,mut stats)?
+                stop(std.mem.replace(mut worker,.Some(move process)))
+                move result
             } else {
                 recognize_batch(pcm,cuts,vocab,mut stats)?
             }
@@ -91,9 +118,7 @@ priv fn decode_lanes(mut child: std.sys.IoChild, mut r: Transcript, o: Options, 
         r.chunk_count += 1
         pos += n
         r.audio_seconds = pos.to_f64()/32000.0
-        let next = std.bytes.Bytes.new()
-        next.push_bytes(pcm.view_of()[n..pcm.len()])
-        pcm = move next
+        if !ultra { advance_audio(mut pcm,n) }
     }
 }
 
