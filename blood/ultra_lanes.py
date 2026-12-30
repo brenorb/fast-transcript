@@ -31,6 +31,99 @@ def silu(x):
     return x * mx.sigmoid(x)
 
 
+# Each thread computes four adjacent channels of a stride-four output.
+# A three-cell zero border covers the 7x7 receptive field of two 3x3
+# stride-two convolutions. Channel expansion stays in registers.
+_FRONT = """
+    int c = 4 * thread_position_in_grid.x;
+    int n = thread_position_in_grid.z;
+    int t = thread_position_in_grid.y / 32;
+    int f = thread_position_in_grid.y % 32;
+    int height = mel_shape[1] - 6;
+    int dest = ((n * ((height + 3) / 4) + t) * 32 + f) * 256 + c;
+    if (t >= (lens[n] + 3) / 4) {
+        *(device half4*)(out + dest) = half4(0);
+        return;
+    }
+    half4 bias = *(device const half4*)(bias0 + c);
+    float4 filters[9];
+    #pragma unroll
+    for (int i = 0; i < 9; i++)
+        filters[i] = float4(*(device const half4*)(w0 + i * 256 + c));
+
+    float4 acc(0.0f);
+    #pragma unroll
+    for (int jy = 0; jy < 3; jy++) {
+        int y = 2 * t + jy - 1;
+        #pragma unroll
+        for (int jx = 0; jx < 3; jx++) {
+            int x = 2 * f + jx - 1;
+            // The mask applies after the first bias and before depthwise convolution.
+            if (y < 0 || y >= (lens[n] + 1) / 2 || x < 0 || x >= 64) continue;
+            float4 v(0.0f);
+            #pragma unroll
+            for (int dy = 0; dy < 3; dy++) {
+                int row = (n * (height + 6) + 2 * y + dy + 2) * 134;
+                #pragma unroll
+                for (int dx = 0; dx < 3; dx++) {
+                    float sample = float(mel[row + 2 * x + dx + 2]);
+                    v = fma(sample, filters[dy * 3 + dx], v);
+                }
+            }
+            // Match MLX's FP16 rounding at both the bias and the depthwise product.
+            half4 act = max(half4(v) + bias, half4(0.0h));
+            half4 kernel_weight = *(device const half4*)(w2 + (jy * 3 + jx) * 256 + c);
+            acc += float4(act * kernel_weight);
+        }
+    }
+    *(device half4*)(out + dest) = half4(acc) + *(device const half4*)(bias2 + c);
+"""
+
+
+def front_parameters(weights):
+    params = []
+    for layer in (0, 2):
+        prefix = f"encoder.subsampling.layers.{layer}."
+        w, b = weights[prefix + "weight"], weights[prefix + "bias"]
+        if (
+            w.shape != (256, 1, 3, 3)
+            or b.shape != (256,)
+            or w.dtype != mx.float16
+            or b.dtype != mx.float16
+        ):
+            raise ValueError("incompatible Ultra subsampling weights")
+        params.extend([mx.contiguous(w.reshape(256, 9).T), b])
+    return params
+
+
+def front_kernel():
+    return mx.fast.metal_kernel(
+        name="ultra_subsample",
+        input_names=["mel", "lens", "w0", "bias0", "w2", "bias2"],
+        output_names=["out"],
+        source=_FRONT,
+    )
+
+
+def subsample(kernel, params, x, lengths):
+    batch, height, bins = x.shape
+    if (
+        bins != 128
+        or lengths.shape != (batch,)
+        or lengths.dtype != mx.int32
+        or x.dtype != mx.float16
+    ):
+        raise ValueError("incompatible Ultra subsampling inputs")
+    rows = (height + 3) // 4
+    return kernel(
+        inputs=[mx.pad(x, ((0, 0), (3, 3), (3, 3))), lengths, *params],
+        grid=(64, 32 * rows, batch),
+        threadgroup=(64, 4, 1),
+        output_shapes=[(batch, rows, 32, 256)],
+        output_dtypes=[mx.float16],
+    )[0]
+
+
 class Encoder:
     def __init__(self, weights, packed):
         self.packed = packed
@@ -41,6 +134,8 @@ class Encoder:
             for k, v in weights.items()
             if k.startswith(("encoder.subsampling.", "encoder_projector."))
         }
+        self.front = front_kernel()
+        self.params = front_parameters(weights)
         self.blocks = []
         for i in range(24):
             prefix = f"encoder.layers.{i}."
@@ -77,8 +172,17 @@ class Encoder:
         frames = mx.as_strided(
             mx.array(staged), (batch, count, 512), (width + 512, 160, 1)
         )
-        spectrum = mx.abs(mx.fft.rfft(frames * self.window)) ** 2
-        logmel = mx.log(spectrum @ self.bank + 2**-24)
+
+        def mel(batch_frames):
+            spectrum = mx.abs(mx.fft.rfft(batch_frames * self.window)) ** 2
+            return mx.log(spectrum @ self.bank + 2**-24)
+
+        if batch <= 4:
+            logmel = mel(frames)
+        else:
+            first = mel(frames[:4])
+            mx.eval(first)
+            logmel = mx.concatenate([first, mel(frames[4:])])
         lengths = mx.array((sizes // 160).astype(np.int32))
         valid = (mx.arange(count)[None, :] < lengths[:, None])[:, :, None]
         n = lengths[:, None, None].astype(mx.float32)
@@ -88,8 +192,8 @@ class Encoder:
 
     def encode(self, samples, cuts):
         x, lengths = self.features(samples, cuts)
-        # The first convolution expands the input to 256 channels. Keep
-        # at most four rows in flight, then decode all lanes together.
+        # Release FFT scratch before the first expansion. The decoder still
+        # sees one complete batch, including any partial final group.
         if x.shape[0] <= 4:
             return self.encode_features(x, lengths)
         first = self.encode_features(x[:4], lengths[:4])
@@ -98,26 +202,20 @@ class Encoder:
         return tuple(mx.concatenate(pair) for pair in zip(first, second))
 
     def encode_features(self, x, lengths):
-        x = x[..., None]
         w = self.weights
-        for i in (0, 2, 3, 5, 6):
+        x = subsample(self.front, self.params, x, lengths)
+        lengths = (lengths + 3) // 4
+        for i in (3, 5, 6):
             prefix = f"encoder.subsampling.layers.{i}."
             weight = w[prefix + "weight"].transpose(0, 2, 3, 1)
             bias = w[prefix + "bias"]
             if i in (3, 6):
                 x = mx.maximum(x @ weight[:, 0, 0, :].T + bias, 0)
             else:
-                x = (
-                    mx.conv2d(
-                        x, weight, stride=2, padding=1, groups=1 if i == 0 else 256
-                    )
-                    + bias
-                )
+                x = mx.conv2d(x, weight, stride=2, padding=1, groups=256) + bias
                 lengths = (lengths + 1) // 2
                 valid = mx.arange(x.shape[1])[None, :] < lengths[:, None]
                 x = x * valid[:, :, None, None]
-                if i == 0:
-                    x = mx.maximum(x, 0)
         b, t = x.shape[:2]
         x = x.transpose(0, 1, 3, 2).reshape(b, t, -1)
         x = (
@@ -135,7 +233,7 @@ class Encoder:
         for i, block in enumerate(self.blocks):
             x = self.block(x, valid, relative[i], block)
             # Limit the number of attention workspaces queued at once.
-            if (self.packed and i % 2 == 1) or (x.shape[0] == 4 and i % 4 == 3):
+            if (self.packed and i % 2 == 1) or (x.shape[0] > 1 and i % 4 == 3):
                 mx.eval(x)
         return x @ w["encoder_projector.weight"].T + w[
             "encoder_projector.bias"

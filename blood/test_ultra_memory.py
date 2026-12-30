@@ -14,6 +14,42 @@ from pathlib import Path
 from bench_lanes import verify
 
 
+def check_front(model, pcm, cuts):
+    """Compare the Metal kernel with the two original MLX convolutions."""
+    import mlx.core as mx
+
+    from ultra_lanes import subsample
+
+    encoder = model.encoder
+    features, sizes = encoder.features(pcm, cuts)
+    for height in (3, 4, 5, 6, 7, 64, features.shape[1]):
+        x = features[:4, :height, :]
+        lengths = mx.minimum(
+            sizes[:4],
+            mx.array([height - 1, 2, max(2, height // 2), height - 1], mx.int32),
+        )
+        x = mx.where(mx.arange(height)[None, :, None] < lengths[:, None, None], x, 0)
+        actual = subsample(encoder.front, encoder.params, x, lengths)
+        expected = x[..., None]
+        for layer in (0, 2):
+            prefix = f"encoder.subsampling.layers.{layer}."
+            weight = encoder.weights[prefix + "weight"].transpose(0, 2, 3, 1)
+            expected = mx.conv2d(
+                expected, weight, stride=2, padding=1, groups=1 if layer == 0 else 256
+            )
+            expected = expected + encoder.weights[prefix + "bias"]
+            lengths = (lengths + 1) // 2
+            expected = (
+                expected
+                * (mx.arange(expected.shape[1])[None, :] < lengths[:, None])[
+                    :, :, None, None
+                ]
+            )
+            if layer == 0:
+                expected = mx.maximum(expected, 0)
+        assert mx.array_equal(actual, expected).item(), height
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("audio", type=Path)
@@ -69,6 +105,7 @@ def main():
         # the target. Neither limit grows with the number of batches.
         assert cache <= (112 if packed else 256) * 2**20, records
         assert scratch <= 1024 * 2**20, records
+    check_front(model, pcm, cuts)
     print(
         json.dumps(
             {"case": manifest["case"], "loaded_bytes": weights, "batches": records}
