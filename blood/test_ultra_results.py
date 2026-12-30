@@ -417,12 +417,33 @@ class UltraMemoryResults(unittest.TestCase):
                         self.assertNotIn("wer", row)
 
     def test_compact_encoder(self):
+        self.check_schedules("compact", ("q4", "wide", "compact"))
+
+    def test_band_encoder(self):
+        self.check_schedules("bands", ("q4", "compact", "bands"))
+
+        batches = rows("ultra-bands-frames.jsonl")
+        self.assertEqual(len(batches), 20)
+        self.assertEqual(
+            {r["sha256"] for r in batches},
+            {r["audio_sha256"] for r in rows("ultra-bands.jsonl")},
+        )
+        self.assertEqual(sum(b["frames"] for b in batches), 43479)
+        self.assertEqual(
+            len({(b["sha256"], b["batch"]) for b in batches}), len(batches)
+        )
+        for b in batches:
+            self.assertEqual(b["changes"], 0)
+            self.assertEqual(b["control"], b["bands"])
+            self.assertEqual(sum(b["bands"]["lengths"]), b["frames"])
+
+    def check_schedules(self, candidate, modes):
         from bench_wide import check_portuguese
 
         refs = {
             r["audio_sha256"]: r for r in rows("ultra-v2.jsonl") if r["variant"] == "q4"
         }
-        runs = rows("ultra-compact.jsonl")
+        runs = rows(f"ultra-{candidate}.jsonl")
         self.assertEqual(len(runs), 90)
         self.assertEqual(len({r["worker_sha256"] for r in runs}), 1)
         self.assertEqual(
@@ -436,7 +457,7 @@ class UltraMemoryResults(unittest.TestCase):
         for key, ref in refs.items():
             sample = [r for r in runs if r["audio_sha256"] == key]
             self.assertEqual(len(sample), 18)
-            for mode in ("q4", "wide", "compact"):
+            for mode in modes:
                 arm = [r for r in sample if r["variant"] == mode]
                 self.assertCountEqual([r["trial"] for r in arm], range(1, 7))
                 self.assertCountEqual([r["order"] for r in arm], [1, 2, 3] * 2)
@@ -459,24 +480,27 @@ class UltraMemoryResults(unittest.TestCase):
                     self.assertEqual(r.get(k), ref.get(k), k)
                 check_portuguese(key, r["case"], r, device=r["device"])
 
-        resident = rows("ultra-compact-warm.jsonl")
+        resident = rows(f"ultra-{candidate}-warm.jsonl")
         self.assertEqual(len(resident), 32)
         for case in ("en-ted-ken-robinson", "pt-5min"):
             batch = [r for r in resident if r["case"] == case]
-            for mode in ("q4", "compact"):
+            for mode in ("q4", candidate):
                 self.assertCountEqual(
                     [r["trial"] for r in batch if r["variant"] == mode], range(1, 9)
                 )
+            self.assertEqual(
+                {r["worker_sha256"] for r in batch}, {r["worker_sha256"] for r in runs}
+            )
             for field in ("encoder_sha256", "trace_sha256"):
                 self.assertEqual(len({r[field] for r in batch}), 1)
 
-        allocations = rows("ultra-compact-allocations.jsonl")
+        allocations = rows(f"ultra-{candidate}-allocations.jsonl")
         self.assertCountEqual(
             [(r["case"], r["variant"]) for r in allocations],
             [
                 (case, label)
                 for case in ("en-ted-ken-robinson", "pt-5min", None)
-                for label in ("q4", "wide", "compact")
+                for label in modes
             ],
         )
         for r in allocations:
