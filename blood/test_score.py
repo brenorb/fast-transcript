@@ -10,6 +10,25 @@ from score import word_edits
 
 
 class FileModelMeasurements(unittest.TestCase):
+    def test_portuguese_review_coverage(self):
+        from bench_file_models import HASHES
+        from bench_lanes import words
+
+        suite = Path(__file__).resolve().parents[1] / "experiments/transcription_benchmarks"
+        review = json.loads((suite / "references/5min-human.json").read_text())
+        case = json.loads((suite / "datasets/unified-v2/pt-5min.json").read_text())
+        self.assertEqual(review["audio_sha256"], HASHES["pt-5min"])
+        self.assertNotEqual(review["audio_sha256"], HASHES["cozinha-de-pedra"])
+        self.assertTrue(review["complete"])
+        sections = review["confirmed_parts"]
+        self.assertEqual(len(sections), review["total_parts"])
+        self.assertEqual(sections[-1]["end"], review["audio_seconds"])
+        self.assertEqual(review["audio_seconds"], case["audio_seconds"])
+        reference = words(review["text"])
+        self.assertEqual(words(" ".join(s["text"] for s in sections)), reference)
+        self.assertEqual(words(" ".join(u["text"] for u in case["utterances"])), reference)
+        self.assertEqual(len(reference), case["reference_words"])
+
     def test_instant_webgpu_comparison(self):
         from bench_file_models import HASHES
 
