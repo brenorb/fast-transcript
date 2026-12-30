@@ -1,0 +1,66 @@
+// Entry point compiled inside the pinned whisper.blood package. Keep all
+// Metal resources scoped to one bounded audio block in a child process.
+namespace wb
+
+@derive(std.Json)
+priv struct Cue { start_s: f64, end_s: f64, text: str }
+
+@derive(std.Json)
+priv struct Reply {
+    load_s: f64
+    encoder_s: f64
+    decoder_s: f64
+    ends: Vec<f64>
+    segments: Vec<Cue> = []
+    limited: u64 = 0
+}
+
+priv fn process(args: Vec<str>) -> Reply needs { GpuSys } fails { GpuError } {
+    if args.len() != 4 { fail GpuError { message:"expected weights, WAV, model and lane count" } }
+    let limit = std.num.parse_u64(args[3]) ?? 0
+    if limit < 1 || limit > 8 { fail GpuError { message:"invalid lane count" } }
+    let t = std.perf.now_ns()
+    let gpu = Gpu.open()?
+    let masks = Lanes.probe(gpu)?
+    let m = Model.open(gpu,args[0])?
+    if (args[2] == "whisper-base.en" && m.cfg.d != 512) || (args[2] == "whisper-small.en" && m.cfg.d != 768) {
+        fail GpuError { message:"weights do not match the requested model" }
+    }
+    let load = (std.perf.now_ns()-t).to_f64()/1e9
+    let audio = Wav.open(gpu,args[1])?
+    let mel = Mel.run(gpu,m,audio,masks)?
+    let cuts = plan_cuts(mel.energy,limit.to_u32())
+    let encoder = Encoder.open(gpu,m,masks,(cuts.len()-1).to_u32())?
+    let decoder = Decoder.open(gpu,m,masks,encoder)?
+    let tr = run_lanes(gpu,m,mel,encoder,decoder,cuts)?
+    let reply = Reply { load_s:load, encoder_s:tr.times.encode_ns.to_f64()/1e9, decoder_s:tr.times.decode_ns.to_f64()/1e9, ends:[] }
+    for w in tr.windows { if w.hit_limit { reply.limited += 1 } }
+    for lane in tr.lanes {
+        reply.ends.push(lane.end.to_f64()/100.0)
+        for s in lane.segments {
+            let bytes: Vec<u8> = []
+            for token in s.tokens { m.vocab.push_token(token,mut bytes) }
+            let text = std.text.from_utf8(bytes) catch {
+                std.Malformed { .. } => fail GpuError { message:"invalid UTF-8 in Whisper segment" },
+            }
+            if text.trim().is_empty() { continue }
+            let start = std.num.min(s.start,lane.end)
+            let end = std.num.clamp(s.end,start,lane.end)
+            reply.segments.push(Cue { start_s:start.to_f64()/100.0, end_s:end.to_f64()/100.0, text:text.trim() })
+        }
+    }
+    reply
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } {
+    provide { GpuSys } {
+        try {
+            let answer = process(std.os.args())?
+            std.sys.Stdio.write_out(std.json.encode(answer))?
+            0u8
+        } catch {
+            GpuError { message } => { std.sys.Stdio.eprintln(message); 1u8 },
+            std.sys.IoError { .. } => 1u8,
+        }
+    }
+}
