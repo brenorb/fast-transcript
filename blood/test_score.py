@@ -10,6 +10,46 @@ from score import word_edits
 
 
 class FileModelMeasurements(unittest.TestCase):
+    def test_instant_webgpu_comparison(self):
+        from bench_file_models import HASHES
+
+        for file, expected in [
+            ("instant-stt-m1.jsonl", {
+                ("ted", "GigaAM v4 INT4"), ("pt-5min", "TinyASR"), ("cozinha-de-pedra", "TinyASR"),
+            }),
+            ("instant-controls-m1.jsonl", {
+                ("ted", "whisper-base.en"), ("ted", "tinyasr-en"),
+                ("pt-5min", "tinyasr-pt"), ("cozinha-de-pedra", "tinyasr-pt"),
+            }),
+        ]:
+            path = Path(__file__).with_name(file)
+            rows = [json.loads(line) for line in path.read_text().splitlines()]
+            self.assertEqual(len(rows), len(expected) * 3)
+            for key in expected:
+                group = [r for r in rows if (r["case"], r["model"]) == key]
+                self.assertEqual([r["trial"] for r in group], [1, 2, 3])
+                self.assertEqual(len({r["text_sha256"] for r in group}), 1)
+            for row in rows:
+                self.assertEqual(row["audio_sha256"], HASHES[row["case"]])
+                self.assertEqual(row["power"], "AC Power")
+                self.assertAlmostEqual(row["rtfx"], row["audio_s"] / row["wall_s"])
+                self.assertRegex(row["commit"], r"^[0-9a-f]{40}$")
+                self.assertIsNotNone(datetime.fromisoformat(row["started_utc"]).tzinfo)
+                if file == "instant-stt-m1.jsonl":
+                    self.assertEqual(row["engine"], "WebGPU")
+                    self.assertLessEqual(row["first_s"], row["wall_s"])
+                    self.assertLessEqual(row["display_model_s"], row["wall_s"])
+                    self.assertGreater(row["last_stamp_s"], row["audio_s"] - 30)
+                else:
+                    self.assertFalse(row["stream"])
+                    self.assertAlmostEqual(row["last_chunk_s"], row["audio_s"])
+                if row["case"] == "cozinha-de-pedra":
+                    self.assertNotIn("wer", row)
+                else:
+                    self.assertEqual(row["reference_words"], 3106 if row["case"] == "ted" else 988)
+                    self.assertEqual(row["errors"], sum(row[k] for k in ("insertions", "deletions", "substitutions")))
+                    self.assertAlmostEqual(row["wer"], row["errors"] / row["reference_words"])
+
     def test_bundled_file_engines(self):
         from bench_file_models import CASES, HASHES
 

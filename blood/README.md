@@ -104,6 +104,8 @@ python3 score.py ../experiments/transcription_benchmarks/datasets/unified-v2/pt-
 
 ### TinyASR and Whisper on the M1
 
+See the [separate Instant STT WebGPU comparison](instant-stt-m1.md) for the same WAVs with both applications on AC power.
+
 [All 24 launches](file-models-m1-extended.jsonl) used the signed Blood app's CLI built from `89c00c3`. The benchmark checkout was `acec14c`. The intervening commit added tests, documentation and data only. The M1 had 16 GiB of RAM and ran macOS 26.2 on battery, with Low Power Mode off at the start. Each row includes UTC start time, power source, both revisions, SHA-256 of the runner and CLI, recording hash, transcript and segment hashes, and timing. This is a separate series from the earlier six runs above.
 
 | WAV | Model | Mode | Wall time, median (range) | Audio / wall | Word edits | WER |
