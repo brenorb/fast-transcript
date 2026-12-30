@@ -13,6 +13,64 @@ def rows(filename):
 
 
 class UltraMemoryResults(unittest.TestCase):
+    def test_wide_encoder(self):
+        runs = rows("ultra-wide.jsonl")
+        self.assertEqual(len(runs), 56)
+        prior = {
+            r["audio_sha256"]: r for r in rows("ultra-v2.jsonl") if r["variant"] == "q4"
+        }
+        for audio, ref in prior.items():
+            sample = [r for r in runs if r["audio_sha256"] == audio]
+            versions = ["q4", "wide"]
+            if (ref.get("case") or "").startswith("en-"):
+                versions.extend(["whisper-base.en", "whisper-small.en"])
+            self.assertEqual(len(sample), 4 * len(versions))
+            for version in versions:
+                same = [r for r in sample if r["variant"] == version]
+                self.assertEqual(sorted(r["trial"] for r in same), [1, 2, 3, 4])
+                for r in same:
+                    self.assertEqual(r["audio_s"], ref["audio_s"])
+                    self.assertAlmostEqual(r["rtfx"], r["audio_s"] / r["wall_s"])
+                    self.assertGreater(r["tree_peak_bytes"], 0)
+                    self.assertGreater(r["samples"], 0)
+                    if "errors" in ref:
+                        self.assertAlmostEqual(
+                            r["wer"], r["errors"] / r["reference_words"]
+                        )
+                    else:
+                        self.assertNotIn("wer", r)
+                    if version in ("q4", "wide"):
+                        for key in (
+                            "text_sha256",
+                            "segments_sha256",
+                            "last_segment_s",
+                            "steps",
+                            "joint_calls",
+                        ):
+                            self.assertEqual(r[key], ref[key], key)
+        warm = rows("ultra-wide-warm.jsonl")
+        self.assertEqual(len(warm), 48)
+        for case in ("en-ted-ken-robinson", "pt-5min"):
+            sample = [r for r in warm if r["case"] == case]
+            for key in ("encoder_sha256", "trace_sha256", "batch_s"):
+                self.assertEqual(len({r[key] for r in sample}), 1)
+            for variant in ("wide", "q4"):
+                self.assertEqual(
+                    sorted(r["trial"] for r in sample if r["variant"] == variant),
+                    list(range(1, 13)),
+                )
+            for r in sample:
+                self.assertGreater(r["mlx_peak_bytes"], 0)
+                self.assertAlmostEqual(r["wall_s"], r["encoder_s"] + r["decoder_s"])
+        probes = rows("ultra-wide-allocations.jsonl")
+        self.assertEqual(len(probes), 6)
+        for probe in probes:
+            self.assertEqual(
+                probe["text_sha256"], prior[probe["audio_sha256"]]["text_sha256"]
+            )
+            for key in ("samples", "metal", "mlx_peak"):
+                self.assertGreater(probe[key], 0)
+
     def test_mapped_weights_and_fused_encoder(self):
         runs = rows("ultra-v2.jsonl")
         self.assertEqual(len(runs), 102)
