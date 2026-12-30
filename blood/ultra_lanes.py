@@ -212,10 +212,31 @@ def residual(x, y):
     return x + 0.5 * y
 
 
+class FrameRows:
+    """Keep valid frames in lane order between temporal operations."""
+
+    def __init__(self, valid):
+        # Only eight lanes of up to 388 flags. Build both maps once for
+        # all 24 layers. Every nonempty lane starts with a valid frame.
+        mask = np.asarray(valid)
+        self.rows = mx.array(np.flatnonzero(mask).astype(np.int32))
+        self.index = mx.array((np.cumsum(mask, dtype=np.int32) - 1).reshape(mask.shape))
+
+    def pack(self, x):
+        return x.reshape(-1, x.shape[-1])[self.rows]
+
+    def expand(self, x):
+        # Padding repeats the last valid row of the same lane. Attention
+        # masks those keys and the convolution input zeros those rows.
+        return x[self.index]
+
+
 class Encoder:
     def __init__(self, weights, packed, precomputed):
         self.packed = packed
-        self.wide = precomputed and os.environ.get("FSCRIPT_ULTRA_WIDE") == "1"
+        schedule = os.environ.get("FSCRIPT_ULTRA_WIDE")
+        self.wide = precomputed and schedule in ("1", "compact")
+        self.compact = precomputed and schedule == "compact"
         if self.wide:
             self.mask = mask_kernel()
             self.activation = mx.compile(silu, shapeless=True)
@@ -302,7 +323,20 @@ class Encoder:
         # Short sequences and partial batches can select different FP16
         # reductions after grouping. Only join full batches with a normal
         # 25 s (or longer) lane. The centered STFT includes a final frame.
-        if self.wide and x.shape[0] == 8 and x.shape[1] >= 25 * 100 + 1:
+        if (
+            self.wide
+            and x.shape[0] == 8
+            and x.shape[1] >= 25 * 100 + 1
+            # Only the last CLI chunk can be shorter than 25 seconds.
+            # Compacting very short batches can change FP16 reductions.
+            and (
+                not self.compact
+                or all(
+                    25 * 16000 <= b - a <= 30 * 16000
+                    for a, b in itertools.pairwise(cuts[:-1])
+                )
+            )
+        ):
             # Keep the large feature maps in groups of four. Once reduced to
             # encoder frames, all lanes share a single pass through each layer.
             left = self.stem(x[:4], lengths[:4])
@@ -360,9 +394,12 @@ class Encoder:
         else:
             # Offsets t-1 through 1-t are centered on zero at index 387.
             relative = self.position[:, 388 - t : 387 + t]
+        rows = FrameRows(valid) if wide and self.compact else None
+        if rows is not None:
+            x = rows.pack(x)
         for i, block in enumerate(self.blocks):
             previous = x
-            x = self.block(x, valid, relative[i], block, wide=wide)
+            x = self.block(x, valid, relative[i], block, wide=wide, rows=rows)
             if wide:
                 continue
             if self.position is not None:
@@ -373,17 +410,22 @@ class Encoder:
                 mx.async_eval(x)
             elif (self.packed and i % 2 == 1) or (x.shape[0] > 1 and i % 4 == 3):
                 mx.eval(x)
-        return x @ w["encoder_projector.weight"].T + w[
-            "encoder_projector.bias"
-        ], lengths
+        x = x @ w["encoder_projector.weight"].T + w["encoder_projector.bias"]
+        if rows is not None:
+            x = mx.where(valid[:, :, None], rows.expand(x), 0)
+        return x, lengths
 
-    def block(self, x, valid, relative, w, *, wide):
-        # In wide mode, build one sublayer while its predecessor is running.
-        # Wait before submitting the next GPU workspace to cap live scratch.
-        def submit(previous, result):
-            if wide:
-                mx.eval(previous)
+    def block(self, x, valid, relative, w, *, wide, rows=None):
+        # Queue one workspace at a time. Compact batches can pair each
+        # feed-forward network with its adjacent temporal operation.
+        pending = x if wide else None
+
+        def submit(result, *, boundary=False):
+            nonlocal pending
+            if wide and (rows is None or boundary):
+                mx.eval(pending)
                 mx.async_eval(result)
+                pending = result
             return result
 
         def linear(x, name):
@@ -409,13 +451,12 @@ class Encoder:
             y = activation(linear(norm(x, name), name + ".linear1.weight"))
             return add(x, linear(y, name + ".linear2.weight"))
 
-        x = submit(x, ff(x, "feed_forward1"))
-        b, t, _ = x.shape
-        qkv = (
-            linear(norm(x, "self_att"), "qkv")
-            .reshape(b, t, 3, 8, 128)
-            .transpose(2, 0, 3, 1, 4)
-        )
+        x = submit(ff(x, "feed_forward1"))
+        b, t = valid.shape
+        qkv = linear(norm(x, "self_att"), "qkv")
+        if rows is not None:
+            qkv = rows.expand(qkv)
+        qkv = qkv.reshape(b, t, 3, 8, 128).transpose(2, 0, 3, 1, 4)
         q, k, v = (qkv[i] for i in range(3))
         rel = relative.reshape(2 * t - 1, 8, 128).transpose(1, 2, 0)
         scores = (q + w["self_attn.bias_v"][:, None, :]) @ rel
@@ -435,30 +476,34 @@ class Encoder:
         y = mx.fast.scaled_dot_product_attention(
             q + w["self_attn.bias_u"][:, None, :], k, v, scale=128**-0.5, mask=mask
         )
-        x = submit(
-            x,
-            x
-            + linear(
-                y.transpose(0, 2, 1, 3).reshape(b, t, -1), "self_attn.o_proj.weight"
-            ),
-        )
+        y = y.transpose(0, 2, 1, 3).reshape(b, t, -1)
+        if rows is not None:
+            y = rows.pack(y)
+        x = submit(x + linear(y, "self_attn.o_proj.weight"), boundary=True)
+        if rows is not None:
+            del qkv, q, k, v, rel, scores, mask, y
         left, right = mx.split(
             linear(norm(x, "conv"), "conv.pointwise_conv1.weight"), 2, axis=-1
         )
-        y = left * mx.sigmoid(right) * valid[:, :, None]
+        y = left * mx.sigmoid(right)
+        if rows is not None:
+            y = rows.expand(y)
+        y = y * valid[:, :, None]
         y = mx.conv1d(
             y,
             w["conv.depthwise_conv.weight"].transpose(0, 2, 1),
             padding=4,
             groups=1024,
         )
+        if rows is not None:
+            y = rows.pack(y)
         y = (y - w["conv.norm.running_mean"]) * mx.rsqrt(
             w["conv.norm.running_var"] + 1e-5
         )
         activation = self.activation if wide else silu
         y = activation(y * w["conv.norm.weight"] + w["conv.norm.bias"])
-        x = submit(x, x + linear(y, "conv.pointwise_conv2.weight"))
-        return submit(x, norm(ff(x, "feed_forward2"), "out"))
+        x = submit(x + linear(y, "conv.pointwise_conv2.weight"))
+        return submit(norm(ff(x, "feed_forward2"), "out"), boundary=True)
 
 
 class Ultra:

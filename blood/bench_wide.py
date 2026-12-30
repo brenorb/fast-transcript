@@ -55,7 +55,7 @@ def resident(args, ends, meta):
     cuts = [0, *ends[:8]]
     with wave.open(str(args.audio)) as f:
         pcm = np.frombuffer(f.readframes(cuts[-1]), "<i2").astype(np.float32) / 32768
-    os.environ["FSCRIPT_ULTRA_WIDE"] = "1"
+    os.environ["FSCRIPT_ULTRA_WIDE"] = "compact" if args.compact else "1"
     engine = model("resident", args.binary.resolve().parent, args.weights)
     if not engine.encoder.wide:
         raise ValueError("expected Ultra Q4 v2 weights")
@@ -72,11 +72,16 @@ def resident(args, ends, meta):
             end = time.perf_counter()
             peak = mx.get_peak_memory()
             cache = mx.get_cache_memory()
+            encoded = np.asarray(y)
+            if args.compact:
+                # The decoder only reads each lane up to its valid length.
+                valid = np.arange(encoded.shape[1]) < np.asarray(lengths)[:, None]
+                encoded = encoded[valid]
             hashes = (
-                hashlib.sha256(np.asarray(y).tobytes()).hexdigest(),
+                hashlib.sha256(encoded.tobytes()).hexdigest(),
                 hashlib.sha256(json.dumps(trace).encode()).hexdigest(),
             )
-            del y, lengths
+            del y, lengths, encoded
             if reference is None:
                 reference = hashes
             assert hashes == reference
@@ -86,7 +91,9 @@ def resident(args, ends, meta):
                         {
                             **meta,
                             "trial": i,
-                            "variant": "wide" if wide else "q4",
+                            "variant": ("compact" if args.compact else "wide")
+                            if wide
+                            else "q4",
                             "batch_s": cuts[-1] / 16000,
                             "wall_s": end - start,
                             "encoder_s": mid - start,
@@ -121,7 +128,14 @@ def main():
         action="store_true",
         help="compare parallel and serial Q4 startup instead of encoder schedules",
     )
+    parser.add_argument(
+        "--compact",
+        action="store_true",
+        help="compare Q4 schedules with the compact encoder on matched local weights",
+    )
     args = parser.parse_args()
+    if args.compact and args.parallel_load:
+        parser.error("compare only one change at a time")
     if args.parallel_load and args.resident:
         parser.error("startup comparison requires fresh processes")
     if args.runs < 1:
@@ -135,7 +149,7 @@ def main():
     ref = ends = None
     case = None
     candidate = "parallel" if args.parallel_load else "wide"
-    arms = ["q4", candidate]
+    arms = ["q4", "wide", "compact"] if args.compact else ["q4", candidate]
     if args.manifest:
         manifest = json.loads(args.manifest.read_text())
         case = manifest["case"]
@@ -144,13 +158,23 @@ def main():
             ends = None
         ref = words(" ".join(u["text"] for u in manifest["utterances"]))
         assert len(ref) == manifest["reference_words"]
-        if manifest["language"] == "en":
+        if manifest["language"] == "en" and not args.compact:
             arms.extend(["whisper-base.en", "whisper-small.en"])
     digest = hashlib.sha256(args.audio.read_bytes()).hexdigest()
     device = subprocess.check_output(
         ["sysctl", "-n", "machdep.cpu.brand_string"], text=True
     ).strip()
     meta = {"device": device, "case": case, "audio_sha256": digest, "audio_s": duration}
+    if args.compact:
+        worker = args.binary.resolve().with_name("ultra_lanes.py")
+        if (
+            worker.read_bytes()
+            != Path(__file__).with_name("ultra_lanes.py").read_bytes()
+        ):
+            parser.error("rebuild fscript before comparing compact batches")
+        meta["worker_sha256"] = hashlib.sha256(worker.read_bytes()).hexdigest()
+        with (args.weights / "model.safetensors").open("rb") as f:
+            meta["model_sha256"] = hashlib.file_digest(f, "sha256").hexdigest()
     os.environ["FSCRIPT_ULTRA_PARALLEL_LOAD"] = "0"
     if args.resident:
         resident(args, ends, meta)
@@ -162,17 +186,22 @@ def main():
             check=True,
         )
         scores = {}
+        control = None
         for i in range(args.runs):
             j = (i // 2) % len(arms)
             order = arms[j:] + arms[:j]
-            for label in order if i % 2 == 0 else reversed(order):
+            for index, label in enumerate(order if i % 2 == 0 else reversed(order), 1):
                 stats = Path(td) / f"{i}-{label}"
                 model = label if label.startswith("whisper-") else "ultra"
-                os.environ["FSCRIPT_ULTRA_WIDE"] = str(int(label == "wide"))
+                os.environ["FSCRIPT_ULTRA_WIDE"] = (
+                    "compact" if label == "compact" else str(int(label == "wide"))
+                )
                 os.environ["FSCRIPT_ULTRA_PARALLEL_LOAD"] = str(
                     int(label == "parallel")
                 )
-                exe = args.binary if label == candidate else args.baseline
+                exe = (
+                    args.binary if args.compact or label == candidate else args.baseline
+                )
                 row, hyp = trial(
                     exe,
                     args.audio,
@@ -183,6 +212,22 @@ def main():
                     ends,
                     wrapper=(sampler, stats),
                 )
+                if args.compact:
+                    row["order"] = index
+                    check = tuple(
+                        row[k]
+                        for k in (
+                            "text_sha256",
+                            "segments_sha256",
+                            "steps",
+                            "joint_calls",
+                            "last_segment_s",
+                        )
+                    )
+                    if i == 0 and index == 1:
+                        control = check
+                    if check != control:
+                        raise ValueError(f"{label} changed Q4 output or decoding work")
                 if model == "ultra":
                     check_portuguese(digest, case, row, device=device)
                 if ref:

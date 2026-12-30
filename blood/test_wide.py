@@ -47,6 +47,97 @@ class WideEncoder(unittest.TestCase):
                     mx.zeros(shape, mx.float16), mx.ones((2, 3), mx.bool_), None
                 )
 
+    def test_frame_rows(self):
+        import mlx.core as mx
+        import numpy as np
+
+        from ultra_lanes import FrameRows
+
+        rng = np.random.default_rng(1903)
+        for t in [1, 127, 313, 375, 388]:
+            for _ in range(6):
+                lengths = rng.integers(1, t + 1, size=8)
+                lengths[0], lengths[-1] = t, 1
+                valid = np.arange(t) < lengths[:, None]
+                rows = FrameRows(mx.array(valid))
+                # Distinct channel and time codes expose lane crossings.
+                x = np.arange(8 * t * 3, dtype=np.int32).reshape(8, t, 3)
+                compact = rows.pack(mx.array(x))
+                np.testing.assert_array_equal(np.asarray(compact), x[valid])
+                restored = np.asarray(rows.expand(compact))
+                np.testing.assert_array_equal(restored[valid], x[valid])
+                for i, last in enumerate(lengths):
+                    self.assertTrue((restored[i, last:] == x[i, last - 1]).all())
+
+    @unittest.skipUnless(
+        os.getenv("FSCRIPT_TEST_Q4"), "set FSCRIPT_TEST_Q4 to the v2 directory"
+    )
+    def test_compact_encoder(self):
+        import mlx.core as mx
+        import numpy as np
+
+        from bench_ultra_warm import model as load_model
+
+        root = Path(__file__).resolve().parent
+        build = root / "build"
+        self.assertEqual(
+            (build / "ultra_lanes.py").read_bytes(),
+            (root / "ultra_lanes.py").read_bytes(),
+            "run ./build.sh first",
+        )
+        with patch.dict(os.environ, FSCRIPT_ULTRA_WIDE="compact"):
+            model = load_model("compact_test", build, os.environ["FSCRIPT_TEST_Q4"])
+        e = model.encoder
+        self.assertTrue(e.wide and e.compact)
+        rng = np.random.default_rng(2091)
+        sec = 16000
+        for sizes, expected in [
+            ([25 * sec] * 7 + [320], True),
+            ([30 * sec] * 7 + [31 * sec], True),
+            (
+                [
+                    25 * sec,
+                    26 * sec,
+                    27 * sec,
+                    28 * sec,
+                    29 * sec,
+                    30 * sec,
+                    25 * sec + 160,
+                    5600,
+                ],
+                True,
+            ),
+            ([25 * sec - 1] + [26 * sec] * 7, False),
+            ([30 * sec + 1] + [25 * sec] * 7, False),
+            ([31 * sec] + [3200] * 7, False),
+            ([25 * sec] * 7, False),
+        ]:
+            with self.subTest(sizes=sizes):
+                cuts = [0, *np.cumsum(sizes).tolist()]
+                pcm = rng.normal(0, 0.05, cuts[-1]).astype(np.float32)
+                outputs = []
+                for enabled in (False, True):
+                    e.wide = enabled
+                    with patch.object(e, "mask", wraps=e.mask) as mask:
+                        y, lengths = e.encode(pcm, cuts)
+                        mx.eval(y, lengths)
+                        self.assertEqual(
+                            mask.call_count, 24 if expected and enabled else 0
+                        )
+                    valid = np.arange(y.shape[1]) < np.asarray(lengths)[:, None]
+                    if expected and enabled:
+                        self.assertFalse(np.any(np.asarray(y)[~valid]))
+                    outputs.append(
+                        (
+                            np.asarray(y)[valid],
+                            np.asarray(lengths),
+                            model.decode(y, lengths),
+                        )
+                    )
+                for i in (0, 1):
+                    np.testing.assert_array_equal(outputs[0][i], outputs[1][i])
+                self.assertEqual(outputs[0][2], outputs[1][2])
+
     @unittest.skipUnless(
         os.getenv("FSCRIPT_TEST_Q4"), "set FSCRIPT_TEST_Q4 to the v2 directory"
     )
