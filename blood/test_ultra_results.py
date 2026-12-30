@@ -62,6 +62,55 @@ class UltraM1Results(unittest.TestCase):
             if row["shape"][0] == 4:
                 self.assertEqual(row["max_diff"], 0)
 
+    def test_matched_m1_replay(self):
+        from bench_wide import check_portuguese
+
+        refs = {
+            (r["audio_sha256"], r["variant"]): r
+            for r in rows("ultra-m1/trials.jsonl")
+        }
+        for name, count in (("ab", 72), ("whisper", 3), ("stages", 6)):
+            local = rows(f"ultra-m1/matched/{name}.jsonl")
+            peer = rows(f"ultra-m5/{name}.jsonl")
+            self.assertEqual((len(local), len(peer)), (count, count))
+
+            def key(r):
+                return r["audio_sha256"], r["trial"], r.get("order"), r.get("variant")
+
+            by_key = {key(r): r for r in peer}
+            self.assertCountEqual(map(key, local), by_key.keys())
+            for r in local:
+                other = by_key[key(r)]
+                self.assertEqual(r["device"], "Apple M1")
+                self.assertLess(
+                    datetime.fromisoformat(r["started_at"]),
+                    datetime.fromisoformat(r["finished_at"]),
+                )
+                for field in (
+                    "commit", "candidate_commit", "runner_sha256", "worker_sha256",
+                    "template_sha256", "instrumented_sha256", "lanes", "audio_s", "mode",
+                ):
+                    self.assertEqual(r.get(field), other.get(field), field)
+                if name == "stages":
+                    self.assertEqual(set(r["stage"]), set(other["stage"]))
+                    self.assertGreater(r["normal"], 0)
+                    self.assertGreater(r["profile"], 0)
+                    continue
+                variant = r.get("variant", "whisper-base.en")
+                if variant != "q4":
+                    self.assertEqual(r["model_sha256"], other["model_sha256"])
+                ref = refs[r["audio_sha256"], variant]
+                for field in ("text_sha256", "segments_sha256", "errors", "wer"):
+                    self.assertEqual(r.get(field), ref.get(field), field)
+                if name == "whisper":
+                    self.assertEqual(r["limited"], 0)
+                    self.assertGreater(r["encoder_s"], 0)
+                    continue
+                self.assertAlmostEqual(r["rtfx"], r["audio_s"] / r["wall_s"])
+                self.assertGreater(r["tree_peak_bytes"], 0)
+                if variant == "q4" and r["case"] in ("pt-5min", None):
+                    check_portuguese(r["audio_sha256"], r["case"], r, device=r["device"])
+
     def test_matched_m1_runs(self):
         variants = {"fp16", "q4", "whisper-base.en", "whisper-small.en"}
 

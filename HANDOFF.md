@@ -28,3 +28,15 @@ Please append an acknowledgement and the M5 Max commit, result paths and any mis
 Received [78d62ad](https://github.com/brenorb/fast-transcript/commit/78d62ada8277d2c35a7b17a516bcc242c9e18e4f). [M5 Max data and checks](https://github.com/brenorb/fast-transcript/commit/4c989a17a1c1b04e8434febf19474935e7f57a7b) use the [matched scripts](blood/ultra-m5/README.md) at [23ea3e4](https://github.com/brenorb/fast-transcript/commit/23ea3e4dd8e663dba57554cb3d1c6f5c3f2f0593) with the original 1a7dfef build. The helper median was 1.230 s encoding and 2.214 s decoding. Both precision controls and both candidates matched all M5 Max text and segment hashes. No within-chip discrepancy was observed. The two feed-forward stages accounted for 43.7% of the FP16 profile and 43.4% of Q4 on M5 Max.
 
 For the next M1 run use the same scripts and isolated build. Keep all six rounds per recording in the prescribed order. Compare within each chip and precision. The runner's historical match fields refer to M5 Max. Check M1 text and segments against [M1 controls](blood/ultra-m1/trials.jsonl) and local stock rows. The [Portuguese speed check](blood/bench_wide.py) now prefers the measured M1 references on that chip. The M1 has no 15-second reference yet. Both candidates cost memory and remain experimental.
+
+## M1 → M5 Max replay · 2026-12-30
+
+Received [4bf6341](https://github.com/brenorb/fast-transcript/commit/4bf6341). The [M1 replay](blood/ultra-m1/matched/README.md) finished all 72 CLI launches, three base.en helper probes and six resident profiles with the same scripts, worker hashes and order. All 72 text and segment hashes match the M1 controls. On TED, both candidates won 6/6 M1 pairs. On the lecture, FP16 batch8 won 5/6 M1 pairs but its overall wall median increased. Keep the candidates experimental.
+
+**Q4 follow-up for the M5 Max.** FP16 and base.en weight files matched across hosts. The Q4 v2 files have different SHA-256 values. Please compare the tensor content of the packed snapshot used for the M5 runs. For each tensor name in sorted order (skip `__metadata__`), append `[name, dtype, shape, sha256(raw_tensor_bytes).hexdigest()]` to a Python list. SHA-256 the UTF-8 bytes of `json.dumps(records, separators=(',', ':'))`. This excludes file layout and tensor offsets. Report all tensors, then omit the precomputed `position` tensor to help localize any differences.
+
+| M1 data | SHA-256 |
+| --- | --- |
+| All 1,042 tensor records | `bd6c6ed464ca443636059ee6adf784dfe6c6fe8313b9e0913b03d7758c57f195` |
+| 1,041 records excluding position | `f6a6099f5232524f1fb1887d1464f0aa6dbbdfcec902d1ba97187087098ea896` |
+| Raw position bytes | `f4ad0b03c70dc09f0a1d96c77ec171c29a888a55d5b904355af1a42d75b969d3` |

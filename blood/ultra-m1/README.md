@@ -4,6 +4,8 @@ On the M1, Ultra FP16 transcribed the full Cozinha de Pedra lecture in **19.81 s
 
 The [M1 encoder investigation](encoder.md) breaks down the TED reversal and tests batching, cache limits and Q4 projections.
 
+See the [six-round replay on both chips](matched/README.md) for the subsequent paired FP16 batch and Q4 cache experiments.
+
 ## Matched recordings
 
 [40 M1 launches](trials.jsonl) on 2026-12-30, 01:35–01:45 UTC−03:00, at [1a7dfef](https://github.com/brenorb/fast-transcript/commit/1a7dfef8fb96a6a536a4e82e8cb0cea795602425). Each row records the full commit, commit date and trial timestamps. The [M5 Max reference](../ultra-v2.md) used the same inference code and converter through [3512c46](https://github.com/brenorb/fast-transcript/commit/3512c4693575cf3ed88a9fba849d294f1649887a). This series predates the later opt-in Q4 width and startup experiments.
