@@ -24,7 +24,7 @@ Batch inference defaults to 120 s chunks with 2 s overlap. Streaming opens with 
 
 ## Experimental cut prefetch
 
-On this branch, set `FSCRIPT_PREFETCH_CUTS=1` with `--model ultra --lanes 8` to compute the next batch's pause boundaries while waiting for the current GPU reply. The CLI borrows the existing read-ahead buffer and joins the task before advancing it. Leaving the variable unset keeps the original scheduling. Stock Blood on macOS uses threads.
+On this branch, set `FSCRIPT_PREFETCH_CUTS=1` with `--model ultra --lanes 8` to compute the next batch's pause boundaries while waiting for the current GPU reply. The CLI borrows the existing read-ahead buffer and joins the task before advancing it. Leaving the variable unset keeps the original scheduling. Stock Blood on macOS uses threads. See the [Myaku experiment and measurements](myaku/README.md).
 
 ## Experimental lane decoding
 
