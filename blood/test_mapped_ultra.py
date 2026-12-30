@@ -1,6 +1,7 @@
-"""Tiny file checks for the Q4 reader. Run in the pinned MLX environment."""
+"""Check mapped Q4 and FP16 weights. Run in the pinned MLX environment."""
 
 import json
+import os
 import tempfile
 import unittest
 from importlib.util import find_spec
@@ -62,6 +63,60 @@ class PackedWeights(unittest.TestCase):
                     )
                     with self.assertRaises(ValueError):
                         mapped_weights(path)
+
+
+@unittest.skipUnless(os.getenv("FSCRIPT_TEST_FP16"), "set FSCRIPT_TEST_FP16 to original Ultra weights")
+class MappedFP16(unittest.TestCase):
+    def test_valid_frames_and_decisions(self):
+        import hashlib
+        from unittest.mock import patch
+
+        import mlx.core as mx
+        import numpy as np
+
+        from bench_ultra_warm import model
+
+        root = Path(__file__).resolve().parent
+        build = root / "build"
+        self.assertEqual((build / "ultra_lanes.py").read_bytes(),
+                         (root / "ultra_lanes.py").read_bytes())
+        sec = 16000
+        groups = [
+            [320],
+            [sec, sec + 160, 2 * sec],
+            [25 * sec] * 7 + [320],
+            [25 * sec, 26 * sec, 27 * sec, 28 * sec, 29 * sec, 30 * sec, 25 * sec, 31 * sec],
+            [25 * sec - 1] + [26 * sec] * 7,
+            [sec, sec + 160, 2 * sec],  # Short tail after caching positions.
+        ]
+        reference = {}
+        for mode in ("0", "fp16"):
+            with patch.dict(os.environ, FSCRIPT_ULTRA_WIDE=mode):
+                engine = model("fp16_test", build, os.environ["FSCRIPT_TEST_FP16"])
+            try:
+                enc = engine.encoder
+                self.assertFalse(enc.packed)
+                self.assertEqual(enc.bands, mode == "fp16")
+                self.assertEqual("qkv" in enc.blocks[0], mode == "0")
+                rng = np.random.default_rng(617)
+                for i, sizes in enumerate(groups):
+                    with self.subTest(mode=mode, sizes=sizes):
+                        cuts = [0, *np.cumsum(sizes).tolist()]
+                        pcm = rng.normal(0, 0.05, cuts[-1]).astype(np.float32)
+                        y, lengths = enc.encode(pcm, cuts)
+                        mx.eval(y, lengths)
+                        valid = np.arange(y.shape[1]) < np.asarray(lengths)[:, None]
+                        frames = hashlib.sha256(np.asarray(y)[valid].tobytes()).hexdigest()
+                        result = (frames, lengths.tolist(), engine.decode(y, lengths))
+                        if mode == "0":
+                            reference[i] = result
+                        else:
+                            self.assertEqual(frames, reference[i][0])
+                            self.assertEqual(result[1:], reference[i][1:])
+            finally:
+                engine.close()
+                del engine, enc
+                mx.clear_cache()
 
 
 if __name__ == "__main__":

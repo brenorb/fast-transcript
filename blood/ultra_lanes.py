@@ -127,7 +127,7 @@ def subsample(kernel, params, x, lengths):
 
 
 def mapped_weights(path):
-    """Share one private file mapping with Metal for locally packed Q4 weights."""
+    """Share one private file mapping with Metal for Ultra weights."""
     types = {"F16": mx.float16, "F32": mx.float32, "U32": mx.uint32, "I64": mx.int64}
     with path.open("rb") as stream:
         size = int.from_bytes(stream.read(8), "little")
@@ -275,12 +275,12 @@ class FrameRows:
 
 
 class Encoder:
-    def __init__(self, weights, packed, precomputed):
+    def __init__(self, weights, packed, precomputed, *, mapped_fp16=False):
         self.packed = packed
         schedule = os.environ.get("FSCRIPT_ULTRA_WIDE")
-        self.compact = precomputed and schedule in ("compact", "bands")
+        self.compact = mapped_fp16 or (precomputed and schedule in ("compact", "bands"))
         self.wide = self.compact or (precomputed and schedule == "1")
-        self.bands = precomputed and schedule == "bands"
+        self.bands = mapped_fp16 or (precomputed and schedule == "bands")
         if self.wide:
             self.mask = band_kernel() if self.bands else mask_kernel()
             self.activation = mx.compile(silu, shapeless=True)
@@ -301,9 +301,12 @@ class Encoder:
                 k[len(prefix) :]: v for k, v in weights.items() if k.startswith(prefix)
             }
             if not packed:
-                block["qkv"] = mx.concatenate(
-                    [block.pop(f"self_attn.{q}_proj.weight") for q in "qkv"]
-                )
+                # Keep mapped matrices as views. Joining all 24 layers at
+                # load time would retain another 144 MiB of private weights.
+                if not mapped_fp16:
+                    block["qkv"] = mx.concatenate(
+                        [block.pop(f"self_attn.{q}_proj.weight") for q in "qkv"]
+                    )
                 for name in (
                     "conv.pointwise_conv1.weight",
                     "conv.pointwise_conv2.weight",
@@ -317,10 +320,15 @@ class Encoder:
                 raise ValueError("invalid Ultra relative projection")
             mx.eval(self.position)
         else:
-            self.rel = mx.stack(
-                [w.pop("self_attn.relative_k_proj.weight") for w in self.blocks]
-            )
-            mx.eval(self.rel)
+            matrices = [w.pop("self_attn.relative_k_proj.weight") for w in self.blocks]
+            if mapped_fp16:
+                # Retain the mapped views for exact short-batch projections.
+                self.rel = matrices
+            else:
+                self.rel = mx.stack(matrices)
+                mx.eval(self.rel)
+        self.mapped_fp16 = mapped_fp16
+        self.mapped = precomputed or mapped_fp16
         mx.eval(self.blocks, self.weights, self.params)
 
     def features(self, samples, cuts):
@@ -343,7 +351,7 @@ class Encoder:
             spectrum = mx.abs(mx.fft.rfft(batch_frames * self.window)) ** 2
             return mx.log(spectrum @ self.bank + 2**-24)
 
-        if batch <= 4 or self.position is None:
+        if batch <= 4 or not self.mapped:
             logmel = mel(frames)
         else:
             first = mel(frames[:4])
@@ -360,7 +368,7 @@ class Encoder:
         x, lengths = self.features(samples, cuts)
         # Release FFT scratch before the first expansion. The decoder still
         # sees one complete batch, including any partial final group.
-        if self.position is not None:
+        if self.mapped:
             mx.eval(x, lengths)
         if x.shape[0] <= 4:
             return self.encode_features(x, lengths)
@@ -399,7 +407,7 @@ class Encoder:
     def stem(self, x, lengths):
         w = self.weights
         x = subsample(self.front, self.params, x, lengths)
-        if self.position is not None:
+        if self.mapped:
             mx.eval(x)
         lengths = (lengths + 3) // 4
         for i in (3, 5, 6):
@@ -424,17 +432,24 @@ class Encoder:
             mx.eval(x, valid, lengths)
         return x, valid, lengths
 
+    def project_positions(self, t):
+        phase = mx.arange(t - 1, -t, -1, dtype=mx.float32)[:, None] * mx.power(
+            10000.0, -mx.arange(512) / 512
+        )
+        pos = mx.stack([mx.sin(phase), mx.cos(phase)], axis=-1).reshape(2 * t - 1, 1024)
+        rel = mx.stack(self.rel) if self.mapped_fp16 else self.rel
+        return pos.astype(mx.float16) @ rel.swapaxes(-1, -2)
+
     def project(self, x, valid, lengths, *, wide):
         w = self.weights
         t = x.shape[1]
-        if self.position is None:
-            phase = mx.arange(t - 1, -t, -1, dtype=mx.float32)[:, None] * mx.power(
-                10000.0, -mx.arange(512) / 512
-            )
-            pos = mx.stack([mx.sin(phase), mx.cos(phase)], axis=-1).reshape(
-                2 * t - 1, 1024
-            )
-            relative = pos.astype(mx.float16) @ self.rel.swapaxes(-1, -2)
+        if self.mapped_fp16 and wide and self.position is None:
+            # Only normal full batches reuse the longest relative table.
+            # Short shapes can select a different floating-point reduction.
+            self.position = self.project_positions(388)
+            mx.eval(self.position)
+        if self.position is None or (self.mapped_fp16 and not wide):
+            relative = self.project_positions(t)
         else:
             # Offsets t-1 through 1-t are centered on zero at index 387.
             relative = self.position[:, 388 - t : 387 + t]
@@ -446,7 +461,7 @@ class Encoder:
             x = self.block(x, valid, relative[i], block, wide=wide, rows=rows)
             if wide:
                 continue
-            if self.position is not None:
+            if self.mapped:
                 # Build the next graph on the CPU while the GPU evaluates
                 # the previous one. Submit only one workspace at a time.
                 if i:
@@ -497,7 +512,18 @@ class Encoder:
 
         x = submit(ff(x, "feed_forward1"))
         b, t = valid.shape
-        qkv = linear(norm(x, "self_att"), "qkv")
+        normalized = norm(x, "self_att")
+        if "qkv" in w:
+            qkv = linear(normalized, "qkv")
+        else:
+            matrices = [w[f"self_attn.{q}_proj.weight"] for q in "qkv"]
+            if wide:
+                qkv = mx.concatenate([normalized @ m.T for m in matrices], axis=-1)
+            else:
+                # Short reductions can change bits when projected separately.
+                # Materialize only the current layer for the original GEMM.
+                qkv = normalized @ mx.concatenate(matrices).T
+        del normalized
         if rows is not None:
             qkv = rows.expand(qkv)
         qkv = qkv.reshape(b, t, 3, 8, 128).transpose(2, 0, 3, 1, 4)
@@ -578,18 +604,21 @@ class Ultra:
             raise ValueError("unsupported Ultra weight format")
         packed = layout is not None
         precomputed = layout == "ultra-q4-v2"
+        mapped_fp16 = not packed and os.environ.get("FSCRIPT_ULTRA_WIDE") == "fp16"
         # Each new sequence length can leave different buffer sizes in
         # MLX's process-wide allocator. This CLI worker owns its runtime.
-        self.cache_limit = {None: 128, "ultra-q4-v1": 48, "ultra-q4-v2": 32}[
-            layout
-        ] * 1024**2
+        self.cache_limit = {
+            None: 96 if mapped_fp16 else 128,
+            "ultra-q4-v1": 48,
+            "ultra-q4-v2": 32,
+        }[layout] * 1024**2
         mx.set_cache_limit(self.cache_limit)
         self.lanes = lanes
         parallel = precomputed and os.environ.get("FSCRIPT_ULTRA_PARALLEL_LOAD") == "1"
         if not parallel:
             self._load_tokenizer(root)
         path = root / "model.safetensors"
-        source = mapped_weights(path) if precomputed else mx.load(str(path))
+        source = mapped_weights(path) if precomputed or mapped_fp16 else mx.load(str(path))
         w = {
             k: v if packed and v.dtype == mx.uint32 else v.astype(mx.float16)
             for k, v in source.items()
@@ -622,7 +651,7 @@ class Ultra:
                     self.close()
                 raise
         else:
-            self.encoder = Encoder(w, packed, precomputed)
+            self.encoder = Encoder(w, packed, precomputed, mapped_fp16=mapped_fp16)
             self._load_decoder(self._decoder_parameters(w), lanes)
 
     def _load_tokenizer(self, root):
