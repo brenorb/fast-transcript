@@ -1,5 +1,7 @@
 # Parakeet Ultra with eight GPU lanes
 
+See the [current memory, speed and accuracy comparison](ultra-memory.md) for the bounded encoder and compact weights. The original speed experiment below predates these changes.
+
 On the same English talk, Ultra with eight lanes took **2.27 s** and Whisper.blood base.en took **3.33 s**. Ultra was 1.47× faster and made 14 fewer word errors against the edited captions. The standard Ultra SDK made 33 fewer errors than eight-lane Ultra, and small.en made the fewest. With the same quiet cuts and MLX encoder implementation, moving from one to eight lanes accelerated the English command 1.68× and the decoder stage 4.81×. Changing the batch dimension can change a borderline token through FP16 rounding.
 
 For the full [Cozinha de Pedra lecture](https://www.youtube.com/watch?v=QSdh8Gj0mEg), eight lanes took **6.36 s** against **29.47 s** for the SDK in the same series. That 4.63× gain includes changing runtimes, segmentation, encoder and decoder. With the new runtime fixed, batching reduced wall time from 8.73 s to 6.36 s. We decoded all 28,601,412 samples in 66 pieces, with 12,412 token/duration decisions over 1,952 joint calls. All eight rows were live for 1,296 calls. The last segment ended at 1,783.67 s. The source runs for 1,787.58825 s. It was recovered from YouTube and differs by about 47 ms from the historical WAV duration. The older [M1 README measurement](../README.md#release-version) used different hardware and software.

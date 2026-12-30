@@ -12,7 +12,7 @@ from pathlib import Path
 from bench_lanes import errors, verify, words
 
 
-def trial(binary, audio, model, lanes, directory, duration, ends):
+def trial(binary, audio, model, lanes, directory, duration, ends, *, wrapper=()):
     cmd = [binary, audio, "--model", model, "--json", "--quiet", "-D", "--stdout"]
     if model == "ultra":
         cmd.extend(["--model-dir", directory])
@@ -21,7 +21,7 @@ def trial(binary, audio, model, lanes, directory, duration, ends):
     if lanes:
         cmd.extend(["--lanes", str(lanes)])
     start = time.perf_counter()
-    p = subprocess.run(cmd, capture_output=True, check=False)
+    p = subprocess.run([*wrapper, *cmd], capture_output=True, check=False)
     wall = time.perf_counter() - start
     if p.returncode:
         raise RuntimeError(p.stderr.decode()[-2000:])
@@ -47,6 +47,10 @@ def trial(binary, audio, model, lanes, directory, duration, ends):
         "text_sha256": hashlib.sha256(doc["text"].encode()).hexdigest(),
         "warnings": p.stderr.decode().splitlines(),
     }
+    if wrapper:
+        row["segments_sha256"] = hashlib.sha256(
+            json.dumps(doc["segments"], sort_keys=True).encode()
+        ).hexdigest()
     if lanes:
         batches = [c["batch"] for c in chunks]
         assert chunks[0]["start_s"] == 0
