@@ -9,12 +9,17 @@ from pathlib import Path
 from bench_lanes import words
 
 
-def word_edits(reference, hypothesis):
+def word_edits(reference, hypothesis, *, trace=None):
     """Break ties in favor of a diagonal move, then deletion, then insertion."""
     cost = list(range(len(hypothesis) + 1))
+    # The optional offline audit stores one byte per cell for backtracking.
+    if trace is not None:
+        trace.append(b"I" * len(cost))
     changes = [0] * len(cost)
     for i, a in enumerate(reference, 1):
         row, subs = [i], [0]
+        if trace is not None:
+            directions = bytearray(b"D")
         for j, b in enumerate(hypothesis, 1):
             diagonal = cost[j - 1] + (a != b)
             delete = cost[j] + 1
@@ -27,6 +32,12 @@ def word_edits(reference, hypothesis):
                 subs.append(changes[j])
             else:
                 subs.append(subs[-1])
+            if trace is not None:
+                directions.extend(
+                    b"M" if diagonal == best else b"D" if delete == best else b"I"
+                )
+        if trace is not None:
+            trace.append(directions)
         cost, changes = row, subs
     # Insertions minus deletions equals the difference in word counts.
     delta = len(hypothesis) - len(reference)
