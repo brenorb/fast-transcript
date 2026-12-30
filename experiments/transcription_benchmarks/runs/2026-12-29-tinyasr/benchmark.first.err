@@ -1,0 +1,23 @@
+Traceback (most recent call last):
+  File "<scratch>/benchmark.py", line 19, in <module>
+    assert p.returncode==0, timing.read_text();x=json.loads(out.read_text()); t=timing.read_text(); rss=int(re.search(r'(\d+)\s+maximum resident set size',t).group(1))/2**20;wall=float(re.findall(r'([\d.]+) real',t)[-1]);assert x['audio_frames']==sum(sizes)
+           ^^^^^^^^^^^^^^^
+AssertionError: incomplete 0.9873
+        3.21 real        10.66 user         0.67 sys
+           267812864  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+               16729  page reclaims
+                   4  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+              146988  involuntary context switches
+        155651938868  instructions retired
+         48126030028  cycles elapsed
+           263275192  peak memory footprint
