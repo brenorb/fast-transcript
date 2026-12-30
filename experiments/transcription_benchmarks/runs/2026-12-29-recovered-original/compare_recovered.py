@@ -72,7 +72,8 @@ def run_pair(case,arm,rep):
   if match:record['peak_rss_both_passes_mib']=int(match.group(1))/2**20
  except Exception as e:record.update(status='failed',error=str(e))
  return record
-case=sys.argv[1];reps=int(sys.argv[2]);arms=sys.argv[3:]
-for rep in range(1,reps+1):
- for arm in arms[rep%len(arms):]+arms[:rep%len(arms)]:
-  print(json.dumps(run_pair(case,arm,rep)),flush=True)
+if __name__ == "__main__":
+ case=sys.argv[1];reps=int(sys.argv[2]);arms=sys.argv[3:]
+ for rep in range(1,reps+1):
+  for arm in arms[rep%len(arms):]+arms[:rep%len(arms)]:
+   print(json.dumps(run_pair(case,arm,rep)),flush=True)
