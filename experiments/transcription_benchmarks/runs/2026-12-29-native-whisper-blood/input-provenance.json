@@ -1,0 +1,13 @@
+{
+  "source": "canonical TED English",
+  "crop_source_start_s": 26.603,
+  "crop_source_end_s": 144.7285,
+  "original_samples": 18225760,
+  "samples": 1890008,
+  "audio_seconds": 118.1255,
+  "pcm_sha256": "3832e6a33b7886c557a4f29041e4c69c7be7888567b4ade729d148762656ac5c",
+  "wav_sha256": "75f2f206ac5c77d39d451c49b8fd3f69af999263144eabbd47b59074ad23aa5f",
+  "caption_cues": 43,
+  "reference_sha256": "8aa9a90d83682fb3725ecb718c160281ba0da0a80f1263abe0b0725a269ecad5",
+  "cut_parts": 5
+}
