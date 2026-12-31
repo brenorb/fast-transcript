@@ -39,3 +39,23 @@ Three trials per file in one open Chrome 159 session on battery. [Raw samples pe
 | TED 18:59 | GigaAM v4 INT4 | 11.028 s | 103.29× | 582.1 | 2,236.7 | 1,650.2 | 10.17% |
 
 Run the [browser benchmark](bench_instant_stt.cjs) with `FSCRIPT_FOOTPRINT` set to the absolute path of the compiled sampler. Exclude the two trial-zero warmups. The first sample before file selection covers Chrome and its descendants, including the renderer and GPU process. Stop after the page signals completion, before export. The asset server and Playwright controller are outside the browser tree. Each column uses its own median. Increase is the median of paired peak minus baseline values. It includes page activity and audio handling and cannot isolate model weights.
+
+## Single runs · CLI
+
+[One run per setting](lecture-memory-controls-m1.jsonl) on battery, sequentially, outside the rotation above. Time includes process launch, model loading, audio handling, transcription and output through exit. Every row matched the corresponding original audio and text hashes. Only the full lecture uses estimated WER. PT 5:00 uses the human review and TED uses subtitles.
+
+| Recording | Engine | Revision | Wall | Real time | Peak MiB | WER |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| PT 29:47 | TinyASR streaming | `1e8ecf4` | 28.776 s | 62.12× | 164.5 | 8.61% |
+| PT 29:47 | Parakeet ONNX INT8 · 4 lanes | `1a7dfef` | 132.141 s | 13.53× | 1,290.3 | 6.24% |
+| PT 5:00 | TinyASR batch | `1e8ecf4` | 4.080 s | 73.54× | 227.2 | 8.10% |
+| PT 5:00 | TinyASR streaming | `1e8ecf4` | 4.740 s | 63.30× | 155.3 | 9.92% |
+| PT 5:00 | Parakeet ONNX streaming | `1e8ecf4` | 28.018 s | 10.71× | 1,224.3 | 8.91% |
+| TED 18:59 | TinyASR batch | `1e8ecf4` | 12.389 s | 91.94× | 309.9 | 9.72% |
+| TED 18:59 | TinyASR streaming | `1e8ecf4` | 16.889 s | 67.44× | 177.8 | 11.43% |
+
+Start the CLI under the same sampler with `--quiet --json -D`. Use `--stdout` for batch, or `--stream --output result.json` and consume the events for streaming. Check that the final event matches the file and the last chunk reaches the end of the WAV. TinyASR uses `--model tinyasr-pt` or `--model tinyasr-en` with the same local multilingual pack. ONNX uses `--model onnx` with `--lanes 4` on the lecture only.
+
+## Single run · helper only
+
+TinyASR continuous PT on the lecture at `1e8ecf4` took **22.274 s (80.25×)** and peaked at **494.7 MiB**, with 7.67% estimated WER. Launch `fscript-tinyasr "$TINY" pt` under the sampler, pass a single JSON line with the full WAV path in `audio_path`, close stdin and time through exit. This measures the helper alone. It omits the main CLI and its chunking pipeline.

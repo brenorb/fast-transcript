@@ -55,3 +55,37 @@ class MemoryMeasurements(unittest.TestCase):
                 self.assertEqual(r["reference_text_sha256"], report["reference_text_sha256"])
             else:
                 self.assertEqual(r["wer"], control["wer"])
+
+    def test_single_run_controls(self):
+        data = rows("lecture-memory-controls-m1.jsonl")
+        report = json.loads((ROOT / "lecture-m1.json").read_text())
+        by_engine = {r["engine"]: r for r in report["results"]}
+        previous = rows("file-models-m1-extended.jsonl") + rows("file-models-m1.jsonl")
+        expected = {
+            "cozinha-de-pedra": ("tinyasr-stream", "tinyasr-continuous", "onnx"),
+            "pt-5min": ("tinyasr-batch", "tinyasr-stream", "onnx-stream"),
+            "ted": ("tinyasr-batch", "tinyasr-stream"),
+        }
+        self.assertCountEqual([(r["case"], r["variant"]) for r in data],
+                              [(c, v) for c, variants in expected.items() for v in variants])
+        for r in data:
+            self.assertEqual(r["power"], r["power_end"])
+            self.assertEqual(len(r["commit"]), 40)
+            self.assertGreater(r["tree_peak_bytes"], 0)
+            self.assertGreater(r["samples"], 100)
+            self.assertAlmostEqual(r["rtfx"], r["audio_s"] / r["wall_s"])
+            if r["case"] == "cozinha-de-pedra":
+                ctrl = by_engine[r["variant"]]
+                self.assertEqual(r["audio_sha256"], report["audio_sha256"])
+                self.assertEqual(r["reference_text_sha256"], report["reference_text_sha256"])
+                self.assertEqual(r["text_sha256"], ctrl["text_sha256"])
+                self.assertEqual(r["estimated_wer"], ctrl["estimated_wer"])
+                self.assertEqual(r["errors"], ctrl["errors"])
+            else:
+                ctrl = next(c for c in previous if c["case"] == r["case"]
+                            and c["audio_sha256"] == r["audio_sha256"]
+                            and c["text_sha256"] == r["text_sha256"]
+                            and c["stream"] == r["variant"].endswith("-stream"))
+                self.assertEqual(r["errors"], ctrl["errors"])
+                self.assertEqual(r["reference_words"], ctrl["reference_words"])
+                self.assertAlmostEqual(r["wer"], r["errors"] / r["reference_words"], places=5)

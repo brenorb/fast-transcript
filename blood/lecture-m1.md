@@ -4,6 +4,8 @@ The [5,877-word transcript](../experiments/transcription_benchmarks/references/c
 
 ## M1 comparison · 2026-12-30
 
+See the [memory reruns](lecture-memory-m1.md) for peak physical footprint, wall time and real-time factors measured together for every local lecture engine, including Instant STT. Earlier timings below keep their original conditions.
+
 All eight texts span the same lecture. A lower estimated WER means closer agreement with v1. The first five minutes were reviewed from an Ultra draft, and Ultra also supplied the draft for the remainder. These results alone cannot establish an independent model ranking.
 
 | Engine | Words | Edits / 5,877 | Estimated WER | Edits in aligned opening / 988 |
