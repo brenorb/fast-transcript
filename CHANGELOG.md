@@ -12,6 +12,7 @@ the [delivery ledger](docs/app-roadmap.md).
 - Warm dictation during the hold, buffer worker audio for files and dictation and apply personal spelling rules.
 - Show recording devices and saved positions, queue local files and verify audio archives before removal.
 - Build verified disk images and check stable Mac releases on demand. See [design and evaluation](docs/roadmap-decisions.md).
+- Split long recognition segments into readable SRT/VTT cues: at most two balanced lines of 42 characters and 7 seconds per cue, broken at word boundaries (preferring punctuation), with each piece timed in proportion to its characters.
 
 ### Earlier 1.2.0 development work
 
