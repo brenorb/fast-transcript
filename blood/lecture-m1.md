@@ -6,22 +6,46 @@ The [5,877-word transcript](../experiments/transcription_benchmarks/references/c
 
 All eight texts span the same lecture. A lower estimated WER means closer agreement with v1. The first five minutes were reviewed from an Ultra draft, and Ultra also supplied the draft for the remainder. These results alone cannot establish an independent model ranking.
 
-| Engine | Words | Edits / 5,877 | Estimated WER | Edits in aligned opening / 988 | Wall time | Real time |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Ultra Metal FP16 | 5,849 | 189 | 3.22% | 38 | 19.821 s | 90.19× |
-| Ultra Metal Q4 compact | 5,830 | 220 | 3.74% | 44 | 21.476 s | 83.24× |
-| Parakeet v3 INT8 ONNX (4 lanes) | 5,855 | 367 | 6.24% | 87 | 140.77 s (single run) | 12.70× |
-| TinyASR PT continuous helper | 5,806 | 451 | 7.67% | 79 | — | — |
-| Fast Transcript TinyASR PT batch | 5,803 | 457 | 7.78% | 75 | 19.021 s | 93.98× |
-| Fast Transcript TinyASR PT streaming | 5,771 | 506 | 8.61% | 100 | 26.657 s | 67.06× |
-| Instant STT TinyASR WebGPU | 5,757 | 509 | 8.66% | 90 | 8.537 s | 209.39× |
-| YouTube automatic PT captions | 5,774 | 510 | 8.68% | 85 | — | — |
+| Engine | Words | Edits / 5,877 | Estimated WER | Edits in aligned opening / 988 |
+| --- | ---: | ---: | ---: | ---: |
+| Ultra Metal FP16 | 5,849 | 189 | 3.22% | 38 |
+| Ultra Metal Q4 compact | 5,830 | 220 | 3.74% | 44 |
+| Parakeet v3 INT8 ONNX (4 lanes) | 5,855 | 367 | 6.24% | 87 |
+| TinyASR PT continuous helper | 5,806 | 451 | 7.67% | 79 |
+| Fast Transcript TinyASR PT batch | 5,803 | 457 | 7.78% | 75 |
+| Fast Transcript TinyASR PT streaming | 5,771 | 506 | 8.61% | 100 |
+| Instant STT TinyASR WebGPU | 5,757 | 509 | 8.66% | 90 |
+| YouTube automatic PT captions | 5,774 | 510 | 8.68% | 85 |
+
+### Full CLI · paired Ultra runs on AC
+
+Each of the four rounds used eight lanes at `5409536`. The timer spans process launch through exit. Peak memory is the sampled simultaneous physical footprint of the process tree.
+
+| Model | Median wall | Real time | Peak MiB |
+| --- | ---: | ---: | ---: |
+| Ultra Metal FP16 | 19.821 s | 90.19× | 2,093.3 |
+| Ultra Metal Q4 compact | 21.476 s | 83.24× | 488.7 |
+
+### Full CLI · TinyASR on battery
+
+The [three paired rounds](file-models-m1-extended.jsonl) used the same app build at `89c00c3` through process exit. These runs did not sample memory.
+
+| Mode | Median wall | Real time |
+| --- | ---: | ---: |
+| Batch | 17.90 s | 99.85× |
+| Streaming | 26.66 s | 67.06× |
+
+### Separate timing records
+
+- Native batch on AC at `89c00c3` took 19.021 s (93.98×) from launch to exit, median of three runs.
+- Instant STT at `b44c8b2` took 8.537 s (209.39×) from file selection to completed browser text, median of three runs. Chrome was already running. This excludes export and browser startup.
+- The four-lane ONNX result below is a single run with concurrent CPU work. Memory was not sampled for these three settings.
 
 The [eight-way matrix](lecture-m1.json) records word edit counts between outputs without assuming either is correct. FP16 and Q4 differ by 103 edits. Instant STT and native batch differ by 305 edits despite using the same Portuguese pack. Native batch is 52 edits closer to v1. The three-edit gap between streaming and Instant STT is too small to interpret as an accuracy win.
 
-The ONNX row uses one end-to-end run at `1a7dfef`. The TinyASR continuous helper was also using the CPU for the first 39 seconds. The 140.77 s wall time includes 2.15 s of loading and 138.27 s of transcription. All other reported times are medians.
+ONNX took **140.77 s (12.70×)** in one end-to-end run at `1a7dfef`. The TinyASR continuous helper was also using the CPU for the first 39 seconds. The wall time includes 2.15 s of loading and 138.27 s of transcription. Repeated trials above use medians.
 
-Historical medians come only from groups matching both the full WAV and exact replayed text by SHA-256. The [paired Ultra](ultra-m1/paired.md), [AC browser and native batch](instant-stt-m1.md), and [battery streaming](README.md#tinyasr-and-whisper-on-the-m1) tests used different conditions. The browser was faster than native batch on AC. No historical median is assigned to the other three sources. The opening counts use the full-file alignment cut at reference word 988. They can differ from running the five-minute file separately.
+Historical medians come only from groups matching both the full WAV and exact replayed text by SHA-256. The [paired Ultra](ultra-m1/paired.md), [AC browser and native batch](instant-stt-m1.md), and [battery streaming](README.md#tinyasr-and-whisper-on-the-m1) tests used different conditions. No historical median is assigned to the other three sources. The opening counts use the full-file alignment cut at reference word 988. They can differ from running the five-minute file separately.
 
 ### Reproduction
 

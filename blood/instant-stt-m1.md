@@ -1,20 +1,31 @@
 # Instant STT and Fast Transcript on Apple M1
 
-On the 29:47 Portuguese lecture, [Instant STT](https://github.com/pfrankov/instant-stt/tree/b44c8b2cc3792728de4a194ac437c9c44986b64b) finished in **8.54 s** via WebGPU. The first text appeared in **0.51 s**. The native TinyASR CPU helper used the same Portuguese checkpoint and took 19.02 s in batch mode, making the browser pipeline 2.23× faster on this file. The browser result includes speaker analysis. Chrome was already open and kept the page and models cached. The CLI started a fresh process on each run. These are user-facing timings from different pipelines. They do not isolate the contribution of Metal.
+On the 29:47 Portuguese lecture, [Instant STT](https://github.com/pfrankov/instant-stt/tree/b44c8b2cc3792728de4a194ac437c9c44986b64b) finished in **8.54 s** via WebGPU. The first text appeared in **0.51 s**. The two applications used the same Portuguese checkpoint. They measured different operations, so a speedup ratio between these series would be misleading. Neither series sampled peak memory.
 
-## Three-run medians
+## Browser · file selection through completed text
+
+Three-run medians at `b44c8b2`. Chrome was open with a cached page and models. The measurement includes speaker analysis and excludes export.
 
 | Recording | App and model | Elapsed | Audio / elapsed | Word edits | WER |
 | --- | --- | ---: | ---: | ---: | ---: |
 | PT 29:47 | Instant STT · TinyASR | 8.54 s | 209.39× | — | — |
-| PT 29:47 | Fast Transcript · tinyasr-pt | 19.02 s | 93.98× | — | — |
 | PT 5:00 | Instant STT · TinyASR | 1.77 s | 169.60× | 81 | 8.20% |
+| TED 18:59 | Instant STT · GigaAM v4 INT4 | 10.57 s | 107.80× | 316 | 10.17% |
+
+## Native CLI · process launch through exit
+
+Three-run medians at `89c00c3`. Each run started a new process and included model loading and JSON delivery.
+
+| Recording | App and model | Elapsed | Audio / elapsed | Word edits | WER |
+| --- | --- | ---: | ---: | ---: | ---: |
+| PT 29:47 | Fast Transcript · tinyasr-pt | 19.02 s | 93.98× | — | — |
 | PT 5:00 | Fast Transcript · tinyasr-pt | 3.06 s | 98.21× | 80 | 8.10% |
 | TED 18:59 | Fast Transcript · whisper-base.en | 9.03 s | 126.20× | 318 | 10.24% |
-| TED 18:59 | Instant STT · GigaAM v4 INT4 | 10.57 s | 107.80× | 316 | 10.17% |
 | TED 18:59 | Fast Transcript · tinyasr-en | 12.84 s | 88.73× | 302 | 9.72% |
 
-The [nine browser records](instant-stt-m1.jsonl) include the site's separate active-model counter. It showed 219× for the lecture (8.17 s), 210× for the excerpt (1.43 s) and 113× for TED (10.07 s). The table uses elapsed time. First text appeared after 0.59 s on the excerpt and 0.51 s on TED. The [12 native controls](instant-controls-m1.jsonl) use the signed app's CLI in batch mode on AC power. The separate [streaming and battery results](README.md#tinyasr-and-whisper-on-the-m1) have different settings.
+## Timing details
+
+The [nine browser records](instant-stt-m1.jsonl) include the site's separate active-model counter. It showed 219× for the lecture (8.17 s), 210× for the excerpt (1.43 s) and 113× for TED (10.07 s). The browser table uses elapsed time. First text appeared after 0.59 s on the excerpt and 0.51 s on TED. The [12 native controls](instant-controls-m1.jsonl) use the signed app's CLI in batch mode on AC power. The separate [streaming and battery results](README.md#tinyasr-and-whisper-on-the-m1) have different settings.
 
 All runs used the same three WAV hashes on a 16 GiB M1, macOS 26.2. The [browser](https://github.com/pfrankov/instant-stt/blob/b44c8b2cc3792728de4a194ac437c9c44986b64b/docs/benchmarks.md) was Chrome 159.0.8154.113 on an Apple Metal 3 hardware adapter with shader-f16. The Portuguese pack matched the native build byte for byte (uncompressed SHA-256 `93d31b5893148bc52012611ad0075fd84d1b51eee5b32bac8fca39fa1c8afdf3`). English used GigaAM v4 INT4. The first pass included the default speaker pipeline, without Improve. Timing started on the file input's change event and ended at the completed result in the DOM. File selection, TXT export and scoring were outside the timer. Native timing runs from launch to exit, including JSON output. All three repeats per configuration had identical text hashes.
 
