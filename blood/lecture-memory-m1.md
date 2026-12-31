@@ -27,3 +27,15 @@ FSCRIPT_ULTRA_WIDE=compact build/footprint "$STATS_Q4" build/fscript "$WAV" --mo
 ```
 
 Time each sampler process through exit while consuming stdout. Verify the final chunk ends at 1787.58825 s. Use the recorded text hashes to join scores. The raw observations preserve the sampler source hash from before the optional browser mode was added.
+
+## Instant STT · dedicated Chrome session
+
+Three trials per file in one open Chrome 159 session on battery. [Raw samples per run](instant-memory-m1.jsonl) match the audio and output hashes from the [original browser series](instant-stt-m1.md) at `b44c8b2`. The verified web bundle and PT weights were served from memory on localhost. The page used WebGPU. Wall time runs from the file change event until the final text appears, including speaker analysis. It excludes browser startup and export.
+
+| Recording | Model | Wall | Real time | Before MiB | Peak MiB | Increase MiB | WER |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| PT 29:47 | TinyASR | 8.877 s | 201.38× | 582.2 | 2,597.6 | 2,015.4 | 8.66% estimated |
+| PT 5:00 | TinyASR | 1.936 s | 155.00× | 571.1 | 2,309.9 | 1,739.3 | 8.20% |
+| TED 18:59 | GigaAM v4 INT4 | 11.028 s | 103.29× | 582.1 | 2,236.7 | 1,650.2 | 10.17% |
+
+Run the [browser benchmark](bench_instant_stt.cjs) with `FSCRIPT_FOOTPRINT` set to the absolute path of the compiled sampler. Exclude the two trial-zero warmups. The first sample before file selection covers Chrome and its descendants, including the renderer and GPU process. Stop after the page signals completion, before export. The asset server and Playwright controller are outside the browser tree. Each column uses its own median. Increase is the median of paired peak minus baseline values. It includes page activity and audio handling and cannot isolate model weights.

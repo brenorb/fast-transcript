@@ -1,6 +1,6 @@
 # Instant STT and Fast Transcript on Apple M1
 
-On the 29:47 Portuguese lecture, [Instant STT](https://github.com/pfrankov/instant-stt/tree/b44c8b2cc3792728de4a194ac437c9c44986b64b) finished in **8.54 s** via WebGPU. The first text appeared in **0.51 s**. The two applications used the same Portuguese checkpoint. They measured different operations, so a speedup ratio between these series would be misleading. Neither series sampled peak memory.
+On the 29:47 Portuguese lecture, [Instant STT](https://github.com/pfrankov/instant-stt/tree/b44c8b2cc3792728de4a194ac437c9c44986b64b) finished in **8.54 s** via WebGPU. The first text appeared in **0.51 s**. The two applications used the same Portuguese checkpoint. They measured different operations, so a speedup ratio between these series would be misleading. For separate reruns with memory sampling, see [M1 process memory](lecture-memory-m1.md).
 
 ## Browser · file selection through completed text
 

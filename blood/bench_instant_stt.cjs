@@ -28,6 +28,34 @@ function observeFile() {
     }, { once: true, capture: true });
 }
 
+async function monitorChrome(browser) {
+    if (!process.env.FSCRIPT_FOOTPRINT) return async () => ({});
+    const session = await browser.newBrowserCDPSession();
+    const { processInfo } = await session.send("SystemInfo.getProcessInfo");
+    await session.detach();
+    const pid = processInfo.find(p => p.type === "browser")?.id;
+    if (!Number.isInteger(pid) || pid <= 1) throw Error("Missing dedicated browser PID");
+    const child = require("node:child_process").spawn(process.env.FSCRIPT_FOOTPRINT,
+        ["--observe", String(pid)], { stdio: ["pipe", "pipe", "inherit"] });
+    const lines = require("node:readline").createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+    const closed = require("node:events").once(child, "close");
+    try {
+        if ((await lines.next()).value !== "ready") throw Error("Sampler did not start");
+    } catch (error) {
+        child.stdin.end();
+        await closed;
+        throw error;
+    }
+    return async () => {
+        child.stdin.end();
+        const [status] = await closed;
+        if (status !== 0) throw Error("Browser footprint sampler failed");
+        const stats = JSON.parse((await lines.next()).value);
+        if (!(stats.peak_processes > 1 && stats.samples > 1)) throw Error("Missing Chrome children");
+        return stats;
+    };
+}
+
 async function run(page, spec) {
     const [lang, name, trial] = spec.split(":");
     const el = id => page.locator("#" + id);
@@ -38,10 +66,20 @@ async function run(page, spec) {
         : name === "jfk" ? "tests/fixtures/jfk.wav" : path.join(KIT, name + ".wav");
     const audio_sha256 = sha(fs.readFileSync(wav));
     await page.evaluate(observeFile);
+    const stop = await monitorChrome(page.context().browser());
+    const power = () => process.env.FSCRIPT_FOOTPRINT
+        ? require("node:child_process").execFileSync("pmset", ["-g", "batt"], { encoding: "utf8" }).split("'")[1]
+        : undefined;
+    const before = power();
     const started_utc = new Date().toISOString();
-    await el("audio").setInputFiles(wav);
-    await page.waitForFunction(() => window.instantTiming.wall_s || !document.querySelector("#problem").hidden,
-        null, { timeout: 150000 });
+    let memory;
+    try {
+        await el("audio").setInputFiles(wav);
+        await page.waitForFunction(() => window.instantTiming.wall_s || !document.querySelector("#problem").hidden,
+            null, { timeout: 150000 });
+    } finally {
+        memory = await stop();
+    }
     if (await el("problem").isVisible()) throw Error(await el("problem").innerText());
     const timing = await page.evaluate(() => window.instantTiming);
     const engine = await el("engine").innerText();
@@ -56,7 +94,8 @@ async function run(page, spec) {
     fs.writeFileSync(stem + ".export", exported);
     fs.writeFileSync(stem + ".txt", text);
     console.log(JSON.stringify({ lang, name, trial: Number(trial), started_utc, model, engine,
-        modelTime, factor, ...timing, audio_sha256, text_sha256: sha(text) }));
+        modelTime, factor, ...timing, ...memory, power: before, power_end: power(),
+        chrome: page.context().browser().version(), audio_sha256, text_sha256: sha(text) }));
     await el("again").click();
     await el("language").waitFor();
 }

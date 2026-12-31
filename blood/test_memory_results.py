@@ -31,3 +31,27 @@ class MemoryMeasurements(unittest.TestCase):
             self.assertAlmostEqual(r["rtfx"], r["audio_s"] / r["wall_s"])
             self.assertGreater(r["tree_peak_bytes"], 0)
             self.assertGreater(r["samples"], 1000)
+
+    def test_dedicated_browser_tree(self):
+        previous = {(r["audio_sha256"], r["text_sha256"]): r for r in rows("instant-stt-m1.jsonl")}
+        report = json.loads((ROOT / "lecture-m1.json").read_text())
+        lecture = next(r for r in report["results"] if r["engine"] == "instant-stt")
+        data = rows("instant-memory-m1.jsonl")
+        self.assertCountEqual([(r["case"], r["trial"]) for r in data],
+                              [(c, i) for c in ("ted", "pt-5min", "cozinha-de-pedra") for i in (1, 2, 3)])
+        for r in data:
+            control = previous[r["audio_sha256"], r["text_sha256"]]
+            for key in ("commit", "archive_sha256", "case", "model", "engine", "audio_s"):
+                self.assertEqual(r[key], control[key])
+            self.assertEqual(r["power"], r["power_end"])
+            self.assertGreater(r["peak_processes"], 1)
+            self.assertGreater(r["samples"], 100)
+            self.assertGreater(r["tree_peak_bytes"], r["baseline_bytes"])
+            self.assertGreater(r["baseline_bytes"], 0)
+            self.assertAlmostEqual(r["rtfx"], r["audio_s"] / r["wall_s"])
+            if r["case"] == "cozinha-de-pedra":
+                self.assertEqual(r["text_sha256"], lecture["text_sha256"])
+                self.assertEqual(r["estimated_wer"], lecture["estimated_wer"])
+                self.assertEqual(r["reference_text_sha256"], report["reference_text_sha256"])
+            else:
+                self.assertEqual(r["wer"], control["wer"])
