@@ -37,6 +37,9 @@ pub(super) struct Schedule {
     // Audio identity deliberately excludes speaker identity. Relabeling the
     // same samples cannot create another inference request.
     cache: HashMap<(u64, u64), Cached>,
+    // Recognition of the same immutable audio saved by an interrupted run.
+    restored: HashMap<(u64, u64), Vec<Cue>>,
+    restored_through: u64,
     pub chunks: Vec<BenchmarkChunk>,
     pub seconds: f64,
     pub revision: u64,
@@ -56,6 +59,8 @@ impl Schedule {
             has_text: false,
             fast_draft: false,
             cache: HashMap::new(),
+            restored: HashMap::new(),
+            restored_through: 0,
             chunks: Vec::new(),
             seconds: 0.,
             revision: 0,
@@ -63,6 +68,25 @@ impl Schedule {
             published_draft: BTreeSet::new(),
         }
     }
+    /// Reuse committed words for windows with identical audio bounds. Speakers
+    /// and boundaries are still decided by this run.
+    pub fn resume(source: SourceId, interrupted: &[Record]) -> Self {
+        let own = || interrupted.iter().filter(|r| r.source_id == source);
+        let restored = own()
+            .map(|r| ((r.input_start_frame, r.core_end_frame), r.cues.clone()))
+            .collect();
+        Self {
+            restored_through: own().map(|r| r.core_end_frame).max().unwrap_or(0),
+            restored,
+            ..Self::new(source)
+        }
+    }
+
+    /// Whether this run covers at least the audio of the earlier checkpoint.
+    pub fn caught_up(&self) -> bool {
+        self.through >= self.restored_through
+    }
+
     /// Stable coverage is supplied by the caller. Commit only a closed speaker
     /// region or a complete eight-second window; Stop commits the short tail.
     /// Draft growth is paced by audio frames, never by polling frequency.
@@ -198,6 +222,16 @@ impl Schedule {
     ) -> Result<bool> {
         let start = span.input_start_frame;
         let key = (start, span.core_end_frame);
+        if let Some(cues) = self.restored.remove(&key) {
+            self.has_text |= !cues.is_empty();
+            self.cache.insert(
+                key,
+                Cached {
+                    cues,
+                    silence: false,
+                },
+            );
+        }
         if !self.cache.contains_key(&key) {
             let cached = match decode(start, span.core_end_frame)? {
                 Recognition::Silence => Cached {

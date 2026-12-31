@@ -624,6 +624,38 @@ class MeetingCLI(unittest.TestCase):
         for pid in (self.root / 'workers').read_text().splitlines():
             with self.assertRaises(ProcessLookupError): os.kill(int(pid), 0)
 
+    def test_interrupted_transcription_resumes_without_recognizing_the_same_audio_again(self):
+        self.env['FSCRIPT_BUFFER_MEETINGS'] = '1'
+        directory = self.saved_fixture(frames=(16000 * 59 + 123, 16000 * 31 + 17), state='interrupted')
+        partial, final = directory / 'transcript.partial.json', directory / 'transcript.json'
+        complete = self.finish(self.replay(directory))[-1]['data']['result']
+        final.rename(self.root / 'complete.json')
+        saved = json.loads(partial.read_text())
+        # A checkpoint that covers the first recognized windows of each source.
+        saved['timeline'] = json.loads(json.dumps(complete['timeline']))
+        saved['timeline']['records'] = [r for r in saved['timeline']['records'] if r['core_end_frame'] <= 16000 * 24]
+        reused = len(saved['timeline']['records'])
+        self.assertGreater(reused, 4)
+        partial.write_text(json.dumps(saved))
+        resumed = self.finish(self.replay(directory))[-1]['data']['result']
+        words = lambda result: [(r['id'], r['core_end_frame'], r['cues']) for r in result['timeline']['records']]
+        self.assertEqual(words(resumed), words(complete))
+        self.assertEqual(resumed['text'], complete['text'])
+        self.assertLessEqual(resumed['chunk_count'], complete['chunk_count'] - reused)
+
+        # Neither another model nor a completed session supplies recognized words.
+        final.unlink()
+        saved['model']['name'] = 'another-model'
+        for record in saved['timeline']['records']:
+            for cue in record['cues']: cue['text'] = 'stale'
+        partial.write_text(json.dumps(saved))
+        fresh = self.finish(self.replay(directory))[-1]['data']['result']
+        self.assertEqual(words(fresh), words(complete))
+        saved['model'] = complete['model']
+        partial.write_text(json.dumps(saved))
+        again = self.finish(self.replay(directory))[-1]['data']['result']
+        self.assertEqual(words(again), words(complete))
+
     def test_failed_saved_transcription_retains_audio_and_previous_result_then_can_retry(self):
         directory = self.saved_fixture(frames=(16000, 0), state='interrupted')
         previous = b'previous transcript'

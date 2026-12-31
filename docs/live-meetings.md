@@ -69,6 +69,12 @@ Missing, nonregular, linked, malformed, or empty-both-track input fails before m
 loading. A single surviving track can be transcribed; no missing channel is
 fabricated. Recovery never changes interrupted capture into stopped capture.
 
+A session without a final transcript resumes from transcript.partial.json. Windows
+with identical audio bounds keep their recognized words when the model is the same;
+speakers and boundaries are decided again. This also applies to a recording that
+ended abruptly, whose live text would otherwise be recognized twice. A completed
+session is always transcribed afresh.
+
 One loaded engine uses the same bounded eight-second schedule and half-second
 left context as live capture. There is no separate preview or final pass.
 `restored` replaces recording/saved events; no devices are opened. JSON updates

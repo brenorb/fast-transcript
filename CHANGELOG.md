@@ -12,6 +12,7 @@ the [delivery ledger](docs/app-roadmap.md).
 - Warm dictation during the hold, buffer worker audio for files and dictation and apply personal spelling rules.
 - Show recording devices and saved positions, queue local files and verify audio archives before removal.
 - Build verified disk images and check stable Mac releases on demand. See [design and evaluation](docs/roadmap-decisions.md).
+- Resume interrupted meeting transcription from its last checkpoint instead of recognizing the same audio again.
 
 ### Earlier 1.2.0 development work
 
