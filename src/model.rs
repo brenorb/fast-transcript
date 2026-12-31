@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tar::Archive;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct ModelConfig {
     pub(crate) directory: PathBuf,
     pub(crate) package: PathBuf,

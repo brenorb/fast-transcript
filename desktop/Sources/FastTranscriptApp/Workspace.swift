@@ -90,6 +90,75 @@ enum ExportFormat: String, CaseIterable, Identifiable {
 @MainActor @Observable
 final class Workspace {
     var section = HomeSection.meetings
+    var showingLibrary = false
+    var checkingUpdates = false
+    func checkUpdates() {
+        guard !checkingUpdates else { return }
+        checkingUpdates = true
+        Task {
+            defer { checkingUpdates = false }
+            let alert = NSAlert()
+            var release: URL?
+            do {
+                struct Report: Decodable {
+                    let installed: String
+                    let latest, release_page, artifact: String?
+                    let newer: Bool
+                }
+                let data = try await libraryOutput(["updates"])
+                let report = try JSONDecoder().decode(Report.self, from: data)
+                if report.newer, let tag = report.latest, let page = report.release_page, let name = report.artifact {
+                    release = URL(string: page)
+                    alert.messageText = "Fast Transcript \(tag) is available"
+                    alert.informativeText = "You have \(report.installed). Download \(name) from the release page. Quit the app before replacing it in Applications."
+                    alert.addButton(withTitle: "Open release page")
+                    alert.addButton(withTitle: "Later")
+                } else {
+                    alert.messageText = "Fast Transcript \(report.installed)"
+                    alert.informativeText = report.latest == nil ? "No desktop package for this Mac was found in recent releases." : "No newer desktop release was found for this Mac."
+                }
+            } catch {
+                alert.messageText = "Couldn’t check for updates"
+                alert.informativeText = error.localizedDescription
+            }
+            guard !shuttingDown else { return }
+            if alert.runModal() == .alertFirstButtonReturn, let release { NSWorkspace.shared.open(release) }
+        }
+    }
+    var showingBatch = false
+    var pendingBatch: [String] = []
+    var processingBatch = false
+    func batch(_ command: [String]) async throws -> Data {
+        let args = ["batch", "--root", libraryRoot.path] + command
+        guard command.first == "run" else { return try await libraryOutput(args) }
+        guard !busy else { throw ClientError("Finish the current job before starting the queue.") }
+        processingBatch = true
+        defer { processingBatch = false }
+        await dictation.shutdown()
+        return try await libraryOutput(args)
+    }
+    func importSources(_ paths: [String]) {
+        guard !busy, let first = paths.first else { return }
+        if paths.count == 1 && !URL(fileURLWithPath: first).hasDirectoryPath {
+            start(first)
+        } else if paths.allSatisfy({ $0.hasPrefix("/") }) {
+            pendingBatch = paths
+            showingBatch = true
+        } else { error = "Choose local files for a batch or open a single link." }
+    }
+    var noteTemplate = "meeting"
+    var libraryRoot: URL { dataDirectory() }
+    func showLibrary() { if !busy { showingLibrary = true } }
+    func meetingAudio(_ directory: URL, start: Double, track: String) async throws -> Data {
+        try await control(["play", directory.path, "--track", track, "--at",
+                           String(format: "%.6f", locale: Locale(identifier: "en_US_POSIX"), start),
+                           "--duration", "60", "--wav"])
+    }
+
+    func libraryOutput(_ arguments: [String]) async throws -> Data {
+        try await control(["--json"] + arguments)
+    }
+
     var hasDocument: Bool { completedURL != nil || !transcript.isEmpty || meeting.directory != nil }
     var showingHome = false
     var atHome: Bool {
@@ -163,8 +232,8 @@ final class Workspace {
     @ObservationIgnored private var pendingInput: String?
 
     var hasCancellableJob: Bool { operation != nil || dictation.isBusy }
-    var busy: Bool { hasCancellableJob || loading || savingPreference || meeting.isActive }
-    var canDictate: Bool { !meeting.isActive && operation == nil && !loading && !savingPreference && dictation.canHold }
+    var busy: Bool { processingBatch || hasCancellableJob || loading || savingPreference || meeting.isActive }
+    var canDictate: Bool { !processingBatch && !meeting.isActive && operation == nil && !loading && !savingPreference && dictation.canHold }
     var canGenerateNotes: Bool {
         !busy && completedURL != nil && !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
@@ -375,6 +444,15 @@ final class Workspace {
         }
     }
 
+    func vocabulary(_ arguments: [String]) async throws -> Data {
+        if arguments.isEmpty { return try await libraryOutput(["vocabulary"]) }
+        guard !busy, !dictation.isBusy else { throw ClientError("Finish recording first.") }
+        savingPreference = true
+        defer { savingPreference = false }
+        await dictation.shutdown()
+        return try await libraryOutput(["vocabulary"] + arguments)
+    }
+
     func chooseModel(_ name: String) {
         guard !busy else { return }
         savingPreference = true
@@ -424,10 +502,10 @@ final class Workspace {
         let panel = NSOpenPanel()
         panel.title = "Transcribe audio or video"
         panel.allowedContentTypes = [.audio, .movie, .data]
-        panel.allowsMultipleSelection = false
-        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = true
         panel.begin { response in
-            if response == .OK, let url = panel.url { Task { @MainActor in self.start(url.path) } }
+            if response == .OK { Task { @MainActor in self.importSources(panel.urls.map(\.path)) } }
         }
     }
 
@@ -581,19 +659,25 @@ final class Workspace {
     }
 
     func openMeeting(_ directory: URL) {
+        let reviewed = directory.appendingPathComponent("reviewed.json")
+        let document = SavedMeeting.regularFile(reviewed) ? reviewed : directory.appendingPathComponent("transcript.json")
+        openDocument(document, title: nil, isMeeting: true, session: directory)
+    }
+
+    func openDocument(_ document: URL, title: String?, isMeeting: Bool, seconds: Double? = nil, showNotes: Bool = false, session: URL? = nil) {
         guard canStartMeeting, let installation else { return }
-        let document = directory.appendingPathComponent("transcript.json")
+        let directory = session ?? document.deletingLastPathComponent()
         let hasTranscript = SavedMeeting.regularFile(document)
-        guard hasTranscript || SavedMeeting.hasSavedAudio(in: directory) else {
+        guard hasTranscript || (isMeeting && SavedMeeting.hasSavedAudio(in: directory)) else {
             error = "This meeting has no available transcript or audio. Choose another meeting in History."
             return
         }
         showingHome = false
         historyMessage = nil
         meeting.clearPresentation()
-        meeting.directory = directory
+        meeting.directory = isMeeting ? directory : nil
         completedURL = nil; notesURL = nil; transcript = ""; notes = ""; meetingParagraphs = []; pane = .transcript
-        sourceTitle = "Saved meeting"; error = nil
+        sourceTitle = title ?? "Saved meeting"; error = nil
         guard hasTranscript else {
             status = "Recording saved on this Mac"
             return
@@ -609,9 +693,16 @@ final class Workspace {
                 guard !cancelRequested else { status = "Cancelled"; return }
                 let result = try JSONDecoder().decode(TranscriptSnapshot.self, from: data)
                 transcript = result.readingText; meetingParagraphs = result.readingParagraphs; completedURL = document
-                sourceTitle = result.meeting?.calendar_event?.title.nonempty ?? MeetingTitle.read(in: directory) ?? "Saved meeting"
-                meeting.manifest = result.meeting
-                status = "Saved meeting opened"
+                sourceTitle = title ?? result.meeting?.calendar_event?.title.nonempty ?? MeetingTitle.read(in: directory) ?? "Saved meeting"
+                meeting.manifest = isMeeting ? result.meeting : nil
+                let saved = directory.appendingPathComponent("notes.md")
+                if SavedMeeting.regularFile(saved), let content = try? String(contentsOf: saved, encoding: .utf8) {
+                    notes = content
+                    notesURL = saved
+                    if showNotes { pane = .notes }
+                }
+                find.pendingTime = showNotes ? nil : seconds
+                status = document.lastPathComponent == "reviewed.json" ? "Reviewed copy · notes may predate edits" : (isMeeting ? "Saved meeting opened" : "Saved transcript opened")
             } catch {
                 if !cancelRequested { self.error = error.localizedDescription; status = "Saved audio needs attention" }
             }
@@ -793,7 +884,7 @@ final class Workspace {
             do {
                 await dictation.shutdown()
                 let output = completedURL.deletingLastPathComponent().appendingPathComponent("notes.md")
-                let data = try await process.output(executable: installation.executable, arguments: ["notes", completedURL.path, "--output", output.path, "--json"])
+                let data = try await process.output(executable: installation.executable, arguments: ["notes", completedURL.path, "--template", noteTemplate, "--output", output.path, "--json"])
                 if cancelRequested { status = "Notes cancelled"; return }
                 notes = try JSONDecoder().decode(NotesResponse.self, from: data).notes
                 notesURL = output

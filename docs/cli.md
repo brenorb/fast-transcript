@@ -82,7 +82,7 @@ do not reinterpret them as options. To read a file named help, use
 - `--srt`, `--vtt`: experimental subtitle formats.
 - `-o, --output PATH`: output file or directory. A trailing slash denotes a directory even if it does not exist. `--output -` writes transcript contents to stdout.
 - `--stdout`: write transcript contents to stdout. A positional destination of `-` is equivalent.
-- `--raw`: disable repeated-word cleanup.
+- `--raw`: disable repeated-word cleanup. With overlapping chunks, JSON segments can cover the same time range. The next segment's start can precede the previous end, and start times need not be globally sorted. For example, `--json --raw --chunk 2 --overlap 0.5` can return 0–2 seconds followed by 1.5–3.5 seconds. Keep original times for playback and speaker overlap. Sort a copy by start time for a chronological index and use the maximum end seen so far to detect gaps. If an external importer requires consecutive, disjoint rows, reconcile duplicates and simultaneous speech before flattening the timeline. `--overlap 0` avoids extra audio at chunk boundaries but cannot rule out simultaneous speakers.
 - `-c, --clean`: enable repeated-word cleanup, the default.
 - `--diarize[=coreml|lseend-dihard3]`: require speaker diarization; defaults to coreml when no value is given. A space before the backend value also works. The legacy `-d` alias remains supported; it does not mean debug.
 - `-D, --no-diarization`: disable diarization.

@@ -18,46 +18,59 @@ pub(crate) trait SpeechEngine {
 }
 
 pub(crate) struct LoadedEngine {
-    pub(crate) engine: Box<dyn SpeechEngine>,
+    pub(crate) engine: Box<dyn SpeechEngine + Send>,
     pub(crate) load_seconds: f64,
     pub(crate) directory: String,
     pub(crate) metadata: ModelMetadata,
 }
 
 pub(crate) fn load_engine(config: &ModelConfig) -> Result<LoadedEngine> {
+    load_with_transfer(config, true)
+}
+
+pub(crate) fn load_meeting_engine(config: &ModelConfig) -> Result<LoadedEngine> {
+    // Faster transfer changes the race between speaker confirmation and live
+    // recognition. Keep the tested meeting cadence unless benchmarking it.
+    load_with_transfer(
+        config,
+        std::env::var("FSCRIPT_BUFFER_MEETINGS").as_deref() == Ok("1"),
+    )
+}
+
+fn load_with_transfer(config: &ModelConfig, buffered: bool) -> Result<LoadedEngine> {
     let preset = config.preset;
     let runtime = preset.map_or(ModelRuntime::Onnx, |model| model.runtime);
-    let (engine, load_seconds, directory, device): (Box<dyn SpeechEngine>, _, _, _) = match runtime
-    {
-        ModelRuntime::Onnx => {
-            ensure_model_dir(&config.directory, &config.package, &config.url)?;
-            let started = Instant::now();
-            let model = ParakeetModel::load(&config.directory, &Quantization::Int8)
-                .context("failed to load Parakeet ONNX model")?;
-            (
-                Box::new(NativeEngine { model }),
-                started.elapsed().as_secs_f64(),
-                config.directory.display().to_string(),
-                "cpu".to_string(),
-            )
-        }
-        ModelRuntime::Photon | ModelRuntime::Phonon => {
-            let (engine, info) = PythonEngine::load(config)?;
-            (
-                Box::new(engine),
-                info.load_seconds,
-                info.model_dir,
-                info.device,
-            )
-        }
-    };
+    let (engine, load_seconds, directory, device): (Box<dyn SpeechEngine + Send>, _, _, _) =
+        match runtime {
+            ModelRuntime::Onnx => {
+                ensure_model_dir(&config.directory, &config.package, &config.url)?;
+                let started = Instant::now();
+                let model = ParakeetModel::load(&config.directory, &Quantization::Int8)
+                    .context("failed to load Parakeet ONNX model")?;
+                (
+                    Box::new(NativeEngine { model }),
+                    started.elapsed().as_secs_f64(),
+                    config.directory.display().to_string(),
+                    "cpu".to_string(),
+                )
+            }
+            ModelRuntime::Photon | ModelRuntime::Phonon => {
+                let (engine, info) = PythonEngine::load(config, buffered)?;
+                (
+                    Box::new(engine),
+                    info.load_seconds,
+                    info.model_dir,
+                    info.device,
+                )
+            }
+        };
     let runtime_name = match runtime {
         ModelRuntime::Onnx => "onnx",
         ModelRuntime::Photon => "photon",
         ModelRuntime::Phonon => "phonon",
     };
     Ok(LoadedEngine {
-        engine,
+        engine: crate::vocabulary::wrap(engine),
         load_seconds,
         directory,
         metadata: ModelMetadata {
@@ -131,6 +144,7 @@ struct WorkerTranscript {
 }
 
 struct PythonEngine {
+    buffered: bool,
     child: Child,
     input: Option<ChildStdin>,
     output: BufReader<ChildStdout>,
@@ -138,7 +152,7 @@ struct PythonEngine {
 }
 
 impl PythonEngine {
-    fn load(config: &ModelConfig) -> Result<(Self, WorkerInfo)> {
+    fn load(config: &ModelConfig, buffered: bool) -> Result<(Self, WorkerInfo)> {
         let preset = config.preset.context("missing SDK model preset")?;
         let python = crate::runtime::python_binary(preset.runtime)?;
         let mut command = Command::new(&python);
@@ -168,6 +182,7 @@ impl PythonEngine {
             .take()
             .context("model worker stdout is unavailable")?;
         let mut engine = Self {
+            buffered,
             child,
             input: Some(input),
             output: BufReader::new(output),
@@ -222,7 +237,7 @@ impl PythonEngine {
 
 impl SpeechEngine for PythonEngine {
     fn transcribe(&mut self, samples: &[f32]) -> Result<TranscriptionResult> {
-        let audio = worker_audio(samples)?;
+        let audio = worker_audio(samples, self.buffered)?;
         let input = self
             .input
             .as_mut()
@@ -252,14 +267,15 @@ impl SpeechEngine for PythonEngine {
     }
 }
 
-fn worker_audio(samples: &[f32]) -> Result<tempfile::NamedTempFile> {
+fn worker_audio(samples: &[f32], buffered: bool) -> Result<tempfile::NamedTempFile> {
     // Recreate normalized PCM16 exactly so every engine receives the same audio.
     let audio = tempfile::Builder::new()
         .suffix(".wav")
         .tempfile()
         .context("failed to create model worker audio file")?;
     let mut writer = hound::WavWriter::new(
-        audio.reopen()?,
+        // Zero capacity passes each sample straight through to the file.
+        std::io::BufWriter::with_capacity(if buffered { 64 * 1024 } else { 0 }, audio.reopen()?),
         hound::WavSpec {
             channels: 1,
             sample_rate: crate::SAMPLE_RATE as u32,
@@ -285,13 +301,37 @@ impl Drop for PythonEngine {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn worker_audio_flushes_every_pcm_value_and_the_short_tail_before_inference() {
+        let pcm: Vec<i16> = (i16::MIN..=i16::MAX).chain([-42, 0, 7]).collect();
+        let samples = pcm
+            .iter()
+            .map(|&s| s as f32 / i16::MAX as f32)
+            .collect::<Vec<_>>();
+        let wav = super::worker_audio(&samples, true).unwrap();
+        let mut reader = hound::WavReader::open(wav.path()).unwrap();
+        assert_eq!(reader.duration() as usize, pcm.len());
+        assert_eq!(
+            reader
+                .samples::<i16>()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap(),
+            pcm
+        );
+    }
+
+    #[test]
     fn worker_audio_preserves_pcm16_including_negative_full_scale() {
         let pcm = [i16::MIN, -32767, -1, 0, 1, 32766, i16::MAX];
         let samples = pcm
             .iter()
             .map(|sample| *sample as f32 / i16::MAX as f32)
             .collect::<Vec<_>>();
-        let audio = super::worker_audio(&samples).unwrap();
+        let audio = super::worker_audio(&samples, true).unwrap();
+        let direct = super::worker_audio(&samples, false).unwrap();
+        assert_eq!(
+            std::fs::read(direct.path()).unwrap(),
+            std::fs::read(audio.path()).unwrap()
+        );
         let mut reader = hound::WavReader::open(audio.path()).unwrap();
         assert_eq!(reader.spec().sample_rate, crate::SAMPLE_RATE as u32);
         assert_eq!(reader.spec().channels, 1);

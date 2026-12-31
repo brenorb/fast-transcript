@@ -8,6 +8,8 @@ import SwiftUI
 final class MeetingSilenceReminder {
     nonisolated static let interval: Duration = .seconds(5 * 60)
     private let interval: Duration
+    private var directory: URL?
+    private var reply: Task<Void, Never>?
     private var timer: Task<Void, Never>?
     private var lastSpeechEnd: Double = 0
     private var stop: (() -> Void)?
@@ -17,8 +19,9 @@ final class MeetingSilenceReminder {
         self.interval = interval
     }
 
-    func start(stop: @escaping () -> Void) {
+    func start(directory: URL? = nil, stop: @escaping () -> Void) {
         cancel()
+        self.directory = directory
         self.stop = stop
         schedule()
     }
@@ -42,6 +45,14 @@ final class MeetingSilenceReminder {
     }
 
     private func closePanel() {
+        reply?.cancel()
+        reply = nil
+        if panel != nil, let directory {
+            for name in [".quiet-reminder", ".quiet-reply"] {
+                let file = directory.appendingPathComponent(name)
+                if SavedMeeting.regularFile(file) { try? FileManager.default.removeItem(at: file) }
+            }
+        }
         panel?.close()
         panel = nil
     }
@@ -80,6 +91,23 @@ final class MeetingSilenceReminder {
         window.center()
         panel = window
         window.orderFrontRegardless()
+        guard let directory else { return }
+        let token = Data(UUID().uuidString.utf8)
+        let prompt = directory.appendingPathComponent(".quiet-reminder")
+        let response = directory.appendingPathComponent(".quiet-reply")
+        do { try token.write(to: prompt, options: .atomic) } catch { return }
+        reply = Task { [weak self, weak window] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+                guard let self, let window, self.panel === window else { return }
+                if SavedMeeting.regularFile(response),
+                   (try? response.resourceValues(forKeys: [.fileSizeKey]).fileSize) == token.count,
+                   (try? Data(contentsOf: response)) == token {
+                    self.schedule()
+                    return
+                }
+            }
+        }
     }
 }
 

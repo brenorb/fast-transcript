@@ -79,6 +79,15 @@ fn command() -> Command {
         .arg(Arg::new("json").long("json").global(true).action(ArgAction::SetTrue).help("Print machine-readable results or live session events"))
         .arg(Arg::new("manual").long("manual").global(true).action(ArgAction::SetTrue).help("Read the complete offline control manual"))
         .arg(Arg::new("man-page").long("man-page").action(ArgAction::SetTrue).help("Export the control manual for man(1)"))
+        .subcommand(Command::new("updates").about("Check GitHub for a macOS release for this architecture"))
+        .subcommand(crate::library::storage::command())
+        .subcommand(crate::library::batch::command())
+        .subcommand(crate::vocabulary::command())
+        .subcommand(crate::desktop::command())
+        .subcommand(crate::library::memory::command())
+        .subcommand(crate::playback::command())
+        .subcommand(crate::library::library_command())
+        .subcommand(crate::library::review_command())
         .subcommand(Command::new("skill").about("Print the bundled agent skill")
             .subcommand(Command::new("path").about("Print a local path to the bundled skill")))
         .subcommand(Command::new("permissions").about("Inspect automatic-paste access without prompting")
@@ -102,6 +111,7 @@ fn command() -> Command {
             .after_help("Examples:\n  fscript record\n  fscript record --duration 10\n  fscript record --control --json\n  fscript record --hotkey\n\nCtrl-C finishes bare/duration capture; a second interrupt cancels. In --control/--hotkey mode, Ctrl-C cancels. Control mode reads JSONL start/stop/cancel/shutdown requests on stdin and keeps the model loaded.")
             .arg(Arg::new("duration").long("duration").conflicts_with_all(["control", "hotkey"]).help("Stop automatically after this many seconds of microphone capture"))
             .arg(Arg::new("control").long("control").action(ArgAction::SetTrue).help("Serve explicit JSONL recording requests on stdin with one warm model"))
+            .arg(Arg::new("warm-on-start").long("warm-on-start").requires("control").conflicts_with_all(["hotkey","defer-model"]).action(ArgAction::SetTrue).help("Load the model in the background when the first recording starts"))
             .arg(Arg::new("defer-model").long("defer-model").requires("control").conflicts_with("hotkey").action(ArgAction::SetTrue).help("Load the model after the first clip stops, then reuse it"))
             .arg(Arg::new("hotkey").long("hotkey").num_args(0..=1).default_missing_value("auto").value_parser(["auto", "ctrl+shift+space", "ctrl+shift+d", "ctrl+shift+period"]).help("Keep a warm global hold shortcut; auto chooses the first available chord"))
             .arg(Arg::new("output-dir").long("output-dir").help("Save each completed JSON transcript in a unique child directory"))
@@ -157,6 +167,7 @@ fn command() -> Command {
             .arg(Arg::new("destination").help("Notes file or directory; - writes notes to stdout"))
             .arg(Arg::new("output").long("output").short('o').conflicts_with("destination").help("Explicit notes file or directory"))
             .arg(Arg::new("stdout").long("stdout").action(ArgAction::SetTrue).conflicts_with_all(["output", "destination"]).help("Print notes without saving a file"))
+            .arg(Arg::new("template").long("template").value_parser(["meeting", "technical", "lecture", "interview", "business"]).conflicts_with("title").help("Select the emphasis for generated notes"))
             .arg(Arg::new("title").long("title").action(ArgAction::SetTrue).conflicts_with_all(["output", "destination"]).help("Print a short meeting title from transcript excerpts without saving notes"))
             .arg(Arg::new("agent").long("agent").help("codex, claude, omp, auto, or a saved custom command"))
             .arg(Arg::new("model").long("model").help("Override the built-in agent's language model"))
@@ -208,7 +219,7 @@ pub(crate) fn needs_supervision(raw: &[String]) -> bool {
     matches(raw).is_ok_and(|matches| {
         (matches!(
             matches.subcommand_name(),
-            Some("notes" | "record" | "calendar")
+            Some("batch" | "ask" | "notes" | "record" | "calendar" | "play")
         ) || matches.subcommand().is_some_and(|(name, values)| {
             (name == "meeting"
                 && matches!(
@@ -262,6 +273,15 @@ pub(crate) fn run(raw: Vec<String>) -> Result<()> {
     }
     let json = matches.get_flag("json");
     match matches.subcommand() {
+        Some(("updates", _)) => print(&crate::updates::run(json)?),
+        Some(("storage", values)) => print(&crate::library::storage::run(values, json)?),
+        Some(("batch", values)) => print(&crate::library::batch::run(values, json)?),
+        Some(("vocabulary", values)) => print(&crate::vocabulary::run(values, json)?),
+        Some(("desktop", values)) => print(&crate::desktop::run(values, json)?),
+        Some(("ask", values)) => print(&crate::library::memory::ask(values, json)?),
+        Some(("play", values)) => crate::playback::run(values, json),
+        Some(("library", values)) => print(&crate::library::list(values, json)?),
+        Some(("review", values)) => print(&crate::library::review(values, json)?),
         Some(("calendar", values)) => {
             use crate::calendar::Action;
             let (action, values) = match values.subcommand() {
@@ -364,6 +384,7 @@ pub(crate) fn run(raw: Vec<String>) -> Result<()> {
                 input: values.get_one::<String>("input").unwrap().clone(),
                 format,
                 title,
+                template: values.get_one::<String>("template").cloned(),
                 agent: values.get_one::<String>("agent").cloned(),
                 model: values.get_one::<String>("model").cloned(),
                 output: destination
@@ -479,6 +500,7 @@ pub(crate) fn run(raw: Vec<String>) -> Result<()> {
                 args,
                 control: values.get_flag("control"),
                 defer_model: values.get_flag("defer-model"),
+                warm_on_start: values.get_flag("warm-on-start"),
                 hotkey: values.get_one::<String>("hotkey").cloned(),
                 json,
                 duration,

@@ -175,3 +175,11 @@ and the cached local model. All final segments agreed with independent batch
 recognition in chronological meeting order. Other call apps remain unverified.
 Local app audio tests can also qualify: attribution detects call-like activity,
 not guaranteed participation in a meeting.
+
+## Desktop library
+
+- Use `fscript library "keyword" --json` for local search. Use `fscript review PATH --json` for one-based passage numbers and a revision. Pass `--expect REVISION` with edits. Keep the returned reviewed document path for subsequent edits and exports.
+- Use `fscript play SESSION --at 02:10 --duration 15 --track system --wav` to extract recorded speech. Omit `--wav` for audible playback on macOS. Respect the user's playback preference.
+- Preview evidence locally with `fscript ask "question" --json`. Only send excerpts to an authorized agent with `--agent NAME --expect PREVIEW`. Check the answer against the quoted passages.
+- Use `fscript batch add FOLDER`, `fscript batch run` and `fscript batch --json` for local media. Check individual failures. Use `fscript vocabulary test "phrase"` to inspect spelling rules.
+- Inspect recording size with `fscript library --meetings --json`. Storage backup keeps the original files. Archive removes local audio after verification and requires the user's authorization.

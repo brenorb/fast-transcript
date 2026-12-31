@@ -110,6 +110,9 @@ class MeetingCLI(unittest.TestCase):
         events = self.finish(process, prefix)
         result = events[-1]['data']['result']
         self.assertEqual(events[-1]['type'], 'completed')
+        routes = {e["data"]["track"]: e["data"]["device"] for e in events
+                  if e["type"] == "source_status" and e["data"]["state"] == "ready"}
+        self.assertEqual(routes, {"microphone": "Test audio", "system": "Test audio"})
         self.assertEqual(result['chunk_seconds'], 8)
         self.assertEqual(result['chunk_overlap_seconds'], .5)
         self.assertEqual(result['preview_transcribe_seconds'], 0)
@@ -130,7 +133,13 @@ class MeetingCLI(unittest.TestCase):
         self.assertNotEqual((directory / 'microphone.pcm').read_bytes(), (directory / 'system.pcm').read_bytes())
         exported = subprocess.run([str(fixture.BINARY), 'export', str(directory / 'transcript.json'), '--stdout', '--format', 'speakers'], capture_output=True, env=self.env, timeout=5)
         self.assertEqual(exported.returncode, 0, exported.stderr.decode())
-        self.assertNotIn(b'Microphone:', exported.stdout)
+        # A bundled system-only worker supplies a real local identity. A bare
+        # executable has just raw channel names, which stay out of speaker exports.
+        backend = (result.get('speaker_diarization') or {}).get('backend', '')
+        local_identity = backend.endswith(' (system)')
+        speakers = {s.get('speaker') for s in result['conversation']['segments']}
+        self.assertEqual('Microphone' in speakers, local_identity)
+        self.assertEqual(b'Microphone:' in exported.stdout, local_identity)
         self.assertNotIn(b'System:', exported.stdout)
 
     def test_cross_channel_echo_has_one_reading_view_and_lossless_channel_evidence(self):
@@ -212,6 +221,29 @@ class MeetingCLI(unittest.TestCase):
         self.assertEqual(manifest['state'], 'stopped')
         self.assertTrue(all(frames > 3.4 * 16000 for frames in manifest['track_frames']))
         self.assertTrue(any(event['type'] == 'saved' for event in events))
+
+    def test_desktop_snooze_requires_a_current_prompt(self):
+        process = self.spawn('--control')
+        prefix = [self.event(process)]
+        process.stdin.write(b'{"action":"start"}\n')
+        process.stdin.flush()
+        prefix += self.through(process, 'recording')
+        directory = Path(prefix[1]['data']['directory'])
+        command = [str(fixture.BINARY), "desktop", "--snooze", str(directory), "--json"]
+        def snooze():
+            return subprocess.run(command, capture_output=True, env=self.env, timeout=5)
+        self.assertNotEqual(snooze().returncode, 0)
+        token = "12345678-1234-1234-1234-123456789abc"
+        (directory / ".quiet-reminder").write_text(token)
+        result = snooze()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(json.loads(result.stdout)["snooze_requested"])
+        self.assertEqual((directory / ".quiet-reply").read_text(), token)
+        self.assertIsNone(process.poll())
+        process.stdin.write(b'{"action":"stop"}\n')
+        process.stdin.flush()
+        self.finish(process, prefix)
+        self.assertNotEqual(snooze().returncode, 0)
 
     def test_control_start_stop_and_closed_stdin_after_stop_complete(self):
         process = self.spawn('--control')
@@ -487,6 +519,61 @@ class MeetingCLI(unittest.TestCase):
         process = subprocess.Popen([str(fixture.BINARY), 'meeting', 'transcribe', str(directory), '--json', '--model', 'ultra', *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=self.env, cwd=self.root, bufsize=0)
         self.addCleanup(self.stop, process)
         return process
+
+    def test_storage_archive_backup_restore_and_refuse_unsafe_sessions(self):
+        directory = self.saved_fixture((64000, 32000), "stopped")
+        def storage(flag, location, ok=True):
+            result = subprocess.run([str(fixture.BINARY), "storage", str(directory), flag, str(location), "--json"],
+                                    env=self.env, capture_output=True, timeout=10)
+            self.assertEqual(result.returncode == 0, ok, result.stderr)
+            return Path(json.loads(result.stdout)["backup"]) if ok else None
+        storage("--archive", self.root, False)
+        original = {name: (directory/name).read_bytes() for name in ("microphone.pcm", "system.pcm")}
+        doc = self.fixture.run_cli(self.fixture.source)
+        (directory/"transcript.json").write_text(json.dumps(doc))
+        (directory/"reviewed.json").write_text(json.dumps(doc))
+        (directory/"notes.md").write_text("Remember this.")
+        copy = storage("--backup", self.root)
+        self.assertEqual((copy/"notes.md").read_text(), "Remember this.")
+        self.assertTrue((directory/"microphone.pcm").exists())
+        storage("--archive", directory, False)
+        saved = storage("--archive", self.root)
+        for name, content in original.items():
+            self.assertFalse((directory/name).exists())
+            self.assertEqual((saved/name).read_bytes(), content)
+        self.assertEqual(json.loads((directory/"reviewed.json").read_text()), doc)
+        self.assertEqual(json.loads((directory/".audio-archive").read_text()), str(saved))
+        (copy/"system.pcm").write_bytes(b"bad")
+        storage("--restore", copy, False)
+        self.assertFalse((directory/"microphone.pcm").exists())
+        (directory/"notes.md").write_text("Keep this new edit.")
+        storage("--restore", saved)
+        self.assertFalse((directory/".audio-archive").exists())
+        self.assertEqual((directory/"notes.md").read_text(), "Keep this new edit.")
+        self.assertEqual({key: (directory/key).read_bytes() for key in original}, original)
+        (directory/"system.pcm").write_bytes(b"conflict")
+        storage("--restore", saved, False)
+        self.assertEqual((directory/"system.pcm").read_bytes(), b"conflict")
+
+    def test_playback_preserves_track_positions_and_unequal_tails(self):
+        import io
+        directory = self.saved_fixture((48, 32), "stopped")
+        def samples(values):
+            return b"".join(struct.pack("<h", v) for v in values)
+        (directory/"microphone.pcm").write_bytes(samples(range(48)))
+        (directory/"system.pcm").write_bytes(samples(range(100,132)))
+        cmd = [str(fixture.BINARY), "play", str(directory), "--wav", "--at", "00:00.001"]
+        for name, expected in [("microphone", list(range(16,48))), ("system", list(range(116,132))),
+                               ("both", list(range(66,82))+list(range(32,48)))]:
+            result = subprocess.run(cmd+["--track",name], env=self.env, capture_output=True, timeout=5)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            with wave.open(io.BytesIO(result.stdout)) as wav:
+                self.assertEqual(wav.getframerate(),16000)
+                self.assertEqual(wav.readframes(100),samples(expected))
+        for flags in [["--duration","121"],["--duration","nan"],["--json"],["--speed","2"]]:
+            self.assertNotEqual(subprocess.run(cmd+flags,env=self.env,capture_output=True,timeout=5).returncode,0)
+        (directory/"microphone.pcm").write_bytes(b"short")
+        self.assertNotEqual(subprocess.run(cmd,env=self.env,capture_output=True,timeout=5).returncode,0)
 
     def test_saved_transcription_repairs_audio_and_matches_independent_record_inputs(self):
         directory = self.saved_fixture()

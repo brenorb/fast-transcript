@@ -1,0 +1,19 @@
+--- a/blood/main.blood
++++ b/blood/main.blood
+@@ -3 +3 @@
+-priv fn run(o: Options, mut seq: u64) needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env, Graphs }
++priv fn run(o: Options, mut seq: u64, reuse: bool) needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env, Graphs }
+@@ -37,2 +37,2 @@
+-        if Graphs.load(dir) < 0 { fail Problem { message: "could not load Parakeet from $dir" } }
+-        r.load_seconds = elapsed(start)
++        if !reuse { if Graphs.load(dir) < 0 { fail Problem { message: "could not load Parakeet from $dir" } } }
++        r.load_seconds = if reuse { 0.0 } else { elapsed(start) }
+@@ -43 +42,0 @@
+-    defer Graphs.close()
+@@ -109 +108,5 @@
+-                run(o,mut seq)?
++                defer Graphs.close()
++                run(o,mut seq,false)?
++                std.sys.Stdio.write_out("\n")?
++                run(o,mut seq,true)?
++                std.sys.Stdio.write_out("\n")?

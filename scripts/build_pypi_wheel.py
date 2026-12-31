@@ -53,12 +53,14 @@ def copy_stage_tree(stage_root: Path, binary_paths: list[Path]) -> None:
     for dir_name in STAGE_DIRS:
         shutil.copytree(REPO_ROOT / dir_name, stage_root / dir_name)
 
-    for binary_path in binary_paths:
-        bundled_binary = stage_root / "python" / "fscript" / "bin" / binary_path.name
+    # The version-checked CLI is always first. Its source name can be arbitrary.
+    for index, binary_path in enumerate(binary_paths):
+        name = DEFAULT_BINARY.name if index == 0 else binary_path.name
+        bundled_binary = stage_root / "python" / "fscript" / "bin" / name
         bundled_binary.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(binary_path, bundled_binary)
         bundled_binary.chmod(bundled_binary.stat().st_mode | stat.S_IXUSR)
-    if any(path.name == 'FastTranscriptSpeakers' for path in binary_paths):
+    if any(path.name == 'FastTranscriptSpeakers' for path in binary_paths[1:]):
         for name in ('FluidAudio-LICENSE.txt', 'FluidAudio-NOTICE.txt'):
             shutil.copy2(REPO_ROOT / 'resources' / name, stage_root / 'python/fscript/bin' / name)
 
