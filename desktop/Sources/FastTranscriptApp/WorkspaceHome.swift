@@ -19,6 +19,7 @@ enum HomeSection: String, CaseIterable {
 struct WorkspaceHome<Settings: View>: View {
     @Bindable var workspace: Workspace
     @Binding var advanced: Bool
+    @State private var editingVocabulary = false
     let settings: Settings
     let resume: () -> Void
 
@@ -33,6 +34,9 @@ struct WorkspaceHome<Settings: View>: View {
                     Text("Fast Transcript").font(.headline)
                 }
                 .padding(.horizontal, 10).padding(.bottom, 20)
+                Button("Search library", systemImage: "magnifyingglass", action: workspace.showLibrary)
+                    .buttonStyle(.plain).padding(.horizontal, 10).padding(.bottom, 6)
+                    .disabled(workspace.busy).help("Search meetings, imports and notes (⌘K)")
                 ForEach(HomeSection.allCases, id: \.self) { section in
                     if section == .preferences { Spacer() }
                     Button {
@@ -121,12 +125,16 @@ struct WorkspaceHome<Settings: View>: View {
 
     private var files: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Transcribe").font(.largeTitle.bold())
+            HStack {
+                Text("Transcribe").font(.largeTitle.bold())
+                Spacer()
+                Button("File queue", systemImage: "list.bullet") { workspace.showingBatch = true }
+            }
             Button(action: workspace.openFile) {
                 VStack(spacing: 10) {
                     Image(systemName: "folder.badge.plus").font(.largeTitle).foregroundStyle(.tint)
                     Text("Drop audio or video here").font(.headline)
-                    Text("Choose a file…").foregroundStyle(.tint)
+                    Text("Choose files or folders…").foregroundStyle(.tint)
                 }
                 .frame(maxWidth: .infinity, minHeight: 105, maxHeight: .infinity)
                 .background(Color.accentColor.opacity(0.045), in: RoundedRectangle(cornerRadius: 14))
@@ -176,6 +184,10 @@ struct WorkspaceHome<Settings: View>: View {
                 }
             }
             LabeledContent("Speech model") { ModelMenu(workspace: workspace) }
+            LabeledContent("Personal vocabulary") {
+                Button("Edit spellings…") { editingVocabulary = true }
+                    .sheet(isPresented: $editingVocabulary) { VocabularyPanel(workspace: workspace) }
+            }
             LabeledContent("Notes agent") { NotesAgentMenu(workspace: workspace) }
             LabeledContent("Meeting settings") { settings }
             Divider()

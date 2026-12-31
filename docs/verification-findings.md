@@ -3,7 +3,7 @@
 [Source map](state-machines.md) · [User flows](user-flows.md)
 
 These existing failures were reproduced against product revision `6909826`.
-No fixes are included. Default configurations expose the first two. The third
+All three have since been fixed. The diagrams describe the historical failures. Default configurations expose the first two. The third
 requires the alternate wheel name configuration. For each diagram the numbered
 path is pstack's shortest counterexample. The charts omit same-label steps.
 
@@ -15,9 +15,7 @@ path is pstack's shortest counterexample. The charts omit same-label steps.
 
 ## Reproduce
 
-Run these from the repo root. The Rust test is expected to fail. It only edits a
-fresh scratch checkout. The two Python fixtures assert the current undesirable
-outcome, so they exit successfully when the issue reproduces.
+Run these from the repo root. The Rust regression now passes. The validator fixture requires rejection of an empty suite. The wheel fixture requires the staged launcher to execute successfully, including when the build input has a custom name.
 
 ```sh
 skills=.cursor/skills

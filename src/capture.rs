@@ -229,6 +229,16 @@ impl AudioSource {
         Ok(())
     }
 
+    pub(crate) fn display_name(&self) -> Option<String> {
+        match &self.source {
+            #[cfg(target_os = "macos")]
+            Source::Native(capture) => {
+                crate::system_capture::route_name(capture.binding.system, &capture.binding.uid)
+            }
+            Source::Fixture { .. } => Some("Test audio".into()),
+        }
+    }
+
     /// Passive properties only; an idle output is not a failed capture stream.
     pub(crate) fn route_changed(&self) -> Result<bool> {
         #[cfg(target_os = "macos")]

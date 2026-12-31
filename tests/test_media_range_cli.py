@@ -108,6 +108,63 @@ class MediaRangeCLI(unittest.TestCase):
         self.assertEqual(result.returncode == 0, success, result.stderr.decode())
         return json.loads(result.stdout) if success else result
 
+    def test_raw_overlapping_segments_preserve_source_intervals(self):
+        result = self.run_cli(self.source, "--raw", "--chunk", "2", "--overlap", ".5")
+        intervals = [(row["start_s"], row["end_s"]) for row in result["segments"]]
+        self.assertEqual(intervals, [(0, 2), (1.5, 3.5), (3, 5), (4.5, 6)])
+        self.assertEqual(max(end for _, end in intervals), result["audio_seconds"])
+
+    def test_batch_queues_nested_files_reuses_model_and_recovers_failures(self):
+        store = self.root / "library"
+        folder = self.root / "input"
+        (folder / "more").mkdir(parents=True)
+        (folder / "a.wav").write_bytes(self.source.read_bytes())
+        (folder / "more" / "b.wav").write_bytes(self.source.read_bytes())
+        (folder / "ignore.txt").write_text("unrelated")
+        (folder / "link").symlink_to(folder, target_is_directory=True)
+        bad = folder / "z.wav"
+        bad.write_bytes(b"invalid")
+        self.env["FSCRIPT_MODEL_URL"] = "ultra"
+        def batch(*args):
+            result = subprocess.run([str(BINARY), "--json", "batch", "--root", str(store), *map(str, args)],
+                                    capture_output=True, env=self.env, cwd=self.root, timeout=20)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return json.loads(result.stdout)
+        jobs = batch("add", folder, folder / "a.wav")["items"]
+        self.assertEqual([Path(j["path"]).name for j in jobs], ["a.wav", "b.wav", "z.wav"])
+        self.assertTrue(batch("pause")["paused"])
+        self.assertEqual(batch("first", jobs[1]["id"])["items"][0]["id"], jobs[1]["id"])
+        after = batch("run")
+        self.assertEqual([j["completed"] for j in after["items"]], [True, True, False])
+        self.assertTrue(after["items"][2]["error"])
+        def saved(item):
+            return json.loads((store / item["id"] / "transcript.json").read_text())
+        self.assertEqual([saved(j)["load_seconds"] for j in after["items"][:2]], [.01, 0])
+        self.assertEqual(saved(jobs[0])["text"], self.run_cli(self.source)["text"])
+        bad.write_bytes(self.source.read_bytes())
+        batch("retry", jobs[2]["id"])
+        self.assertTrue(all(j["completed"] for j in batch("run")["items"]))
+        self.assertEqual(len(batch("remove", jobs[1]["id"])["items"]), 2)
+        self.assertTrue(saved(jobs[1])["text"])
+        self.assertEqual(batch()["items"][0]["id"], jobs[0]["id"])
+
+    def test_personal_vocabulary_in_local_recognition_and_timed_segments(self):
+        def vocab(*args):
+            result = subprocess.run([str(BINARY), "--json", "vocabulary", *args],
+                                    env=self.env, capture_output=True, cwd=self.root, timeout=5)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return json.loads(result.stdout)
+        self.assertEqual(vocab(), {})
+        original = self.run_cli(self.source)
+        heard = original["text"]
+        self.assertEqual(vocab("set", heard, "Breno"), {heard: "Breno"})
+        self.assertEqual(vocab("test", heard.upper() + "!")["text"], "Breno!")
+        changed = self.run_cli(self.source)
+        self.assertEqual(changed["text"], "Breno")
+        self.assertEqual(changed["segments"], [dict(original["segments"][0], text="Breno")])
+        self.assertEqual(vocab("remove", heard), {})
+        self.assertEqual(self.run_cli(self.source)["text"], heard)
+
     def reference(self, start, end):
         target = self.root / "reference.wav"
         subprocess.run([

@@ -30,6 +30,23 @@ class PyPiWrapperTests(unittest.TestCase):
                 self.assertTrue(path.stat().st_mode & stat.S_IXUSR)
             run.assert_called_once_with([str(binary), "meeting"], check=False)
 
+    def test_renamed_cli_stages_under_the_launcher_name_and_preserves_helper(self):
+        from runpy import run_path
+        stage = run_path(str(REPO_ROOT / "scripts/build_pypi_wheel.py"))["copy_stage_tree"]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tool = root / "custom-build"
+            tool.write_bytes(b"cli")
+            worker = root / "FastTranscriptSpeakers"
+            worker.write_bytes(b"worker")
+            out = root / "stage"
+            out.mkdir()
+            stage(out, [tool, worker])
+            binaries = out / "python" / "fscript" / "bin"
+            self.assertEqual((binaries / bundled_binary_name()).read_bytes(), b"cli")
+            self.assertEqual((binaries / worker.name).read_bytes(), b"worker")
+            self.assertFalse((binaries / tool.name).exists())
+
     def test_bundled_binary_name(self) -> None:
         self.assertIn(bundled_binary_name(), {"fscript", "fscript.exe"})
 

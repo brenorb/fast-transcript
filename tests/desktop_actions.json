@@ -291,11 +291,11 @@
       "FastTranscriptApp Button workspace.toggleDictation"
     ],
     "cli": [
-      "record --control --defer-model\n{\"action\":\"start\"}",
-      "record --control --defer-model\n{\"action\":\"stop\"}"
+      "record --control --warm-on-start\n{\"action\":\"start\"}",
+      "record --control --warm-on-start\n{\"action\":\"stop\"}"
     ],
     "tests": [
-      "tests/test_recording_cli.py#test_desktop_defers_model_until_first_stop_then_reuses_it"
+      "tests/test_recording_cli.py#test_dictation_warms_during_capture_and_reuses_after_cancel"
     ]
   },
   {
@@ -317,7 +317,7 @@
       "ContentView Button workspace.cancel"
     ],
     "cli": [
-      "record --control --defer-model\n{\"action\":\"cancel\"}",
+      "record --control --warm-on-start\n{\"action\":\"cancel\"}",
       "meeting --control --json\n{\"action\":\"cancel\"}",
       "--stream --json --output result.json -- audio.wav\nSIGTERM",
       "notes transcript.json --json\nSIGTERM"
@@ -326,6 +326,226 @@
       "tests/test_recording_cli.py#test_control_reuses_model_cancel_has_no_transcript_and_output_is_exportable",
       "tests/test_streaming_cli.py#test_interrupt_and_termination_stop_decoder_model_and_descendants",
       "tests/test_agent_notes_cli.py#test_cancellation_stops_agent_descendants_and_removes_scratch"
+    ]
+  },
+  {
+    "name": "Search local files, meeting transcripts and notes",
+    "gui": [
+      "LibraryPanel TextField $query",
+      "FastTranscriptApp Button workspace.showLibrary",
+      "WorkspaceHome Button workspace.showLibrary",
+      "LibraryPanel Button {open(item)}"
+    ],
+    "cli": [
+      "library --json",
+      "library --json -- draft",
+      "export transcript.json --format json --stdout"
+    ],
+    "tests": [
+      "tests/test_transcript_export_cli.py#test_library_review_and_split"
+    ]
+  },
+  {
+    "name": "List saved meeting sessions",
+    "gui": [
+      "MeetingHistory Button {retry+=1}",
+      "MeetingHistory Button {retry+=1}",
+      "WorkspaceHome HomeSection.history"
+    ],
+    "cli": [
+      "library --meetings --json"
+    ],
+    "tests": [
+      "tests/test_transcript_export_cli.py#test_library_review_and_split"
+    ]
+  },
+  {
+    "name": "Find the latest meeting with speech",
+    "gui": [
+      "FastTranscriptApp Button workspace.openLastMeeting",
+      "WorkspaceHome Button workspace.openLastMeeting"
+    ],
+    "cli": [
+      "library --latest --json"
+    ],
+    "tests": [
+      "tests/test_transcript_export_cli.py#test_library_review_and_split"
+    ]
+  },
+  {
+    "name": "Edit wording and speakers or split at a passage",
+    "gui": [
+      "ContentView Button {reviewing=true}",
+      "LibraryPanel TextField $speaker",
+      "LibraryPanel Toggle $renameAll",
+      "LibraryPanel TextEditor $text",
+      "LibraryPanel Toggle $paragraph",
+      "LibraryPanel Button {save(split:true)}",
+      "LibraryPanel Button {save(split:false)}"
+    ],
+    "cli": [
+      "review transcript.json --json",
+      "review transcript.json --cue 2 --speaker Ana --all --text-file correction.txt --paragraph",
+      "review reviewed.json --cue 3 --split"
+    ],
+    "tests": [
+      "tests/test_transcript_export_cli.py#test_library_review_and_split"
+    ]
+  },
+  {
+    "name": "Choose notes template",
+    "gui": [
+      "ContentView Picker $workspace.noteTemplate"
+    ],
+    "cli": [
+      "notes transcript.json --template meeting",
+      "notes transcript.json --template technical",
+      "notes transcript.json --template business",
+      "notes transcript.json --template lecture",
+      "notes transcript.json --template interview"
+    ],
+    "tests": [
+      "tests/test_agent_notes_cli.py#test_note_templates"
+    ]
+  },
+  {
+    "name": "Play saved speech, select source and speed or stop",
+    "gui": [
+      "MeetingPlayback onChange {player?.rate=speed}",
+      "MeetingPlayback onChange {if workspace.atHome||workspace.busy{stop()}}",
+      "MeetingPlayback Button toggle",
+      "MeetingPlayback Picker $track",
+      "MeetingPlayback Picker $speed"
+    ],
+    "cli": [
+      "play SESSION --at 5 --duration 60 --track both --wav",
+      "play SESSION --track system --speed 1.25\nSIGTERM",
+      "play SESSION --track microphone --speed 0.75"
+    ],
+    "tests": [
+      "tests/test_meeting_cli.py#test_playback_preserves_track_positions_and_unequal_tails"
+    ]
+  },
+  {
+    "name": "Preview meeting evidence and ask an agent with verified quotations",
+    "gui": [
+      "MeetingMemory Button {open(source)}",
+      "MeetingMemory Button {send(agent.name,preview:result.preview)}",
+      "LibraryPanel Button {asking=true}"
+    ],
+    "cli": [
+      "ask Atlas --json",
+      "ask Atlas --agent codex --expect PREVIEW --json",
+      "play SESSION --at 12"
+    ],
+    "tests": [
+      "tests/test_agent_notes_cli.py#test_ask_requires_consent_and_verifies_exact_quotes",
+      "tests/test_meeting_cli.py#test_playback_preserves_track_positions_and_unequal_tails"
+    ]
+  },
+  {
+    "name": "Keep recording for five more quiet minutes",
+    "gui": [
+      "MeetingSilenceReminder Button {answer(false)}"
+    ],
+    "cli": [
+      "desktop --snooze SESSION"
+    ],
+    "tests": [
+      "tests/test_meeting_cli.py#test_desktop_snooze_requires_a_current_prompt"
+    ]
+  },
+  {
+    "name": "Persist automatic paste and meeting naming",
+    "gui": [
+      "WorkspaceHome Picker $titles.agent",
+      "WorkspaceHome Toggle Binding(get:{workspace.paste.enabled},set:{workspace.paste.setEnabled($0)})"
+    ],
+    "cli": [
+      "desktop --paste on",
+      "desktop --paste off",
+      "desktop --naming-agent codex",
+      "desktop --naming-agent off"
+    ],
+    "tests": [
+      "tests/test_agent_notes_cli.py#test_desktop_preferences_use_an_isolated_suite"
+    ]
+  },
+  {
+    "name": "Manage personal vocabulary for new local speech",
+    "gui": [
+      "VocabularyPanel TextField $heard",
+      "VocabularyPanel TextField $spelling",
+      "VocabularyPanel Button {change([\"set\",\"--\",heard,spelling])}",
+      "VocabularyPanel Button {change([\"remove\",\"--\",key])}",
+      "WorkspaceHome Button {editingVocabulary=true}"
+    ],
+    "cli": [
+      "vocabulary --json",
+      "vocabulary set breno Breno",
+      "vocabulary remove breno"
+    ],
+    "tests": [
+      "tests/test_media_range_cli.py#test_personal_vocabulary_in_local_recognition_and_timed_segments"
+    ]
+  },
+  {
+    "name": "Queue, prioritize, pause, resume and retry local files",
+    "gui": [
+      "BatchPanel Button {choose()}",
+      "BatchPanel Button {open(job)}",
+      "BatchPanel Button {update([\"retry\",job.id])}",
+      "BatchPanel Button {update([\"first\",job.id])}",
+      "BatchPanel Button {update([\"remove\",job.id])}",
+      "BatchPanel Button {update([\"pause\"])}",
+      "BatchPanel Button {run()}",
+      "WorkspaceHome Button {workspace.showingBatch=true}"
+    ],
+    "cli": [
+      "batch --json",
+      "batch add folder file.wav",
+      "batch first ID",
+      "batch run",
+      "batch pause",
+      "batch retry ID",
+      "batch remove ID",
+      "export transcript.json --stdout"
+    ],
+    "tests": [
+      "tests/test_media_range_cli.py#test_batch_queues_nested_files_reuses_model_and_recovers_failures"
+    ]
+  },
+  {
+    "name": "Review storage by age, back up meetings and restore archived audio",
+    "gui": [
+      "StoragePanel Picker $days",
+      "StoragePanel Button {choose(item,\"--restore\")}",
+      "StoragePanel Button {choose(item,\"--backup\")}",
+      "StoragePanel Button {choose(item,\"--archive\")}",
+      "LibraryPanel Button {storage=true}"
+    ],
+    "cli": [
+      "library --meetings --older-than-days 90 --json",
+      "storage SESSION --backup DESTINATION",
+      "storage SESSION --archive DESTINATION",
+      "storage SESSION --restore BACKUP"
+    ],
+    "tests": [
+      "tests/test_meeting_cli.py#test_storage_archive_backup_restore_and_refuse_unsafe_sessions",
+      "tests/test_transcript_export_cli.py#test_library_review_and_split"
+    ]
+  },
+  {
+    "name": "Check for a matching desktop release and show its page",
+    "gui": [
+      "Workspace addButton withTitle:\"Open release page\"",
+      "FastTranscriptApp Button workspace.checkUpdates"
+    ],
+    "cli": [
+      "updates --json"
+    ],
+    "tests": [
+      "src/updates.rs#desktop_updates_require_a_stable_matching_package_and_checksum"
     ]
   }
 ]

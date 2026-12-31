@@ -132,7 +132,7 @@ impl Lock {
         }
     }
 
-    fn acquire(directory: &Path, create: bool) -> Result<Self> {
+    pub(crate) fn acquire(directory: &Path, create: bool) -> Result<Self> {
         let file = options()
             .read(true)
             .write(true)

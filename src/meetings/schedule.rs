@@ -33,6 +33,7 @@ pub(super) struct Schedule {
     through: u64,
     observed: u64,
     has_text: bool,
+    pub(super) fast_draft: bool,
     // Audio identity deliberately excludes speaker identity. Relabeling the
     // same samples cannot create another inference request.
     cache: HashMap<(u64, u64), Cached>,
@@ -56,6 +57,7 @@ impl Schedule {
             through: 0,
             observed: 0,
             has_text: false,
+            fast_draft: false,
             cache: HashMap::new(),
             restored: HashMap::new(),
             restored_through: 0,
@@ -99,7 +101,7 @@ impl Schedule {
         if available < self.observed || stable > available {
             bail!("recognition schedule received an invalid audio cursor");
         }
-        let cadence = if self.observed > 0 && !self.has_text {
+        let cadence = if (self.observed > 0 || self.fast_draft) && !self.has_text {
             RATE
         } else {
             CADENCE
@@ -800,6 +802,22 @@ mod tests {
         assert_eq!(segments.len(), 1);
         assert_eq!(segments[0].text, "we finished the proposal before Friday");
         assert_eq!((segments[0].start_s, segments[0].end_s), (0., 16.));
+    }
+
+    #[test]
+    fn fast_draft_starts_at_one_second_then_uses_steady_cadence() {
+        let mut schedule = Schedule::new(SourceId::Microphone);
+        schedule.fast_draft = true;
+        let mut ends = vec![];
+        for step in 1..=30 {
+            schedule
+                .advance(step * RATE / 10, 0, &[], false, |a, b| {
+                    ends.push(b);
+                    decoded(a, b)
+                })
+                .unwrap();
+        }
+        assert_eq!(ends, vec![RATE, 3 * RATE]);
     }
 
     #[test]

@@ -166,12 +166,7 @@ cargo test --locked --lib desktop_parity
    Custom dispatch, runtime-generated options and changes inside a referenced
    handler require explicit review.
 
-The initial exceptions cover history listing, opening the latest meeting,
-snoozing the reminder, automatic title preferences and automatic paste
-preferences. The normal check blocks additional unmapped controls. Pass
-`--strict` after `scripts/lint_desktop_actions.swift` to fail on existing gaps
-too. Move each resolved entry out of `knownGaps` and into the inventory with
-its CLI examples and tests. Stale exceptions fail the check.
+The strict check has no remaining exceptions. Use `fscript desktop --json` to inspect the automatic title and paste preferences and `fscript desktop --snooze SESSION` to answer an open silence reminder. CLI preference changes take effect on the next desktop launch. The current recording keeps running.
 
 ## Development checks
 
@@ -303,3 +298,35 @@ Command-G moves forward, Shift-Command-G moves backward and Escape closes the ba
 During live capture the reader keeps following incoming text.
 
 Create notes is unavailable when the completed transcript has no recognized text.
+
+## Local library and transcript review
+
+Use **⌘K** or **Search library** to find a meeting, an imported file, a speaker, or a line in saved notes. The library scans the local desktop directory on demand and returns one result per document. The total covers the displayed folders’ direct files. Select a result to open its notes or jump to the nearest matching timed paragraph. Use ⌘F to find other occurrences. The CLI equivalents are `fscript library`, `fscript library --meetings` and `fscript library --latest`.
+
+**Review** lists timed speech in a completed document. Select a passage, change its text or speaker, optionally rename every occurrence of that label or start a paragraph, then choose **Save edit**. Giving two labels the same name merges their displayed identity. The app opens the reviewed copy on subsequent visits. Original recordings and original JSON remain available in their session folder. Existing notes may need regeneration. Choose a template from the list menu beside the agent before creating notes.
+
+After a gap of five minutes without recognized speech, Review marks the next passage **Long gap**. **Split before here** creates two transcript copies in the library. Verify the suggested boundary first. A gap can be caused by recognition failure. Both copies use original source time and the audio remains in the parent recording. See [review commands](control-cli.md#library-and-review).
+
+## Listen to the recording
+
+In a saved meeting, click inside a paragraph and choose **Play from selection**. The app plays the original recorded tracks, starting at that paragraph’s source timestamp. It highlights passages as the audio advances. Select either track or both before starting, and change speed while listening. Playback uses one minute of audio at a time, so there may be a short pause between windows. The source timing is paragraph-level. Some long paragraphs share the same underlying cue. Gaps in capture cannot be reconstructed. The command is [fscript play](control-cli.md#meeting-playback).
+
+### Ask meetings
+
+Type a question in the library (⌘K), then choose Ask meetings to inspect the matches locally. Send to agent explicitly sends the question and the displayed passages to the agent you choose. If the selection changes on disk, preview it again. Click an excerpt heading to open the transcript near the cited time. Check the quote and play the original to confirm what was said. The app checks the quote against the passage, but an agent can still interpret it incorrectly.
+
+In Settings, use Personal vocabulary to add or remove spelling corrections for future local recognition. The app retires the idle dictation helper so the next clip uses the updated list. A rule replaces every matching phrase, so choose specific names and check ambiguous spellings before relying on automatic paste.
+
+### Process several files
+
+Choose File queue on the Transcribe screen to reopen the queue. Dropping local files together or selecting a folder opens it too. Review the list before pressing Start queue. Each successful file appears separately in Library. Move up next changes the waiting order. Pause finishes the active file. Retry puts a failed file back in the queue, then Start queue runs it. Removing rows leaves saved documents and sources in place. Single-file imports retain their existing range controls.
+
+### Keep or archive audio
+
+Open Library → Storage to review meeting audio usage. Filter by age to plan retention. Back up saves an additional copy. Archive saves and verifies a copy and then removes the two original PCM tracks. Choose a private external drive to free local space. Restore audio asks for the specific backup folder shown in Storage. Existing transcripts remain searchable throughout. Never disconnect the destination while a transfer is running.
+
+### Check what is recording
+
+The meeting header shows the microphone and system output names when available. Each time beside a device is the last saved audio position from the recording manifest, sampled every two seconds. The main clock shows elapsed recording time. A waiting or stationary Mac audio track can mean the output is idle. A device name alone does not guarantee that words are audible. Reconnection and coverage warnings still identify interrupted routes.
+
+In `fscript meeting --control --json`, a ready source_status event may include a device display name. The capture helper checks the active device identity before providing it. Display names and hardware IDs are unnecessary for replay and are omitted from the meeting manifest.

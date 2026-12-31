@@ -19,8 +19,8 @@ def inspect_build(command, **kwargs):
     package_root = kwargs["cwd"] / "python"
     binary_root = package_root / "fscript" / "bin"
     expected_name = "fscript.exe" if os.name == "nt" else "fscript"
-    assert (binary_root / "renamed-fscript").is_file()
-    assert not (binary_root / expected_name).exists()
+    assert not (binary_root / "renamed-fscript").exists()
+    assert (binary_root / expected_name).is_file()
     wrapper = run(
         [sys.executable, "-m", "fscript", "--version"],
         cwd=kwargs["cwd"],
@@ -28,8 +28,8 @@ def inspect_build(command, **kwargs):
         capture_output=True,
         text=True,
     )
-    assert wrapper.returncode == 1, wrapper
-    assert "missing its bundled binary" in wrapper.stderr, wrapper.stderr
+    assert wrapper.returncode == 0, wrapper
+    assert wrapper.stdout.strip() == f"fscript {version}", wrapper.stdout
     return subprocess.CompletedProcess(command, 0)
 
 
@@ -45,4 +45,4 @@ with TemporaryDirectory() as directory:
     ):
         assert wheel["main"]() == 0
         assert invocations.call_count == 2, invocations.call_args_list
-print("The build accepted the renamed binary and the staged wrapper could not find it.")
+print("The wrapper ran the renamed binary under its canonical name.")

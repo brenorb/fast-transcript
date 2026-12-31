@@ -1,0 +1,80 @@
+[
+  {
+    "case": "pt-5min",
+    "arm": "b1",
+    "parts": 12,
+    "identical_token_parts": 12,
+    "identical_timing_parts": 12,
+    "repetitions_exact": true,
+    "output_hashes": [
+      "8a433fc7398171ffeb4b4f5e8e9c026eb4849399b8a134eeff4ee74acf62cbf5",
+      "8a433fc7398171ffeb4b4f5e8e9c026eb4849399b8a134eeff4ee74acf62cbf5",
+      "8a433fc7398171ffeb4b4f5e8e9c026eb4849399b8a134eeff4ee74acf62cbf5"
+    ]
+  },
+  {
+    "case": "pt-5min",
+    "arm": "b2",
+    "parts": 12,
+    "identical_token_parts": 11,
+    "identical_timing_parts": 8,
+    "repetitions_exact": true,
+    "output_hashes": [
+      "57e8f534a5d228f0b977897e862db936076773fe39b407ae282fb09f8ca4c483",
+      "57e8f534a5d228f0b977897e862db936076773fe39b407ae282fb09f8ca4c483",
+      "57e8f534a5d228f0b977897e862db936076773fe39b407ae282fb09f8ca4c483"
+    ]
+  },
+  {
+    "case": "pt-5min",
+    "arm": "b4",
+    "parts": 12,
+    "identical_token_parts": 10,
+    "identical_timing_parts": 7,
+    "repetitions_exact": true,
+    "output_hashes": [
+      "2c15fc384bb47b7321b036b0436cbd285b1829242e55c5a9b1305acbaa5ba27f",
+      "2c15fc384bb47b7321b036b0436cbd285b1829242e55c5a9b1305acbaa5ba27f",
+      "2c15fc384bb47b7321b036b0436cbd285b1829242e55c5a9b1305acbaa5ba27f"
+    ]
+  },
+  {
+    "case": "pt-5min",
+    "arm": "b8",
+    "parts": 12,
+    "identical_token_parts": 10,
+    "identical_timing_parts": 5,
+    "repetitions_exact": true,
+    "output_hashes": [
+      "cb143cdaac9de3d582c0998b836c0f1a2a1e6a80adfeab7088d929db8cd39381",
+      "cb143cdaac9de3d582c0998b836c0f1a2a1e6a80adfeab7088d929db8cd39381",
+      "cb143cdaac9de3d582c0998b836c0f1a2a1e6a80adfeab7088d929db8cd39381"
+    ]
+  },
+  {
+    "case": "en-ted-ken-robinson",
+    "arm": "b1",
+    "parts": 42,
+    "identical_token_parts": 42,
+    "identical_timing_parts": 42,
+    "repetitions_exact": true,
+    "output_hashes": [
+      "87ce8d1690e2ebcf3a8d8ada549ac2ba291694a474b15b7ce24e19927a3996a8",
+      "87ce8d1690e2ebcf3a8d8ada549ac2ba291694a474b15b7ce24e19927a3996a8",
+      "87ce8d1690e2ebcf3a8d8ada549ac2ba291694a474b15b7ce24e19927a3996a8"
+    ]
+  },
+  {
+    "case": "en-ted-ken-robinson",
+    "arm": "b8",
+    "parts": 42,
+    "identical_token_parts": 36,
+    "identical_timing_parts": 25,
+    "repetitions_exact": true,
+    "output_hashes": [
+      "4e60f1ba6f78278be250a80e972c8529fb266d6d9fb1724df923ccf8a25bd799",
+      "4e60f1ba6f78278be250a80e972c8529fb266d6d9fb1724df923ccf8a25bd799",
+      "4e60f1ba6f78278be250a80e972c8529fb266d6d9fb1724df923ccf8a25bd799"
+    ]
+  }
+]

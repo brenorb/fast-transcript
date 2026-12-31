@@ -31,15 +31,15 @@ Reviewed at `7562797c4462045c2a3edc2ceaf9595ed6a5d626` and tag `v1.1.3` at `751f
 
 `Wrapper.tla` bounds one invocation and distinguishes missing binary, executable bit, startup exceptions, and zero or nonzero child status. `Wheel.tla` bounds one build and distinguishes file presence, version, whether the basename matches the launcher, and success or failure of staging and building. The models abstract exact file modes, exit codes and package metadata.
 
-TLC checked the wrapper in 13 states and the version gate in 24 states. Supply `Wrapper-mutant.cfg` or `Wheel-mutant.cfg` as the second checker argument to see a nonzero child exit turned into success or a mismatched binary reach staging. In a disposable checkout, returning `0` in `_cli.main` fails `test_pypi_wrapper.py`, and bypassing the comparison in `build_pypi_wheel.main` fails `check-wheel-version.py`.
+TLC checked the wrapper in 13 states and the version and launcher checks in 21 states. Supply `Wrapper-mutant.cfg` or `Wheel-mutant.cfg` as the second checker argument to see a nonzero child exit turned into success or a mismatched binary reach staging. In a disposable checkout, returning `0` in `_cli.main` fails `test_pypi_wrapper.py`, and bypassing the comparison in `build_pypi_wheel.main` fails `check-wheel-version.py`.
 
-## Existing basename mismatch
+## Launcher name regression
 
-The builder accepts a matching binary under any filename and stages that filename verbatim. The wrapper expects `fscript` or `fscript.exe`, depending on the platform. `Wheel-name.cfg` shows a matching binary with another name passing the check, reaching staging and completing the build step without the expected launcher. `check-wheel-name.py` runs the actual build script's validation and staging, intercepts the wheel build subprocess, then runs the actual wrapper from the staged package. The wrapper reports that its binary is missing and exits 1.
+The builder verifies a matching binary under any filename and stages the CLI as `fscript` or `fscript.exe` for the current platform. Private helper names stay unchanged. The name configuration checks the launcher invariant. The fixture runs the actual staged Python entrypoint and checks the version.
 
 ```sh
 sh scripts/check-cli-state-machine.sh "$skill/Wheel.tla" "$skill/Wheel-name.cfg"
 python3 "$skill/references/check-wheel-name.py"
 ```
 
-The checker exits with an invariant violation for the known basename mismatch. Use pstack's `/statechart` with the same config to regenerate the counterexample. On updates, rerun the model and source checks against the revised launcher and builder, then update the source refs and expected outcomes.
+Both checks should pass. The historical mismatch is documented in docs/verification-findings.md.

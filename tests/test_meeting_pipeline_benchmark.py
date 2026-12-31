@@ -343,3 +343,14 @@ def test_speaker_work_uses_the_exact_saved_system_pcm_and_one_loaded_worker(acco
 def test_missing_model_cache_cannot_silently_turn_startup_into_a_download(tmp_path):
     with pytest.raises(ValueError, match="Pre-cache"):
         benchmark.require_speaker_cache(tmp_path)
+
+
+def test_seeded_noise_retains_overlap_and_changes_both_tracks(tmp_path, voices):
+    reference = benchmark.prepare_case(tmp_path / "clean", "overlap", voices)
+    for name in ("a", "b"):
+        noisy = benchmark.prepare_case(tmp_path / name, "noisy-overlap", voices)
+        assert noisy["turns"] == reference["turns"]
+        assert noisy["overlapping"]
+    for track in ("system.wav", "microphone.wav"):
+        assert (tmp_path / "a" / track).read_bytes() == (tmp_path / "b" / track).read_bytes()
+        assert (tmp_path / "a" / track).read_bytes() != (tmp_path / "clean" / track).read_bytes()
