@@ -5,5 +5,8 @@ edition = "2024"
 publish = false
 license = "MIT"
 
+[features]
+hybrid = []
+
 [lib]
 path = "lib.rs"

@@ -2,7 +2,9 @@ import Foundation
 
 /// Presentation metadata only. Capture/recovery policy remains in fscript.
 public struct MeetingManifest: Decodable, Equatable, Sendable {
+    public let started_at_unix_ms: UInt64?
     public let state: String
+    public let sample_rate: UInt32?
     public let track_frames: [UInt64]
     public let route_interruptions: [RouteInterruption]?
     public let calendar_event: CalendarEvent?
@@ -14,6 +16,10 @@ public struct MeetingManifest: Decodable, Equatable, Sendable {
     public struct RouteInterruption: Decodable, Equatable, Sendable {
         public let track: String
         public let reason: String
+        public let last_audio_end_frame: UInt64?
+        public let detected_frame: UInt64?
+        public let resume_frame: UInt64?
+        public let resolved_frame: UInt64?
         public let resolution: String?
     }
 
@@ -34,10 +40,12 @@ public struct MeetingEvent: Decodable, Sendable {
         public let text: String?
         public let segments: [TranscriptSegment]?
         public internal(set) var conversation: Conversation?
+        public let committed_through_s: Double?
         public let reading_changes: ReadingChanges?
         public let result: TranscriptSnapshot?
         public let manifest: MeetingManifest?
         public let track: String?
+        public let device: String?
         public let state: String?
         public let reason: String?
         public let message: String?

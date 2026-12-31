@@ -42,17 +42,78 @@ final class MeetingControllerTests: XCTestCase {
             workspace.dictation.state = [.off, .ready, .failed][Int((random >> 8) % 3)]
             let before = workspace.dictation.state
             XCTAssertFalse(workspace.canDictate)
+            workspace.holdShortcut(true)
             workspace.toggleDictation()
-            workspace.holdDictation(true)
             XCTAssertEqual(workspace.dictation.state, before)
             XCTAssertFalse(workspace.dictation.isRunning)
         }
         workspace.meeting.state = .off
         workspace.operation = "Transcribing"
         workspace.dictation.state = .ready
-        workspace.toggleDictation(); workspace.holdDictation(true)
+        workspace.holdShortcut(true); workspace.toggleDictation()
         XCTAssertEqual(workspace.dictation.state, .ready)
         XCTAssertFalse(workspace.dictation.isRunning)
+    }
+
+    func testColdShortcutCapturesBeforeLoadingAndSurvivesControllerShutdown() async throws {
+        let (binary, root, environment) = try await fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let workspace = Workspace()
+        let controller = workspace.dictation
+        controller.configure(executable: binary, directory: root, environment: environment)
+        defer { controller.cancel() }
+        var sources: [Bool] = []
+        var results: [RecordingEvent] = []
+        controller.onRecording = { sources.append($0) }
+        controller.onCompleted = { results.append($0) }
+        XCTAssertFalse(controller.isRunning)
+        for index in 0..<2 {
+            workspace.holdShortcut(true)
+            try await wait { controller.state == .recording || controller.error != nil }
+            XCTAssertNil(controller.error)
+            XCTAssertEqual(sources, Array(repeating: true, count: index + 1))
+            controller.accessiblePress()
+            controller.windowClosed(origin: "test")
+            XCTAssertEqual(controller.state, .recording)
+            if index == 0 { XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("workers").path)) }
+            try await Task.sleep(for: .milliseconds(1100))
+            workspace.holdShortcut(false)
+            try await wait { results.count > index || controller.error != nil }
+            XCTAssertNil(controller.error)
+            XCTAssertFalse(results.last?.data.result?.text.isEmpty ?? true)
+            await controller.shutdown()
+            XCTAssertFalse(controller.isRunning)
+        }
+    }
+
+    func testReleaseDuringStartupAndOverlappingInputs() async throws {
+        let (binary, root, environment) = try await fixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let controller = DictationController()
+        controller.configure(executable: binary, directory: root, environment: environment)
+        defer { controller.cancel() }
+        var sources: [Bool] = []
+        controller.onRecording = { sources.append($0) }
+
+        controller.holdShortcut(true)
+        controller.holdShortcut(false)
+        try await wait { controller.state == .ready }
+        XCTAssertTrue(sources.isEmpty)
+
+        controller.accessiblePress()
+        try await wait { controller.state == .recording }
+        controller.holdShortcut(true)
+        controller.holdShortcut(false)
+        XCTAssertEqual(controller.state, .recording)
+        controller.windowClosed(origin: "test")
+        try await wait { controller.state == .ready }
+
+        controller.holdShortcut(true)
+        XCTAssertEqual(controller.state, .starting)
+        controller.holdShortcut(false)
+        try await wait { controller.state == .ready }
+        XCTAssertEqual(sources, [false, true])
+        await controller.shutdown()
     }
 
     func testRealControllerUpdatesBeforeStopThenReplaysTheSameSavedResult() async throws {
@@ -71,6 +132,7 @@ final class MeetingControllerTests: XCTestCase {
         try await wait { updates > 0 || controller.error != nil }
         XCTAssertNil(controller.error)
         XCTAssertTrue(controller.isActive)
+        XCTAssertEqual(controller.devices, ["microphone": "Test audio", "system": "Test audio"])
         XCTAssertFalse(readingText.isEmpty)
         controller.stop()
         try await wait { !controller.isActive }
@@ -85,6 +147,7 @@ final class MeetingControllerTests: XCTestCase {
         controller.start(executable: binary, outputDirectory: root, savedDirectory: directory, environment: environment, beforeStart: {})
         try await wait { !controller.isActive }
         XCTAssertEqual(controller.state, .completed)
+        XCTAssertTrue(controller.devices.isEmpty)
         XCTAssertEqual(final, live)
         await controller.shutdown()
     }

@@ -7,13 +7,63 @@ import Observation
 @MainActor @Observable
 final class MeetingController {
     enum State { case off, starting, recording, finishing, replaying, cancelling, completed, cancelled, failed }
-    var state = State.off
+    @ObservationIgnored let silenceReminder: MeetingSilenceReminder
+
+    init(reminder: MeetingSilenceReminder? = nil) {
+        silenceReminder = reminder ?? MeetingSilenceReminder()
+    }
+
+    var state = State.off {
+        didSet {
+            if state != .recording { silenceReminder.cancel() }
+            if !isActive && manifest == nil { dismissCoverage() }
+            if state == .failed || state == .cancelled { recognitionWarning = nil }
+        }
+    }
+    private(set) var recordingStartedAt: Date?
     var error: String?
     var status = "Ready"
     var directory: URL?
-    var manifest: MeetingManifest?
-    var coverageChanged = false
-    var recognitionWarning: String?
+    var manifest: MeetingManifest? {
+        didSet {
+            // Completion repeats the saved manifest. Keep dismissals for that same report.
+            guard manifest != oldValue else { return }
+            reconnecting = [:]
+            coverageWarnings = manifest.map(MeetingWarning.saved) ?? []
+        }
+    }
+    private(set) var devices: [String: String] = [:]
+    private var reconnecting: [String: MeetingWarning] = [:]
+    private(set) var coverageWarnings: [MeetingWarning] = []
+    var recognitionWarning: MeetingWarning?
+
+    func dismissCoverage() { coverageWarnings = [] }
+
+    private func updateSource(_ data: MeetingEvent.Payload) {
+        guard let track = data.track else { return }
+        switch data.state {
+        case "ready":
+            devices[track] = data.device
+        case "reconnecting":
+            devices[track] = nil
+            guard reconnecting[track] == nil else { return }
+            let warning = MeetingWarning.live(track: track, reason: data.reason)
+            reconnecting[track] = warning
+            coverageWarnings.append(warning)
+        case "receiving":
+            guard let resolved = reconnecting.removeValue(forKey: track) else { return }
+            coverageWarnings.removeAll { $0 == resolved }
+        default: return
+        }
+    }
+
+    private func clearWarnings() {
+        devices = [:]
+        reconnecting = [:]
+        coverageWarnings = []
+        recognitionWarning = nil
+    }
+
     @ObservationIgnored var onEvent: ((MeetingEvent) -> Void)?
     @ObservationIgnored var onCompleted: ((MeetingEvent) -> Void)?
     @ObservationIgnored var onFinished: (() -> Void)?
@@ -31,6 +81,7 @@ final class MeetingController {
     @ObservationIgnored private var externalCancel: (() -> Void)?
     @ObservationIgnored private var externalCompletion: MeetingEvent?
 
+    var ownsAutomaticSession: Bool { externalSession }
     var isActive: Bool { [.starting, .recording, .finishing, .replaying, .cancelling].contains(state) }
     var canStop: Bool { !savedMode && [.starting, .recording].contains(state) }
     var indicatorTitle: String {
@@ -111,13 +162,13 @@ final class MeetingController {
 
     private func resetSession(savedDirectory: URL?) {
         session = UUID()
+        recordingStartedAt = nil
         savedMode = savedDirectory != nil
         state = savedMode ? .replaying : .starting
         status = savedMode ? "Transcribing saved meeting…" : "Preparing meeting…"
         directory = savedDirectory
         manifest = nil
-        coverageChanged = false
-        recognitionWarning = nil
+        clearWarnings()
         error = nil
         inputError = nil
         stopRequested = false
@@ -158,7 +209,7 @@ final class MeetingController {
 
     private func finishSuccessful(_ completed: MeetingEvent) {
         state = .completed
-        status = coverageChanged ? "Meeting saved · review audio coverage" : "Meeting complete · saved locally"
+        status = "Meeting complete · saved locally"
         onCompleted?(completed)
     }
 
@@ -168,29 +219,36 @@ final class MeetingController {
             directory = message.data.directory.map { URL(fileURLWithPath: $0) }
             if !savedMode { status = stopRequested ? "Stopping capture…" : "Opening microphone and system audio…" }
         case "recording":
+            recordingStartedAt = Date()
             state = stopRequested ? .finishing : .recording
             status = stopRequested ? "Stopping capture…" : "Recording meeting · microphone and system audio"
+            if state == .recording {
+                silenceReminder.start(directory: directory) { [weak self] in self?.stop() }
+            }
+        case "update":
+            silenceReminder.observe(message.data)
         case "source_status":
-            if message.data.state == "reconnecting" { coverageChanged = true }
+            updateSource(message.data)
         case "recognition_error":
-            recognitionWarning = message.data.recording_continues == true
-                ? "Recognition failed. Meeting audio is still being saved."
-                : "Recognition failed. Saved audio can be transcribed again."
+            recognitionWarning = MeetingWarning(title: "Transcription stopped",
+                reason: message.data.message ?? "The speech model stopped responding.",
+                action: message.data.recording_continues == true
+                    ? "Audio is still recording. After you stop, choose Transcribe saved audio to retry."
+                    : "Choose Transcribe saved audio to retry.")
         case "speaker_status":
-            recognitionWarning = savedMode
-                ? "Speaker labels unavailable. Saved audio transcription continues."
-                : "Speaker labels unavailable. Transcription and audio capture continue."
+            let detail = message.data.message ?? "The recorder didn’t report a cause."
+            let prefix = "Speaker labels unavailable; transcription continues: "
+            recognitionWarning = MeetingWarning(title: "Speaker labels unavailable",
+                reason: detail.hasPrefix(prefix) ? String(detail.dropFirst(prefix.count)) : detail,
+                action: "To retry after the meeting, choose File → Transcribe saved meeting audio…")
         case "saved":
             manifest = message.data.manifest
-            coverageChanged = coverageChanged || manifest?.hasCoverageChanges == true
             state = .finishing
             status = "Audio saved · finishing transcript…"
         case "restored":
             manifest = message.data.manifest
-            coverageChanged = manifest?.hasCoverageChanges == true
         case "completed":
             manifest = message.data.result?.meeting
-            coverageChanged = coverageChanged || manifest?.hasCoverageChanges == true
         case "cancelled":
             state = .cancelling
         default: break
@@ -201,7 +259,7 @@ final class MeetingController {
     func clearPresentation() {
         guard !isActive else { return }
         state = .off; error = nil; directory = nil; manifest = nil
-        coverageChanged = false; recognitionWarning = nil
+        clearWarnings()
     }
 
     func stop() {

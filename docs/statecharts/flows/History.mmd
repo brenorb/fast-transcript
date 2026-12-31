@@ -1,0 +1,17 @@
+---
+title: "Open the last meeting with speech"
+---
+stateDiagram-v2
+  s0: Looking for a meeting
+  s1: Newest opened
+  s2: Try older meeting
+  s3: No speech
+  s4: No match
+  s5: Older opened
+  [*] --> s0
+  s0 --> s1: newest has speech
+  s0 --> s2: newest is interrupted or unreadable
+  s0 --> s3: newest transcript is blank
+  s2 --> s4: reach the end of history
+  s2 --> s5: find a readable meeting
+  s3 --> s2: skip empty transcript

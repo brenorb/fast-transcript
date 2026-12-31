@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -23,10 +24,20 @@ def verify_upstream():
     return provenance
 
 
-def build_oracle(output):
+def build_oracle(output, *, hybrid=False):
     verify_upstream()
+    environment = os.environ.copy()
+    extra = []
+    if hybrid:
+        generated = output.parent / (output.name + '-generated')
+        generated.mkdir(exist_ok=True)
+        generator = generated / 'generate'
+        subprocess.run(['rustc', '--edition', '2024', str(HERE / 'native/build.rs'), '-o', str(generator)], check=True)
+        environment.update(OUT_DIR=str(generated.resolve()), CARGO_MANIFEST_DIR=str(HERE / 'native'))
+        subprocess.run([str(generator)], env=environment, check=True, capture_output=True)
+        extra = ['--cfg', 'feature="hybrid"']
     subprocess.run(['rustc', '--edition', '2024', '-O', str(HERE / 'oracle.rs'),
-                    '-o', str(output)], check=True)
+                    *extra, '-o', str(output)], env=environment, check=True)
     return output
 
 

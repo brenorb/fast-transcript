@@ -1,0 +1,14 @@
+---
+title: "Prevent overlapping automatic sessions"
+---
+stateDiagram-v2
+  s0: Watching
+  s1: Session accepted
+  s2: Session closed
+  s3: Another acceptance
+  s4: Rejected
+  [*] --> s0
+  s0 --> s1: accept one episode
+  s1 --> s2: finish the episode
+  s1 --> s3: accept another before exit
+  s3 --> s4: reject overlapping episodes

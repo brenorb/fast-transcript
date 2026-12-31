@@ -1,3 +1,4 @@
+use crate::executables::is_executable_file;
 use crate::types::TranscriptSegment;
 use anyhow::{bail, Context, Result};
 use serde::Deserialize;
@@ -109,7 +110,35 @@ impl FluidAudioDiarizer<SystemCommandRunner> {
 }
 
 pub(crate) fn configured_fluidaudio_binary() -> String {
-    env::var("FSCRIPT_DIARIZATION_BINARY").unwrap_or_else(|_| DEFAULT_FLUIDAUDIO_BINARY.to_string())
+    if let Ok(binary) = env::var("FSCRIPT_DIARIZATION_BINARY") {
+        return binary;
+    }
+    if binary_is_available(DEFAULT_FLUIDAUDIO_BINARY) {
+        return DEFAULT_FLUIDAUDIO_BINARY.to_string();
+    }
+    discover_fluidaudio_binary(
+        env::current_exe().ok().as_deref(),
+        env::var_os("HOME").as_deref().map(Path::new),
+    )
+    .unwrap_or_else(|| DEFAULT_FLUIDAUDIO_BINARY.to_string())
+}
+
+fn discover_fluidaudio_binary(executable: Option<&Path>, home: Option<&Path>) -> Option<String> {
+    let mut candidates = Vec::new();
+    if let Some(directory) = executable.and_then(Path::parent) {
+        candidates.push(directory.join(DEFAULT_FLUIDAUDIO_BINARY));
+        candidates.push(directory.join("../libexec").join(DEFAULT_FLUIDAUDIO_BINARY));
+    }
+    if let Some(home) = home {
+        candidates.push(home.join(".local/bin").join(DEFAULT_FLUIDAUDIO_BINARY));
+    }
+    for directory in ["/opt/homebrew/bin", "/usr/local/bin"] {
+        candidates.push(Path::new(directory).join(DEFAULT_FLUIDAUDIO_BINARY));
+    }
+    candidates
+        .into_iter()
+        .find(|path| is_executable_file(path))
+        .map(|path| path.to_string_lossy().into_owned())
 }
 
 pub(crate) fn fluidaudio_binary_status() -> FluidaudioBinaryStatus {
@@ -134,11 +163,19 @@ pub(crate) fn fluidaudio_binary_status() -> FluidaudioBinaryStatus {
     }
 }
 
+pub(crate) fn require_diarization_binary() -> Result<()> {
+    let binary = configured_fluidaudio_binary();
+    if !binary_is_available(&binary) {
+        bail!("speaker diarization requested, but `{binary}` is not available as an executable. Install FluidAudio or set FSCRIPT_DIARIZATION_BINARY to its executable path before transcribing.");
+    }
+    Ok(())
+}
+
 pub(crate) fn missing_diarization_notice(status: &FluidaudioBinaryStatus) -> Option<String> {
     match status {
         FluidaudioBinaryStatus::Available => None,
         FluidaudioBinaryStatus::MissingDefaultBinary => Some(
-            "speaker diarization disabled because `fluidaudiocli` is not available on PATH; this installation may be incomplete. Reinstall the bundled helper or set FSCRIPT_DIARIZATION_BINARY to a working fluidaudiocli binary.".to_string(),
+            "speaker diarization disabled because `fluidaudiocli` was not found on PATH or in standard installation locations. Install FluidAudio or set FSCRIPT_DIARIZATION_BINARY to its executable path. Use --diarize coreml to require speaker labels instead of falling back to plain transcription.".to_string(),
         ),
         FluidaudioBinaryStatus::MissingConfiguredBinaryOnPath { binary } => Some(
             format!(
@@ -696,6 +733,54 @@ mod tests {
     }
 
     #[test]
+    fn discovers_executable_helper_beside_installed_cli_before_home_bin() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("package/bin");
+        let home = root.path().join("home");
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::create_dir_all(home.join(".local/bin")).unwrap();
+        let helper = directory.join(DEFAULT_FLUIDAUDIO_BINARY);
+        std::fs::write(&helper, "#!/bin/sh\nexit 0\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let home_helper = home.join(".local/bin").join(DEFAULT_FLUIDAUDIO_BINARY);
+        std::fs::copy(&helper, &home_helper).unwrap();
+        assert_eq!(
+            discover_fluidaudio_binary(Some(&directory.join("fscript")), Some(&home)),
+            Some(helper.to_string_lossy().into_owned())
+        );
+        std::fs::remove_file(&helper).unwrap();
+        assert_eq!(
+            discover_fluidaudio_binary(Some(&directory.join("fscript")), Some(&home)),
+            Some(home_helper.to_string_lossy().into_owned())
+        );
+    }
+
+    #[test]
+    fn discovers_helper_in_adjacent_libexec() {
+        let root = tempfile::tempdir().unwrap();
+        let bin = root.path().join("bin");
+        let libexec = root.path().join("libexec");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(&libexec).unwrap();
+        let helper = libexec.join(DEFAULT_FLUIDAUDIO_BINARY);
+        std::fs::write(&helper, "#!/bin/sh\nexit 0\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let found = discover_fluidaudio_binary(Some(&bin.join("fscript")), None).unwrap();
+        assert_eq!(
+            std::fs::canonicalize(found).unwrap(),
+            std::fs::canonicalize(helper).unwrap()
+        );
+    }
+
+    #[test]
     fn configured_binary_is_unavailable_when_path_does_not_exist() {
         assert!(!binary_is_available("/definitely/missing/fluidaudiocli"));
     }
@@ -706,7 +791,7 @@ mod tests {
         assert_eq!(
             notice.as_deref(),
             Some(
-                "speaker diarization disabled because `fluidaudiocli` is not available on PATH; this installation may be incomplete. Reinstall the bundled helper or set FSCRIPT_DIARIZATION_BINARY to a working fluidaudiocli binary."
+                "speaker diarization disabled because `fluidaudiocli` was not found on PATH or in standard installation locations. Install FluidAudio or set FSCRIPT_DIARIZATION_BINARY to its executable path. Use --diarize coreml to require speaker labels instead of falling back to plain transcription."
             )
         );
     }

@@ -71,8 +71,19 @@ text arrive; copy, export, select a partial interval, choose a model, and create
 notes with an installed external agent. The app uses the same CLI operations.
 See [desktop setup and controls](docs/desktop.md) and the
 [sequential app roadmap](docs/app-roadmap.md) for delivered and upcoming features.
-This build is ad-hoc signed for local development; release distribution follows
-the recording and meeting milestones.
+The 1.3.0 developer build uses an existing local signing identity when configured.
+See [Mac disk images, checksums and updates](docs/macos-distribution.md#disk-images-and-updates).
+
+Press **⌘K** to find a saved meeting, imported file or note. Select a paragraph
+in a saved meeting and use **Play from selection** to hear the original audio.
+**Review** saves corrections separately. **Ask meetings** previews evidence before
+you send it to an agent. Use **Storage** for verified archives, **Settings** for
+personal spellings and **File queue** to process a folder.
+
+See the [desktop guide](docs/desktop.md#local-library-and-transcript-review),
+[CLI commands](docs/control-cli.md#library-and-review),
+[design decisions](docs/roadmap-decisions.md), [file and dictation results](docs/benchmarks/roadmap-performance.md)
+and [live speech trials](docs/benchmarks/live-speech-trials.md).
 
 Microphone dictation is available through `fscript record` on macOS. Ctrl-C
 finishes the clip; agents can use `fscript record --duration 10`. A warm JSONL
@@ -148,7 +159,8 @@ The existing options I tested had clear problems for this use case:
 - `ffmpeg`
 - `ffprobe`
 - `yt-dlp` for remote URLs, or `uvx yt-dlp`
-- `fluidaudiocli` on `PATH` if you want speaker-aware diarization
+- `fluidaudiocli` on `PATH`, in a standard installation location, or configured through
+  `FSCRIPT_DIARIZATION_BINARY` if you want speaker-aware diarization
   - when it is missing, `fscript` warns and continues without diarization
   - use `-d`, `--diarize`, or `--diarize lseend-dihard3` to require diarization explicitly
 
@@ -420,7 +432,11 @@ establish a universal ranking. ONNX also had the lowest disagreement with the
 
 Redux, Ultra, and Phonon require [`uv`](https://docs.astral.sh/uv/getting-started/installation/).
 On first use, `fscript` uses it to provision Python 3.12 and pinned model SDKs in isolated,
-cached environments. No API key is needed. Model weights are also cached between runs.
+cached environments under the application data directory (`fast-transcript/runtimes`).
+After setup succeeds, `fscript` runs that interpreter directly: it does not invoke `uv`,
+resolve packages again, or touch the shared `~/.cache/uv` cache on subsequent runs.
+Changing the pinned SDK versions provisions a separate environment. No API key is needed.
+Model weights are also cached between runs.
 Device selection defaults to `auto`: Photon uses an available CUDA/MPS GPU or CPU, and Phonon
 uses MLX on supported Apple Silicon or CPU. `--device cpu` explicitly selects CPU;
 `--device mps` works with Redux/Ultra and `--device mlx` works with Phonon.
@@ -486,14 +502,42 @@ Environment overrides:
 - `FSCRIPT_MODEL_PACKAGE`
 - `FSCRIPT_MODEL_URL`
 - `FSCRIPT_DIARIZATION_BINARY`
+- `FSCRIPT_RUNTIME_DIR`: persistent directory for managed Python SDK environments and,
+  unless `UV_CACHE_DIR` is explicitly set, their installer cache. Use a directory allowed
+  by your execution environment; temporary directories lose the prepared runtime when cleaned.
 - `FSCRIPT_PYTHON_BINARY`: optional interpreter override for Redux/Ultra/Phonon; it must have
-  the pinned SDK versions (`moondream 2.4.1`, `kestrel 0.8.1`, `torch 2.14.0` for Photon;
+  the pinned SDK versions (`moondream 2.4.1`, `kestrel 0.8.1`, `torch 2.14.0`,
+  `tokenizers 0.23.3` for Photon, which calls `Tokenizer.token_to_id`;
   `fermion-research 0.2.3`, `torch 2.14.0` for Phonon). Normally `uv` handles this automatically.
+
+### Restricted or offline environments
+
+The first SDK installation and model download need network access and writable storage.
+Prepare them by transcribing a short recording in an environment with those permissions
+before running offline. Reuse the same `FSCRIPT_RUNTIME_DIR` and model cache afterward.
+An already installed SDK can be selected with `FSCRIPT_PYTHON_BINARY=/path/to/venv/bin/python`;
+`--model-dir /path/to/model` avoids downloading the selected SDK model's weights.
+Moving the installer cache to `/tmp` alone does not provide the dependencies or model files
+when network access is unavailable. `FSCRIPT_RUNTIME_DIR` does not override model cache paths
+or grant sandbox permissions.
 
 ## Optional diarization
 
 `fscript` automatically enables speaker diarization when `fluidaudiocli` is available.
+`FSCRIPT_DIARIZATION_BINARY` takes precedence. Otherwise it searches `PATH`, next to the
+running `fscript` executable, its adjacent `../libexec` directory, `~/.local/bin`,
+`/opt/homebrew/bin`, and `/usr/local/bin`. Custom FluidAudio build directories must be
+provided through `FSCRIPT_DIARIZATION_BINARY`; the CLI does not search arbitrary source checkouts.
 If the helper is missing and you did not request diarization explicitly, `fscript` falls back to plain transcript segments after printing a warning on `stderr`.
+
+To require speaker labels, specify the helper and backend explicitly.
+
+```bash
+FSCRIPT_DIARIZATION_BINARY=/path/to/fluidaudiocli fscript meeting.m4a --diarize coreml --stdout
+```
+
+Speaker labels identify separate voices, not people's names; match a label to a known
+utterance before attributing it to a person.
 
 By default, it:
 
@@ -524,7 +568,7 @@ Controls:
 - `-t N` / `--threshold N` overrides the default diarization threshold for `lseend-dihard3`
 - `lseend-dihard3` does not support `--num-speakers`; use the default threshold or override it with `-t` / `--threshold`
 
-If you explicitly request `-d`, `--diarize`, or a concrete diarization model and `fluidaudiocli` is missing, `fscript` returns a clear backend error instead of silently falling back.
+If you explicitly request `-d`, `--diarize`, or a concrete diarization model and `fluidaudiocli` is missing, `fscript` returns a clear backend error before audio processing, model setup, or transcription.
 
 ## Defaults
 

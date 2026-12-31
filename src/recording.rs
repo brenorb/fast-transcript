@@ -22,6 +22,8 @@ extern "C" fn stop(_: std::ffi::c_int) {
 pub(crate) struct Options {
     pub(crate) args: CliArgs,
     pub(crate) control: bool,
+    pub(crate) defer_model: bool,
+    pub(crate) warm_on_start: bool,
     pub(crate) hotkey: Option<String>,
     pub(crate) json: bool,
     pub(crate) duration: Option<Duration>,
@@ -30,7 +32,7 @@ pub(crate) struct Options {
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
-enum Request {
+pub(crate) enum Request {
     Start,
     Stop,
     Cancel,
@@ -130,8 +132,13 @@ fn input(control: bool) -> mpsc::Receiver<Input> {
 
 fn run_session(options: &Options, events: &mut Events) -> Result<()> {
     let input = input(options.control);
-    eprintln!("loading dictation model...");
-    let mut loaded = load_engine(&options.args.model)?;
+    let mut warming = None;
+    let mut loaded = if options.defer_model || options.warm_on_start {
+        None
+    } else {
+        eprintln!("loading dictation model...");
+        Some(load_engine(&options.args.model)?)
+    };
     let mut shortcut_error = None;
     let mut shortcut = if options.hotkey.is_some() {
         match crate::shortcut::Shortcut::register(options.hotkey.as_deref().unwrap()) {
@@ -148,7 +155,13 @@ fn run_session(options: &Options, events: &mut Events) -> Result<()> {
     events.send(
         "ready",
         None,
-        serde_json::json!({"model":loaded.metadata,"load_seconds":loaded.load_seconds,"shortcut_available":shortcut.is_some(),"shortcut_error":shortcut_error,"shortcut_label":shortcut.as_ref().map(crate::shortcut::Shortcut::label)}),
+        serde_json::json!({
+            "model": loaded.as_ref().map(|engine| &engine.metadata),
+            "load_seconds": loaded.as_ref().map_or(0.0, |engine| engine.load_seconds),
+            "shortcut_available": shortcut.is_some(),
+            "shortcut_error": shortcut_error,
+            "shortcut_label": shortcut.as_ref().map(crate::shortcut::Shortcut::label),
+        }),
     )?;
     if !events.json {
         if let Some(shortcut) = &shortcut {
@@ -237,6 +250,11 @@ fn run_session(options: &Options, events: &mut Events) -> Result<()> {
                             "press Ctrl-C to finish; press again to cancel".to_string()
                         }
                     );
+                    if options.warm_on_start && loaded.is_none() && warming.is_none() {
+                        // Leave the capture loop free to drain packets and stop immediately.
+                        let model = options.args.model.clone();
+                        warming = Some(std::thread::spawn(move || load_engine(&model)));
+                    }
                     active = Some(current);
                     from_shortcut = false;
                 }
@@ -255,7 +273,13 @@ fn run_session(options: &Options, events: &mut Events) -> Result<()> {
                 let current = active.take().unwrap();
                 let id = current.id.clone();
                 events.send("processing", Some(&id), serde_json::json!({}))?;
-                match finish(current, options, &mut loaded, completed == 0) {
+                match finish(
+                    current,
+                    options,
+                    &mut loaded,
+                    warming.take(),
+                    completed == 0,
+                ) {
                     Ok((result, path)) => {
                         completed += 1;
                         events.send("completed", Some(&id), serde_json::json!({"result":result,"output_path":path,"model_reused":completed > 1}))?;
@@ -314,7 +338,8 @@ fn run_session(options: &Options, events: &mut Events) -> Result<()> {
 fn finish(
     current: Active,
     options: &Options,
-    loaded: &mut LoadedEngine,
+    loaded: &mut Option<LoadedEngine>,
+    warming: Option<std::thread::JoinHandle<Result<LoadedEngine>>>,
     first: bool,
 ) -> Result<(crate::types::BenchmarkResult, Option<PathBuf>)> {
     let Active {
@@ -327,6 +352,16 @@ fn finish(
     let audio = scratch.path().join("microphone.wav");
     let prepared = crate::audio::normalize_audio(&audio)?;
     let samples = transcribe_rs::audio::read_wav_samples(&prepared.wav_path)?;
+    if let Some(job) = warming {
+        *loaded = Some(
+            job.join()
+                .map_err(|_| anyhow::anyhow!("dictation model loader stopped unexpectedly"))??,
+        );
+    }
+    let loaded = match loaded {
+        Some(engine) => engine,
+        None => loaded.insert(load_engine(&options.args.model)?),
+    };
     let outcome = crate::inference::transcribe_samples(
         loaded.engine.as_mut(),
         &samples,

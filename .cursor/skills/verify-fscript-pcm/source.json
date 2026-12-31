@@ -1,0 +1,7 @@
+{
+  "module": "Pcm",
+  "source": "src/pcm_stream.rs",
+  "guard": "if self.pending.is_some() {",
+  "mutation": "if false {",
+  "sha256": "7cd170c049525289e675b7c09d16a6f1d3962d1e143cf0ad0694231e662a5cb0"
+}

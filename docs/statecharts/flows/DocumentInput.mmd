@@ -1,0 +1,12 @@
+---
+title: "Read a completed transcript for notes"
+---
+stateDiagram-v2
+  s0: Envelope
+  s1: Result extracted
+  s2: Update received
+  s3: Rejected
+  [*] --> s0
+  s0 --> s1: read a completion
+  s0 --> s2: read an update with a result field
+  s2 --> s3: require a completed event

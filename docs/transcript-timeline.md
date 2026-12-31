@@ -173,6 +173,13 @@ Reading projection patches use the companion contract below.
 
 ## Reading-view patches
 
+The optional update field `committed_through_s` is the earlier of the two
+tracks’ committed core-frame times in seconds. This is a progress hint for
+live styling, independent of checkpoint writes. Displayed words can still
+change because the next draft includes up to half a second of left context,
+and overlap reconciliation, speaker attribution and paragraph layout may change.
+Only the completed result is final.
+
 Canonical updates include `reading_changes` version 1, with the same
 `base_revision` and `revision` as `timeline_changes`. `segments` and `paragraphs`
 each contain one array splice: `start`, `delete` and `insert`. Apply both edits to

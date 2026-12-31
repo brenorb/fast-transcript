@@ -1,0 +1,7 @@
+{
+  "module": "TranscriptStream",
+  "source": "desktop/Sources/FastTranscriptClient/TranscriptStream.swift",
+  "guard": "guard event.job_id == jobID else",
+  "mutation": "guard true else",
+  "sha256": "219d2d00ff8cd54b1d2a9aae5fcefa873a8f25f5408c5ed88679cb91069359e6"
+}

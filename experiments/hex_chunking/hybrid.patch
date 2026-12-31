@@ -1,0 +1,368 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -17,0 +18 @@
++hex-chunk-cuts-experiment = { path = "experiments/hex_chunking/native", features = ["hybrid"] }
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -508,0 +509 @@
++ "hex-chunk-cuts-experiment",
+@@ -711,0 +713,4 @@
++
++[[package]]
++name = "hex-chunk-cuts-experiment"
++version = "0.0.0"
+--- a/src/meetings.rs
++++ b/src/meetings.rs
+@@ -19,0 +20,3 @@
++#[cfg(test)]
++mod canonical_control;
++mod hybrid_experiment;
+@@ -682,0 +686 @@
++    hybrid: Option<hybrid_experiment::Hints>,
+@@ -695,0 +700 @@
++            hybrid: hybrid_experiment::load(track)?,
+@@ -713,0 +719,3 @@
++        }
++        if let Some(hybrid) = &mut self.hybrid {
++            hybrid.feed(&samples)?;
+@@ -747 +755 @@
+-        schedule.advance(self.position, stable, turns, finished, |start, end| {
++        let mut decode = |start, end| {
+@@ -767 +775,18 @@
+-        })
++        };
++        if let Some(hybrid) = &mut self.hybrid {
++            let changed = schedule.advance_hinted(
++                self.position,
++                stable,
++                turns,
++                finished,
++                &hybrid.detector.hints,
++                &mut decode,
++            )?;
++            hybrid
++                .detector
++                .hints
++                .retain(|hint| hint.end_frame > schedule.through_frame());
++            Ok(changed)
++        } else {
++            schedule.advance(self.position, stable, turns, finished, decode)
++        }
+--- a/src/meetings/schedule.rs
++++ b/src/meetings/schedule.rs
+@@ -72,0 +73,33 @@
++        decode: impl FnMut(u64, u64) -> Result<Recognition>,
++    ) -> Result<bool> {
++        self.advance_hinted(available, stable, turns, finished, &[], decode)
++    }
++
++    pub(super) fn through_frame(&self) -> u64 {
++        self.through
++    }
++
++    fn hint_end(
++        start: u64,
++        end: u64,
++        available: u64,
++        hints: &[hex_chunk_cuts_experiment::Hint],
++    ) -> Option<u64> {
++        hints
++            .iter()
++            .filter(|h| {
++                h.available_at_frame <= available
++                    && h.end_frame >= start.saturating_add(3 * RATE)
++                    && h.end_frame <= end
++            })
++            .map(|h| h.end_frame)
++            .min()
++    }
++
++    pub(super) fn advance_hinted(
++        &mut self,
++        available: u64,
++        stable: u64,
++        turns: &[Turn],
++        finished: bool,
++        hints: &[hex_chunk_cuts_experiment::Hint],
+@@ -90 +123,3 @@
+-            let end = available.min(self.through.saturating_add(WINDOW));
++            let bound = available.min(self.through.saturating_add(WINDOW));
++            let hint = Self::hint_end(self.through, bound, available, hints);
++            let end = hint.unwrap_or(bound);
+@@ -93 +128,4 @@
+-            let closes = first.core_end_frame < end || end - self.through == WINDOW || finished;
++            let closes = hint.is_some()
++                || first.core_end_frame < end
++                || end - self.through == WINDOW
++                || finished;
+@@ -110,10 +148,15 @@
+-        let end = available.min(self.through.saturating_add(WINDOW));
+-        for mut span in self.partition(self.through, end, available, turns)? {
+-            self.recognize(&mut span, &mut decode)?;
+-            if let Some(old) = previous_draft.iter().find(|old| old.id == span.id) {
+-                span.revise_after(old)?;
+-            }
+-            if !previous_draft.iter().any(|old| old == &span) {
+-                self.pending.insert(span.id.clone(), Some(span.clone()));
+-            }
+-            self.draft.push(span);
++        let bound = available.min(self.through.saturating_add(WINDOW));
++        let mut cursor = self.through;
++        while cursor < bound {
++            let end = Self::hint_end(cursor, bound, available, hints).unwrap_or(bound);
++            for mut span in self.partition(cursor, end, available, turns)? {
++                self.recognize(&mut span, &mut decode)?;
++                if let Some(old) = previous_draft.iter().find(|old| old.id == span.id) {
++                    span.revise_after(old)?;
++                }
++                if !previous_draft.iter().any(|old| old == &span) {
++                    self.pending.insert(span.id.clone(), Some(span.clone()));
++                }
++                self.draft.push(span);
++            }
++            cursor = end;
+@@ -358,0 +402,176 @@
++    fn hint(end: u64, ready: u64) -> hex_chunk_cuts_experiment::Hint {
++        hex_chunk_cuts_experiment::Hint {
++            end_frame: end,
++            available_at_frame: ready,
++        }
++    }
++
++    #[test]
++    fn hybrid_without_hints_is_identical_to_canonical_for_every_arrival() {
++        for step in [160, 1600, RATE, 3 * RATE] {
++            let mut canonical = super::super::canonical_control::Schedule::new(SourceId::System);
++            let mut hybrid = Schedule::new(SourceId::System);
++            let (mut left, mut right) = (Vec::new(), Vec::new());
++            for available in (step..=25 * RATE).step_by(step as usize) {
++                let stable = available.saturating_sub(2 * RATE);
++                canonical
++                    .advance(available, stable, &[], false, |a, b| {
++                        left.push((a, b));
++                        decoded(a, b).map(|value| match value {
++                            Recognition::Silence => {
++                                super::super::canonical_control::Recognition::Silence
++                            }
++                            Recognition::Decoded(outcome) => {
++                                super::super::canonical_control::Recognition::Decoded(outcome)
++                            }
++                        })
++                    })
++                    .unwrap();
++                hybrid
++                    .advance_hinted(available, stable, &[], false, &[], |a, b| {
++                        right.push((a, b));
++                        decoded(a, b)
++                    })
++                    .unwrap();
++                assert_eq!(left, right);
++                assert_eq!(
++                    canonical.records().collect::<Vec<_>>(),
++                    hybrid.records().collect::<Vec<_>>()
++                );
++            }
++        }
++    }
++
++    #[test]
++    fn hybrid_unconfirmed_hint_keeps_early_drafts_and_the_available_tail() {
++        let mut schedule = Schedule::new(SourceId::Microphone);
++        let hints = [hint(6 * RATE + RATE / 2, 7 * RATE)];
++        let mut calls = Vec::new();
++        for second in [2, 4, 6, 8] {
++            schedule
++                .advance_hinted(
++                    second * RATE,
++                    (second - 2) * RATE,
++                    &[],
++                    false,
++                    &hints,
++                    |a, b| {
++                        calls.push((a, b));
++                        decoded(a, b)
++                    },
++                )
++                .unwrap();
++            assert_eq!(
++                schedule.records().last().unwrap().core_end_frame,
++                second * RATE
++            );
++        }
++        assert_eq!(calls[0], (0, 2 * RATE));
++        assert_eq!(schedule.draft.len(), 2);
++        assert_eq!(schedule.draft.last().unwrap().core_end_frame, 8 * RATE);
++        let prefix_calls = calls
++            .iter()
++            .filter(|(_, end)| *end == hints[0].end_frame)
++            .count();
++        schedule
++            .advance_hinted(10 * RATE, 8 * RATE, &[], false, &hints, |a, b| {
++                calls.push((a, b));
++                decoded(a, b)
++            })
++            .unwrap();
++        assert_eq!(schedule.through, hints[0].end_frame);
++        assert_eq!(
++            calls
++                .iter()
++                .filter(|(_, end)| *end == hints[0].end_frame)
++                .count(),
++            prefix_calls
++        );
++        assert_eq!(schedule.draft.last().unwrap().core_end_frame, 10 * RATE);
++    }
++
++    #[test]
++    fn hybrid_future_or_obsolete_hint_cannot_delay_the_hard_limit_or_rewrite_words() {
++        let mut left = Schedule::new(SourceId::System);
++        let mut right = Schedule::new(SourceId::System);
++        let hints = [hint(6 * RATE, 14 * RATE)];
++        let (mut a, mut b) = (Vec::new(), Vec::new());
++        for second in [2, 4, 6, 8, 10, 12, 14, 16] {
++            left.advance(second * RATE, second * RATE, &[], false, |x, y| {
++                a.push((x, y));
++                decoded(x, y)
++            })
++            .unwrap();
++            right
++                .advance_hinted(second * RATE, second * RATE, &[], false, &hints, |x, y| {
++                    b.push((x, y));
++                    decoded(x, y)
++                })
++                .unwrap();
++            assert_eq!(a, b);
++            assert_eq!(
++                left.records().collect::<Vec<_>>(),
++                right.records().collect::<Vec<_>>()
++            );
++        }
++        assert_eq!(right.committed[0].core_end_frame, 8 * RATE);
++    }
++
++    #[test]
++    fn hybrid_property_commits_are_immutable_and_tail_cache_and_wait_stay_bounded() {
++        let mut seed = 9191u64;
++        for _ in 0..100 {
++            let hints: Vec<_> = (1..15)
++                .map(|i| {
++                    seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
++                    let end = i * 6 * RATE + seed % RATE;
++                    hint(end, end + seed % (RATE / 10))
++                })
++                .collect();
++            let mut schedule = Schedule::new(SourceId::Microphone);
++            let mut committed = Vec::new();
++            let end = 100 * RATE + RATE / 8;
++            let mut available = 0;
++            let mut calls = 0;
++            while available < end {
++                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
++                available = end.min(available + 1 + seed % RATE);
++                let stable = available.saturating_sub(2 * RATE);
++                schedule
++                    .advance_hinted(available, stable, &[], false, &hints, |a, b| {
++                        calls += 1;
++                        decoded(a, b)
++                    })
++                    .unwrap();
++                assert_eq!(&schedule.committed[..committed.len()], &committed);
++                committed = schedule.committed.clone();
++                assert!(schedule
++                    .draft
++                    .iter()
++                    .all(|r| r.core_end_frame <= available.min(schedule.through + WINDOW)));
++                assert!(schedule.cache.len() <= schedule.draft.len());
++                let before = calls;
++                schedule
++                    .advance_hinted(available, stable, &[], false, &hints, |a, b| {
++                        calls += 1;
++                        decoded(a, b)
++                    })
++                    .unwrap();
++                assert_eq!(calls, before);
++            }
++            schedule
++                .advance_hinted(end, end, &[], true, &hints, decoded)
++                .unwrap();
++            assert_eq!(schedule.through, end);
++            assert!(schedule.draft.is_empty() && schedule.cache.is_empty());
++            let mut through = 0;
++            for r in schedule.records() {
++                assert_eq!(r.core_start_frame, through);
++                assert!(r.core_end_frame - r.core_start_frame <= WINDOW);
++                assert!(r.input_start_frame >= r.core_start_frame.saturating_sub(CONTEXT));
++                through = r.core_end_frame;
++            }
++            assert_eq!(through, end);
++        }
++    }
++
+--- /dev/null
++++ b/src/meetings/hybrid_experiment.rs
+@@ -0,0 +1,65 @@
++//! Isolated benchmark: pause/valley hints, never an additional recognizer.
++use crate::meeting_store::Track;
++use anyhow::{bail, Result};
++use hex_chunk_cuts_experiment::{HybridHints, MeetingSource};
++use std::io::Write;
++use std::path::PathBuf;
++
++pub(super) struct Hints {
++    pub detector: HybridHints,
++    source: &'static str,
++    trace: Option<PathBuf>,
++}
++
++impl Hints {
++    pub fn feed(&mut self, samples: &[i16]) -> Result<()> {
++        let previous = self.detector.hints.len();
++        let samples: Vec<_> = samples
++            .iter()
++            .map(|v| *v as f32 / i16::MAX as f32)
++            .collect();
++        self.detector.push(&samples);
++        if let Some(path) = &self.trace {
++            if previous == self.detector.hints.len() {
++                return Ok(());
++            }
++            let mut file = std::fs::OpenOptions::new()
++                .create(true)
++                .append(true)
++                .open(path)?;
++            for hint in &self.detector.hints[previous..] {
++                writeln!(
++                    file,
++                    "{}",
++                    serde_json::json!({"source":self.source,
++                    "end_frame":hint.end_frame,"available_at_frame":hint.available_at_frame})
++                )?;
++            }
++        }
++        Ok(())
++    }
++}
++
++pub(super) fn load(track: Track) -> Result<Option<Hints>> {
++    match std::env::var("FSCRIPT_MEETING_HYBRID_HINTS").as_deref() {
++        Err(std::env::VarError::NotPresent) => return Ok(None),
++        Ok("1") => {}
++        _ => bail!("FSCRIPT_MEETING_HYBRID_HINTS must be 1 when set"),
++    }
++    let (source, kind) = match track {
++        Track::Microphone => ("microphone", MeetingSource::Microphone),
++        Track::System => ("system", MeetingSource::System),
++    };
++    let trace = std::env::var_os("FSCRIPT_MEETING_HYBRID_TRACE").map(PathBuf::from);
++    if let Some(path) = &trace {
++        std::fs::OpenOptions::new()
++            .create(true)
++            .append(true)
++            .open(path)?;
++    }
++    Ok(Some(Hints {
++        detector: HybridHints::new(kind),
++        source,
++        trace,
++    }))
++}

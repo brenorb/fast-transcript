@@ -38,6 +38,25 @@ archives under `dist/` and the `.wheel-smoke/` test environment are ignored buil
 outputs; edited tracked files and other untracked files still mark a checkout
 dirty. Local developer packaging retains that dirty state rather than hiding it.
 
+## Keeping a local app identity across rebuilds
+
+For direct builds with `scripts/build_macos_app.sh`, place the 40-character
+SHA-1 fingerprint of an existing Keychain code-signing certificate in
+`~/Library/Application Support/fast-transcript/local-signing-identity`.
+This file contains only a public identifier. Keep the private key in Keychain.
+The builder signs the app and both helpers with that certificate, enables
+hardened runtime, omits network timestamps and verifies the leaf certificate.
+A malformed pin or unavailable identity fails the build.
+
+An explicit `--sign-identity` or `FSCRIPT_SIGNING_IDENTITY` overrides the pin.
+Without a pin or override, direct builds remain ad hoc. The packaging command uses its own signing identity by default. Supply
+`--local-identity` to use the local pin for a developer build.
+
+Moving from an ad-hoc build to this certificate may require reauthorizing
+the installed app once. Keep the same signing certificate and bundle identifier
+on subsequent local builds. A local signature is for testing on your Mac.
+Public distribution still requires Developer ID and notarization.
+
 ## Developer ID and notarization
 
 For public distribution, supply an existing Developer ID Application identity
@@ -156,3 +175,9 @@ parakeet-v3-int8 on CPU and matched all three reference segments of the public
 speech track exactly. This demonstrates the default ONNX inference path under
 hardened runtime without library-validation exceptions. It does not validate
 native recording permissions under that signature or the credentialed notary path.
+
+## Disk images and updates
+
+Use `python3 scripts/package_macos_app.py --disk-image` to add a read-only disk image with an Applications shortcut and a short setup guide. Packaging mounts the image without opening Finder, compares the app and its helpers to the ZIP round trip, detaches it, and records a separate SHA-256 digest. To use your existing pinned development signature for an update on this Mac, add `--local-identity`. This requires a real pin and keeps the developer suffix. Only a distribution with a Developer ID and notary profile signs, submits, staples and assesses the disk image itself.
+
+Choose **Fast Transcript → Check for Updates** for a manual check of GitHub releases. The app never polls on launch. An update requires a stable version tag and a matching Mac DMG or ZIP with its checksum sidecar. Download the distribution and checksum from the release page, verify them, and quit the app before dragging the replacement into Applications. The existing library and settings live outside the app bundle. Keep the previous app as a rollback copy until you check the new version. The CLI symlink to Contents/Helpers/fscript follows the replacement at the same path.

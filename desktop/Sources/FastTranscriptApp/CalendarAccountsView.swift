@@ -38,7 +38,9 @@ struct CalendarAccountsView: View {
         case .loading:
             ProgressView("Reading calendars on this Mac…").frame(maxWidth: .infinity, minHeight: 120)
         case .failed(let message):
-            Label(message, systemImage: "exclamationmark.circle").textSelection(.enabled)
+            NoticeBanner(kind: .error, title: "Couldn’t read calendars", message: message,
+                         guidance: "Check Calendars in Privacy & Security, then choose Refresh.",
+                         dismiss: { dismiss() }) {}
         case .loaded(let result):
             Text("Calendar access: \(result.authorization.replacingOccurrences(of: "_", with: " "))")
                 .accessibilityIdentifier("calendarAccountsAccess")

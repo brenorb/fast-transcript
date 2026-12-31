@@ -1,0 +1,10 @@
+---
+title: "Stabilize live words"
+---
+stateDiagram-v2
+  s0: Waiting
+  s1: Gray word
+  s2: Word stable
+  [*] --> s0
+  s0 --> s1: recognize one word
+  s1 --> s2: later audio confirms the word

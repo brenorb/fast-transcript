@@ -1,0 +1,14 @@
+---
+title: "Recover a meeting audio device"
+---
+stateDiagram-v2
+  s0: Recording
+  s1: Gap noted
+  s2: Boundary only
+  s3: New audio
+  s4: Reconnected
+  [*] --> s0
+  s0 --> s1: lose the device
+  s1 --> s2: device returns without new audio
+  s2 --> s3: append past both boundaries
+  s3 --> s4: save the reconnection

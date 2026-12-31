@@ -1,0 +1,7 @@
+{
+  "module": "Dictation",
+  "source": "desktop/Sources/FastTranscriptApp/DictationController.swift",
+  "guard": "if trigger != nil { startClip() }",
+  "mutation": "if true { startClip() }",
+  "sha256": "fb81160378776cec3fb91dc80ace274c9883e2e88bb38dfe65472a03eb33f989"
+}

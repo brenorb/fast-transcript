@@ -32,6 +32,12 @@ def main():
             require_version("moondream", "2.4.1")
             require_version("kestrel", "0.8.1")
             require_version("torch", "2.14.0")
+            from tokenizers import Tokenizer
+            if not hasattr(Tokenizer, "token_to_id"):
+                raise RuntimeError(
+                    "Photon requires Tokenizer.token_to_id. Install tokenizers==0.23.3 "
+                    "or unset FSCRIPT_PYTHON_BINARY to use the pinned runtime."
+                )
             import moondream as md
             import torch
             from huggingface_hub import snapshot_download

@@ -48,6 +48,10 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    func applicationDidBecomeActive(_ notification: Notification) {
+        workspace?.paste.refresh()
+    }
+
     func routeOpenURL(_ url: URL, workspace: Workspace) {
         if startup.decision == true { workspace.open(url) }
         else {
@@ -165,7 +169,14 @@ struct FastTranscriptApp: App {
         .defaultSize(width: 920, height: 660)
         .windowResizability(.contentMinSize)
         .commands {
+            DocumentFindCommands(find: workspace.find)
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…", action: workspace.checkUpdates)
+                    .disabled(workspace.checkingUpdates || workspace.loading)
+            }
             CommandGroup(replacing: .newItem) {
+                Button("Search library…", action: workspace.showLibrary)
+                    .keyboardShortcut("k").disabled(workspace.busy)
                 Button("Open audio or video…", action: workspace.openFile)
                     .keyboardShortcut("o")
                     .disabled(workspace.busy)
@@ -176,7 +187,7 @@ struct FastTranscriptApp: App {
                     .keyboardShortcut("r", modifiers: [.command, .shift])
                     .disabled(!workspace.canStartMeeting)
                 Button("Open last meeting", action: workspace.openLastMeeting)
-                    .disabled(!workspace.canStartMeeting || workspace.lastMeetingDirectory == nil)
+                    .disabled(!workspace.canStartMeeting)
                 Button("Transcribe saved meeting audio…", action: workspace.openSavedMeeting)
                     .disabled(!workspace.canStartMeeting)
                 Divider()
@@ -209,6 +220,7 @@ private struct MeetingMenu: View {
     var body: some View {
         Text(workspace.meeting.isActive ? workspace.meeting.status : workspace.automatic.status)
         Button("Show transcript") {
+            workspace.showingHome = false
             NSApp.activate(ignoringOtherApps: true)
             delegate.showMainWindow(opener: { openWindow(id: "main") })
         }

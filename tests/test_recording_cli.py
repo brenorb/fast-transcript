@@ -87,14 +87,50 @@ class RecordingCLI(unittest.TestCase):
         self.assertFalse(self.worker_log.exists())
 
     def test_control_reuses_model_cancel_has_no_transcript_and_output_is_exportable(self):
+        self.check_control_session(deferred=False)
+
+    def test_dictation_warms_during_capture_and_reuses_after_cancel(self):
+        process = self.spawn('--control', '--warm-on-start', stdin=subprocess.PIPE)
+        self.assertIsNone(self.event(process)['data']['model'])
+        self.assertFalse(self.worker_log.exists())
+        self.request(process, 'start')
+        self.assertEqual(self.event(process)['type'], 'recording')
+        deadline = time.monotonic() + 5
+        while not self.worker_log.exists() and time.monotonic() < deadline:
+            time.sleep(.02)
+        self.assertTrue(self.worker_log.exists())
+        self.request(process, 'cancel')
+        self.assertEqual(self.event(process)['type'], 'cancelled')
+        for index in range(2):
+            self.request(process, 'start')
+            self.assertEqual(self.event(process)['type'], 'recording')
+            time.sleep(.2)
+            self.request(process, 'stop')
+            self.assertEqual(self.event(process)['type'], 'processing')
+            result = self.event(process)
+            self.assertEqual(result['type'], 'completed', result)
+            self.assertEqual(result['data']['model_reused'], index > 0)
+        self.request(process, 'shutdown')
+        _, stderr = process.communicate(timeout=5)
+        self.assertEqual(process.returncode, 0, stderr)
+        self.assertEqual(len(self.worker_log.read_text().splitlines()), 1)
+
+    def test_desktop_defers_model_until_first_stop_then_reuses_it(self):
+        self.check_control_session(deferred=True)
+
+    def check_control_session(self, deferred):
         directory = self.root / 'saved'
-        process = self.spawn('--control', '--output-dir', directory, stdin=subprocess.PIPE)
-        self.assertEqual(self.event(process)['type'], 'ready')
+        flags = ['--defer-model'] if deferred else []
+        process = self.spawn('--control', *flags, '--output-dir', directory, stdin=subprocess.PIPE)
+        ready = self.event(process)
+        self.assertEqual(ready['type'], 'ready')
+        self.assertEqual(ready['data']['model'] is None, deferred)
         self.request(process, 'start')
         first_id = self.event(process)['session_id']
         self.request(process, 'cancel')
         self.assertEqual(self.event(process)['type'], 'cancelled')
         self.assertFalse(directory.exists())
+        self.assertEqual(self.worker_log.exists(), not deferred)
         ids = {first_id}
         for index in range(2):
             self.request(process, 'start')
@@ -102,6 +138,8 @@ class RecordingCLI(unittest.TestCase):
             self.assertEqual(event['type'], 'recording')
             self.assertNotIn(event['session_id'], ids)
             ids.add(event['session_id'])
+            if deferred and not index:
+                self.assertFalse(self.worker_log.exists())
             time.sleep(1.2)
             self.request(process, 'stop')
             self.assertEqual(self.event(process)['type'], 'processing')
@@ -170,7 +208,7 @@ class RecordingCLI(unittest.TestCase):
     def test_validation_precedes_model_loading(self):
         for args in [[], ['--duration', '0'], ['--duration', 'nan'], ['--duration', '-1'],
                      ['--duration', '1', '--control'], ['--duration', '1', '--hotkey'],
-                     ['--hotkey', 'unknown']]:
+                     ['--defer-model'], ['--control', '--hotkey', '--defer-model'], ['--hotkey', 'unknown']]:
             result = subprocess.run(self.command(*args), stdin=subprocess.DEVNULL,
                 capture_output=True, env=self.env, timeout=5)
             self.assertNotEqual(result.returncode, 0)

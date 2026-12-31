@@ -50,7 +50,7 @@ def run(binary, model_dir, samples, width, *, require_two_by_20s=True):
     try:
         ready = json.loads(process.stdout.readline())
         assert ready['type'] == 'ready' and ready['version'] == 1
-        assert ready['input_sample_rate'] == 16000
+        assert ready['input_sample_rate'] == 16000 and ready['system_only']
         setup = time.monotonic() - began
         updates, latencies = [], []
         for start in range(0, len(samples), width):
@@ -154,6 +154,15 @@ def main():
     samples = fixture_audio()
     results = [run(args.binary.resolve(), args.model_dir.resolve(), samples, width)
                for width in (16000, 8000)]
+    # Exercise the live handoff and prove offline refinement crosses the 60 s tail.
+    long_run = run(args.binary.resolve(), args.model_dir.resolve(), samples * 3,
+                   16000, require_two_by_20s=False)
+    assert long_run['before_finish']['replace_from_s'] > 0
+    assert long_run['before_finish']['turns']
+    completed = long_run['final']
+    assert completed['refined'] and completed['replace_from_s'] == 0
+    assert any(t['start_s'] < 10 for t in completed['turns'])
+    assert any(t['end_s'] > 70 for t in completed['turns'])
     transport_failures(args.binary.resolve(), args.model_dir.resolve())
     intervals = [(0, 6), (7, 13), (14, 20), (21, 27)]
     for result in results:
@@ -181,7 +190,7 @@ def main():
                   machine=machine, architecture=platform.machine(), macos=platform.mac_ver()[0],
                   setup_scope='Worker readiness after spawn, including model load/download; excludes Swift build',
                   request_scope='JSONL write, local inference and response decode; excludes JSON request encoding',
-                  capture_opened=False, device='local CoreML CPU (model configuration)',
+                  capture_opened=False, device='local Core ML, SDK defaults',
                   differential_frame_agreement=compared / 280, results=results)
     args.report.write_text(json.dumps(report, indent=2) + '\n')
     print(f'Passed: two persistent speakers before finish; {compared}/280 matching arrival frames')

@@ -11,6 +11,9 @@ mod clipboard;
 mod clocked_pcm;
 mod control;
 mod delivery;
+mod desktop;
+#[cfg(test)]
+mod desktop_parity;
 mod diarization;
 mod engine;
 mod executables;
@@ -18,6 +21,7 @@ mod export;
 mod inference;
 mod input;
 mod job;
+mod library;
 mod media_range;
 mod meeting_capture;
 mod meeting_store;
@@ -29,9 +33,11 @@ mod notes;
 mod notes_input;
 mod output;
 mod pcm_stream;
+mod playback;
 mod progress;
 mod recording;
 mod remote;
+mod runtime;
 mod session_events;
 mod settings;
 mod shortcut;
@@ -41,6 +47,8 @@ mod system_capture;
 mod transcribe;
 mod transcript;
 mod types;
+mod updates;
+mod vocabulary;
 
 use anyhow::Result;
 

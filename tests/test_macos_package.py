@@ -21,6 +21,35 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 from package_macos_app import main, notarize
 
 
+@unittest.skipUnless(platform.system() == 'Darwin', 'macOS build script')
+class LocalSigningContract(unittest.TestCase):
+    def test_invalid_local_pin_cannot_silently_produce_an_ad_hoc_update(self):
+        with tempfile.TemporaryDirectory() as home:
+            pin = Path(home) / 'Library/Application Support/fast-transcript/local-signing-identity'
+            pin.parent.mkdir(parents=True)
+            env = dict(os.environ, HOME=home)
+            env.pop('FSCRIPT_SIGNING_IDENTITY', None)
+            command = ['bash', ROOT / 'scripts/build_macos_app.sh', '--output', Path(home) / 'Test.app']
+            def rejected(reason, *args):
+                result = subprocess.run([*command, *args], env=env, capture_output=True, text=True, timeout=5)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(reason, result.stderr)
+
+            rejected('nonempty identity', '--sign-identity', '')
+            pin.symlink_to(Path(home) / 'missing')
+            rejected('regular file')
+            pin.unlink()
+            if os.geteuid() != 0:
+                pin.parent.chmod(0o000)
+                try:
+                    rejected('PermissionError')
+                finally:
+                    pin.parent.chmod(0o700)
+            for invalid in ('', '-', 'not a fingerprint', 'x' * 40):
+                pin.write_text(invalid)
+                rejected('certificate fingerprint')
+
+
 class NotaryContract(unittest.TestCase):
     def test_property_only_accepted_receipts_with_ids_can_be_stapled(self):
         for index in range(128):
@@ -78,6 +107,26 @@ class MacOSPackage(unittest.TestCase):
         subprocess.run(['ditto', '-x', '-k', str(cls.archive), str(cls.extracted)], check=True)
         cls.app = cls.extracted / 'Fast Transcript.app'
         cls.binary = cls.app / 'Contents/Helpers/fscript'
+
+    def test_disk_image_matches_the_archive_when_requested(self):
+        image = self.manifest.get("disk_image")
+        if image is None:
+            return
+        path = self.artifact / image["filename"]
+        self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), image["sha256"])
+        self.assertEqual(path.with_suffix(".dmg.sha256").read_text(), f'{image["sha256"]}  {path.name}\n')
+        subprocess.run(["hdiutil", "verify", "-quiet", path], check=True)
+        with tempfile.TemporaryDirectory() as mount:
+            subprocess.run(["hdiutil", "attach", "-quiet", "-readonly", "-nobrowse", "-noautoopen",
+                            "-mountpoint", mount, path], check=True)
+            try:
+                self.assertEqual(os.readlink(Path(mount) / "Applications"), "/Applications")
+                self.assertTrue((Path(mount) / "Getting started.txt").is_file())
+                for record in self.manifest["app"]["executables"]:
+                    actual = Path(mount) / self.app.name / record["path"]
+                    self.assertEqual(hashlib.sha256(actual.read_bytes()).hexdigest(), record["sha256"])
+            finally:
+                subprocess.run(["hdiutil", "detach", "-quiet", mount], check=True)
 
     def test_archive_crc_file_modes_checksums_and_independent_executable_bytes(self):
         expected = self.manifest['archive']['sha256']

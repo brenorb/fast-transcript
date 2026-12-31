@@ -105,9 +105,9 @@ The candidate reduced ASR calls 46.1%, processed input 23.2%, and request time
 37.9% in these observations. Non-overlap errors fell from 55 to 34, while overlap
 speaker-word errors rose from 44 to 46. First text moved from 5.3–5.7 seconds to
 15.0–15.6 seconds. The candidate failed 25 of 61 predeclared adoption checks.
-Production scheduling remains unchanged. Pause/valley commit hints with early
-drafts are a separate, unmeasured follow-up; these results do not establish a
-hybrid's quality or latency.
+Production scheduling remains unchanged. The subsequent
+[bounded-hint protocol](HYBRID.md) compares canonical, Hex-style and hybrid
+afresh; the original paired observations above remain separate.
 
 Regenerate the portable report from complete raw observations:
 

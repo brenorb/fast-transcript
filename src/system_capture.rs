@@ -185,7 +185,7 @@ pub(crate) fn default_route(system: bool) -> Result<(String, [u64; 8])> {
     })
 }
 
-fn route_properties(system: bool) -> Result<(String, [u64; 8])> {
+fn default_device(system: bool) -> Result<AudioObjectID> {
     let device: AudioObjectID = unsafe {
         property(
             kAudioObjectSystemObject as AudioObjectID,
@@ -202,6 +202,27 @@ fn route_properties(system: bool) -> Result<(String, [u64; 8])> {
             crate::capture::RouteUnavailable("default audio device is unavailable".into()).into(),
         );
     }
+    Ok(device)
+}
+
+/// Display only. Read the default device again and confirm its UID before
+/// showing a name. An unavailable label must never interrupt capture.
+pub(crate) fn route_name(system: bool, bound_uid: &str) -> Option<String> {
+    let device = default_device(system).ok()?;
+    let string = |selector| -> Option<String> {
+        // Both selectors below return an owned CFString from Core Audio.
+        let raw: *mut CFString = unsafe { property(device, selector, None).ok()? };
+        let value = unsafe { CFRetained::from_raw(NonNull::new(raw)?) };
+        Some(value.to_string())
+    };
+    if string(kAudioDevicePropertyDeviceUID)? != bound_uid {
+        return None;
+    }
+    string(kAudioObjectPropertyName).filter(|s| !s.trim().is_empty())
+}
+
+fn route_properties(system: bool) -> Result<(String, [u64; 8])> {
+    let device = default_device(system)?;
     let raw: *mut CFString = unsafe { property(device, kAudioDevicePropertyDeviceUID, None)? };
     let uid = unsafe {
         CFRetained::from_raw(NonNull::new(raw).ok_or_else(|| {

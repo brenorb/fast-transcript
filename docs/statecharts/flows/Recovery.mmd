@@ -1,0 +1,17 @@
+---
+title: "Recover an interrupted meeting"
+---
+stateDiagram-v2
+  s0: Inspecting
+  s1: Repair tracks
+  s2: Already interrupted
+  s3: Already stopped
+  s4: Recovered as interrupted
+  s5: Preserved
+  [*] --> s0
+  s0 --> s1: find an abandoned active recording
+  s0 --> s2: read an interrupted manifest
+  s0 --> s3: read a stopped manifest
+  s1 --> s4: publish recovered frame counts
+  s2 --> s5: return the existing manifest
+  s3 --> s5: return the existing manifest

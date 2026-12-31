@@ -1,0 +1,14 @@
+---
+title: "Detect a truncated event"
+---
+stateDiagram-v2
+  s0: Waiting
+  s1: Pending bytes
+  s2: Line delivered
+  s3: Truncated
+  s4: Clean exit
+  [*] --> s0
+  s0 --> s1: receive part of an event
+  s1 --> s2: receive newline
+  s1 --> s3: close without newline
+  s2 --> s4: close the stream

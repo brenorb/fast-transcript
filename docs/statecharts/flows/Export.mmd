@@ -1,0 +1,21 @@
+---
+title: "Export a saved document"
+---
+stateDiagram-v2
+  s0: Document ready
+  s1: Save panel
+  s2: Checking workspace
+  s3: Dismissed
+  s4: Workspace occupied
+  s5: Export started
+  s6: Error
+  s7: Saved
+  [*] --> s0
+  s0 --> s1: choose Export
+  s1 --> s2: choose a destination
+  s1 --> s3: cancel the panel
+  s1 --> s4: another job starts
+  s2 --> s5: workspace is idle
+  s4 --> s3: confirm while busy
+  s5 --> s6: write fails
+  s5 --> s7: write the file

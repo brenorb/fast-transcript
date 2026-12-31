@@ -1,0 +1,30 @@
+---
+title: "Can the installed command find its binary?"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks BuiltWheelHasLauncher
+    lg1: Path to the BuiltWheelHasLauncher bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: Check version
+  s1: Build stopped
+  s2: Version accepted
+  s3: Files staged
+  s4: Launcher missing
+  s5: Launcher present
+  [*] --> s0
+  s0 --> s1: binary missing or invalid
+  s0 --> s2: version matches
+  s2 --> s3: copy the supplied filename
+  s2 --> s1: build fails
+  s3 --> s1: build fails
+  s3 --> s4: use renamed binary
+  s3 --> s5: use expected name
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s2 bugPath
+  class s3 bugPath
+  class s4 breaks
+  class s4 bugPath

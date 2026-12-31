@@ -1,0 +1,14 @@
+---
+title: "Keep media jobs separate"
+---
+stateDiagram-v2
+  s0: Waiting
+  s1: Job active
+  s2: Text accepted
+  s3: Unexpected ID
+  s4: Rejected
+  [*] --> s0
+  s0 --> s1: receive the first job ID
+  s1 --> s2: receive matching text
+  s1 --> s3: receive another job ID
+  s3 --> s4: discard mismatched update

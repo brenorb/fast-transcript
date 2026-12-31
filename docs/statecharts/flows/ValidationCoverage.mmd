@@ -1,0 +1,30 @@
+---
+title: "Can a benchmark pass without running a case?"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks ValidationHasCases
+    lg1: Path to the ValidationHasCases bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: Empty suite submitted
+  s1: One case submitted
+  s2: Rejected
+  s3: Empty suite accepted
+  s4: One case accepted
+  s5: Empty suite reported
+  s6: One case reported
+  [*] --> s0
+  [*] --> s1
+  s0 --> s2: protocol mismatch
+  s1 --> s2: protocol mismatch
+  s0 --> s3: protocol matches
+  s1 --> s4: protocol matches
+  s3 --> s5: write validation report
+  s4 --> s6: write validation report
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s3 bugPath
+  class s5 breaks
+  class s5 bugPath

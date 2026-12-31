@@ -31,8 +31,9 @@ interrupt stops before opening the microphone once loading returns. SIGTERM and
 SIGHUP always cancel with status 130, stopping owned helpers and removing scratch.
 Status messages go to stderr; --quiet suppresses those messages.
 
-The model loads before the microphone opens. Capture starts only after the
-recording event/status, so speech spoken during model loading is not recorded.
+By default the model loads before the microphone opens. The desktop uses
+`--control --defer-model` to load it after the first clip stops. In either
+mode, wait for the recording indicator before speaking.
 A duration measures microphone capture time, excluding model loading and inference.
 It must be positive finite seconds. Without a terminal, use duration or control;
 no-input bare record fails before loading a model. --model, --model-dir, and
@@ -81,7 +82,7 @@ protocol, distinct from the single-media --stream lifecycle:
 
 | Type | Data | Meaning |
 | --- | --- | --- |
-| ready | model, load_seconds | One model is loaded; idle, with no microphone capture. |
+| ready | model, load_seconds | Idle. With `--defer-model` or `--warm-on-start`, model is null and load_seconds is zero. |
 | recording | source (microphone) | A fresh unique session_id identifies active capture. |
 | processing | empty object | Capture has ended; finalization/inference is running. |
 | completed | result, output_path, model_reused | Finished shared transcript; ready for another start. |
@@ -104,8 +105,13 @@ the built-in default. A model selected in the desktop menu therefore applies to
 the next dictation session without repeating a flag. Invalid saved settings fail
 before loading a model unless an explicit selection overrides them.
 
-Use fscript record --hotkey for a warm global hold gesture, or combine --hotkey
-with --control for the desktop. Rust owns registration, press/release handling,
+The desktop registers its own global shortcut at launch. Hold Control-Shift-Space
+and speak when the listening indicator appears. The first recording starts model loading in the background. Release finishes recording and starts transcription once the model is ready. The app uses `record --control --warm-on-start`
+and keeps the model warm across subsequent clips. See the
+[desktop shortcut lifecycle](dictation-validation.md#desktop-shortcut-lifecycle).
+
+For a standalone warm shortcut, use `fscript record --hotkey`. In that mode
+Rust owns registration, press/release handling,
 repeat suppression, and microphone/model lifecycle. It uses exclusive Carbon
 registration to detect competing owners, following the [same API behavior
 handled by global-hotkey](https://github.com/tauri-apps/global-hotkey/blob/dev/src/platform_impl/macos/mod.rs).
@@ -122,16 +128,15 @@ Native event pumping uses a small positive timeout, including while idle.
 Gestures queued during synchronous inference are discarded, avoiding a stale
 press starting capture after the user has already released it.
 
-The desktop's Copy and automatic dictation delivery call fscript export --copy
-with the shared renderer. Optional --paste --target-pid PID adds an explicitly
-targeted Command-V through CoreGraphics. It checks CoreGraphics event-posting access for the process performing the
-operation (CGPreflightPostEventAccess), rather than assuming the parent GUI
-process and helper have the same grant. It waits for modifiers to be released, and never types transcript characters as
-shell input. The app additionally checks the originally active application is
-still active. If focus changed, it copies; if targeted paste fails, it retries
-clipboard-only delivery and reports the failure while keeping the transcript.
-The app logs its own bundle path/PID and AX/event-posting preflight values for
-diagnostics instead of telling users an enabled Settings switch is disabled.
+The desktop app copies completed dictation directly from memory in compact
+format. The same app checks event-posting access and sends Command-V to the
+original process. After waiting up to one second for modifiers to be released,
+it verifies that the original app is still in front and that the clipboard
+has not changed. Otherwise it skips the keystroke. A failed paste never
+overwrites a newer clipboard by retrying the copy.
+
+The standalone CLI still supports `export --copy` and `export --paste --target-pid PID`.
+Each sender checks its own CoreGraphics permission.
 Ad-hoc builds have a version-specific code identity, so an enabled entry may
 refer to a different build; [Apple explains code identity and permission
 continuity](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/).

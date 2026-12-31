@@ -14,11 +14,52 @@ import pytest
 from scripts import benchmark_meeting_pipeline as benchmark
 from tests.test_inference_accounting import session as accounting_session
 from experiments.hex_chunking import benchmark as hex_benchmark
+from experiments.hex_chunking import hybrid_benchmark
 
 
 @pytest.fixture(scope='module')
 def hex_oracle(tmp_path_factory):
     return hex_benchmark.build_oracle(tmp_path_factory.mktemp('hex-oracle') / 'oracle')
+
+
+@pytest.fixture(scope='module')
+def hybrid_oracle(tmp_path_factory):
+    return hex_benchmark.build_oracle(tmp_path_factory.mktemp('hybrid-oracle') / 'oracle', hybrid=True)
+
+
+def test_hybrid_detector_changes_only_ceiling_and_preserves_upstream(hybrid_oracle):
+    generated = hybrid_oracle.parent / 'oracle-generated/hybrid_chunker.rs'
+    original = (hex_benchmark.HERE / 'vendor/hex/src/meeting/transcript/chunker.rs').read_text()
+    expected = original.replace('const CHUNK_MAX: usize = RATE * 14;', 'const CHUNK_MAX: usize = RATE * 8;')
+    expected = '\n'.join('//' + line[3:] if line.startswith('//!') else line for line in expected.splitlines()) + '\n'
+    assert generated.read_text() == expected
+    hex_benchmark.verify_upstream()
+
+
+def test_hybrid_hints_are_causal_batch_invariant_and_have_no_stop_tail(hybrid_oracle, tmp_path):
+    randomizer = random.Random(81467)
+    for index in range(20):
+        samples = array.array('h')
+        for _ in range(30):
+            level = randomizer.choice((0, 30, 3000, 14000))
+            samples.extend(randomizer.randint(-level, level) for _ in range(randomizer.randrange(1000, 16000)))
+        pcm = tmp_path / f'{index}.pcm'
+        pcm.write_bytes(samples.tobytes())
+        expected = hex_benchmark.cuts(hybrid_oracle, pcm, 'system', 320)
+        batched = hex_benchmark.cuts(hybrid_oracle, pcm, 'system', 1600)
+        assert [h['end_frame'] for h in expected] == [h['end_frame'] for h in batched]
+        for hint in expected:
+            assert 0 < hint['end_frame'] <= hint['available_at_frame'] <= len(samples)
+            prefix = tmp_path / 'prefix.pcm'
+            prefix.write_bytes(samples[:hint['available_at_frame']].tobytes())
+            assert hint in hex_benchmark.cuts(hybrid_oracle, prefix, 'system')
+        assert all(h['available_at_frame'] <= old['available_at_frame'] + 1600
+                   for h, old in zip(batched, expected))
+    tiny = tmp_path / 'tiny.pcm'
+    tiny.write_bytes(array.array('h', [100] * 3000).tobytes())
+    assert not hex_benchmark.cuts(hybrid_oracle, tiny, 'system')
+    tiny.write_bytes(array.array('h', [0] * (32 * 16000)).tobytes())
+    assert not hex_benchmark.cuts(hybrid_oracle, tiny, 'system'), 'hard cuts are not commit hints'
 
 
 def test_hex_pinned_source_and_causal_boundary_properties(hex_oracle, tmp_path):
@@ -99,6 +140,45 @@ def test_hex_preflight_failure_never_creates_a_trial(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match='Pre-cache'):
         hex_benchmark.main()
     assert not output.exists()
+
+
+def test_three_way_acceptance_keeps_the_same_canonical_latency_budget():
+    control = dict(case='alternating', repetition=1, arm='control', word_errors=6,
+                   speaker_word_errors=6, labeled_word_fraction=1., hypothesis_speakers=2,
+                   cold_process_to_first_text_s=5., first_two_speakers_s=18.,
+                   warm_latest_text_age_p95_s=2., stop_to_completed_s=.5,
+                   asr_calls=50, asr_input_seconds=200., reference_sha256='same',
+                   plan_sha256='same', model={'name': 'same'})
+    slow = dict(control, arm='hex', asr_calls=10, asr_input_seconds=60., cold_process_to_first_text_s=15.)
+    hybrid = dict(control, arm='hybrid', asr_calls=30, asr_input_seconds=120.)
+    result = hybrid_benchmark.acceptance([control, slow, hybrid])
+    assert result['hex']['failed'] == 1
+    assert result['hybrid']['failed'] == 0
+    hybrid['cold_process_to_first_text_s'] = 6.
+    assert hybrid_benchmark.acceptance([control, slow, hybrid])['hybrid']['failed'] == 1
+
+
+def test_live_hybrid_replay_audit_rejects_premature_or_different_hints(hybrid_oracle, tmp_path):
+    session = tmp_path / 'sessions/one'
+    session.mkdir(parents=True)
+    with wave.open(str(benchmark.ROOT / 'experiments/transcription_benchmarks/audio/audio_15s_16k_mono.wav')) as audio:
+        pcm = audio.readframes(audio.getnframes())
+    trace = []
+    for source in ('microphone', 'system'):
+        path = session / f'{source}.pcm'
+        path.write_bytes(pcm)
+        trace.extend(dict(source=source, **h) for h in hex_benchmark.cuts(hybrid_oracle, path, source, 1600))
+    assert trace
+    output = tmp_path / 'hybrid-live-hints.jsonl'
+    output.write_text(''.join(json.dumps(h) + '\n' for h in trace))
+    assert all(r['live_hints_match_independent_oracle'] for r in hybrid_benchmark.audit_hints(tmp_path, hybrid_oracle).values())
+    for field, value in [('end_frame', trace[0]['end_frame'] + 320),
+                         ('available_at_frame', trace[0]['end_frame'] - 1)]:
+        changed = [dict(h) for h in trace]
+        changed[0][field] = value
+        output.write_text(''.join(json.dumps(h) + '\n' for h in changed))
+        with pytest.raises(ValueError):
+            hybrid_benchmark.audit_hints(tmp_path, hybrid_oracle)
 
 
 @pytest.fixture(scope="module")
@@ -238,23 +318,20 @@ def test_process_observer_records_real_cli_events_and_independent_model_calls(ac
     assert all(set(o) == {"at_s", "bytes", "type"} for o in observations)
 
 
-def test_speaker_work_uses_the_exact_saved_pcm_mixture_and_one_loaded_worker(accounting_session, monkeypatch):
+def test_speaker_work_uses_the_exact_saved_system_pcm_and_one_loaded_worker(accounting_session, monkeypatch):
     session = accounting_session
     worker = session.root / "speakers"
-    code = worker.read_text().replace("dict(version=1, type='ready')", "dict(version=1, type='ready', input_sample_rate=16000)")
-    code = code.replace("    request=json.loads(line)", '    request=json.loads(line)\n    if request["action"]=="audio":\n        with open(os.environ["SPEAKER_MIX_LOG"], "a") as log: log.write(json.dumps(request["samples"][:3])+"\\n")')
-    worker.write_text(code)
+    monkeypatch.setenv("SYSTEM_ONLY", "1")
     for key in ("SPEAKER_PROCESS_LOG", "SPEAKER_AUDIO_LOG"):
         monkeypatch.setenv(key, session.env[key])
-    mixed_log = session.root / "mixture"
-    monkeypatch.setenv("SPEAKER_MIX_LOG", str(mixed_log))
     directory = session.root / "speaker-measurement"
     saved = directory / "sessions" / "one"
     saved.mkdir(parents=True)
     (saved / "microphone.pcm").write_bytes(bytes.fromhex("010000400080"))
     (saved / "system.pcm").write_bytes(bytes.fromhex("000000000040"))
     measured = benchmark.measure_speaker_work(worker, session.root / "unused-models", directory)
-    assert json.loads(mixed_log.read_text()) == [1 / 65536, .25, -.25]
+    received = Path(session.env["SPEAKER_AUDIO_LOG"] + ".pcm")
+    assert received.read_bytes() == (saved / "system.pcm").read_bytes()
     assert measured["audio_requests"] == 1
     assert measured["processed_input_seconds"] == 3 / 16000
     assert measured["setup_seconds"] >= 0
@@ -266,3 +343,14 @@ def test_speaker_work_uses_the_exact_saved_pcm_mixture_and_one_loaded_worker(acc
 def test_missing_model_cache_cannot_silently_turn_startup_into_a_download(tmp_path):
     with pytest.raises(ValueError, match="Pre-cache"):
         benchmark.require_speaker_cache(tmp_path)
+
+
+def test_seeded_noise_retains_overlap_and_changes_both_tracks(tmp_path, voices):
+    reference = benchmark.prepare_case(tmp_path / "clean", "overlap", voices)
+    for name in ("a", "b"):
+        noisy = benchmark.prepare_case(tmp_path / name, "noisy-overlap", voices)
+        assert noisy["turns"] == reference["turns"]
+        assert noisy["overlapping"]
+    for track in ("system.wav", "microphone.wav"):
+        assert (tmp_path / "a" / track).read_bytes() == (tmp_path / "b" / track).read_bytes()
+        assert (tmp_path / "a" / track).read_bytes() != (tmp_path / "clean" / track).read_bytes()

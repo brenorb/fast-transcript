@@ -21,16 +21,30 @@ source audio and original segment timestamps are not overwritten. Exporting an
 older `local-meeting-channels` document derives the view without retranscription
 or modifying the source file. Notes apply that same derivation to older inputs.
 
-The merge suppresses only cross-channel near-duplicates: at least four normalized
-words, 90% ordered word agreement with the shorter segment, and overlap covering
-at least half the shorter time interval. The fuller segment wins; equal lengths
-prefer direct system audio. Short replies, same-channel repetitions, nonoverlapping
-speech and distinct statements remain. Matching is bounded to 512 words per
-segment; larger segments are retained. This is conservative text reconciliation,
-not acoustic echo cancellation or proof of a person's identity. No channel name
-is presented as a speaker identity in the reading view. Ambiguous duplicates can
-remain, and coincident very similar speech can be merged; channel JSON and audio
-remain available for review.
+Workers that advertise `system_only` receive the unattenuated system channel.
+Local cues use the source label `Microphone` (reserved timeline ID 4294967295).
+This can include multiple people near the device. A fuller microphone copy of
+system speech inherits its remote label when unambiguous. Speaker counts refer
+to the remote clusters. Older workers retain the mixed input protocol.
+
+The merge compares only microphone and system cues with compatible speaker
+labels. It prefers the fuller recognition and breaks ties in favor of system
+audio. It preserves single words, same-channel repetitions, nonoverlapping
+speech, different known speakers and cues longer than 512 words.
+
+- Four or more words normally require 90% ordered agreement and overlap covering
+  half the shorter interval.
+- When starts differ by at most 250 ms and ends by at most 400 ms, eight or more
+  words allow 85% agreement. Two or three words require an exact match or a
+  two-word prefix of a three-word cue.
+- When one channel splits a sentence, a confirmed match supports additional
+  fragments within the same longer cue. Each needs 90% temporal coverage and
+  either a contiguous two- or three-word match or 75% agreement on at least
+  eight words.
+
+This filter affects the reading view. Similar simultaneous speech can still
+merge, and ambiguous duplicates can remain. Raw audio and channel JSON stay
+available for review.
 
 Individual speaker labeling uses the separate shared live-speaker stage described
 below; capture-source names are not treated as people.
@@ -82,12 +96,18 @@ and the isolated Rust suite (236 library checks plus 26 CLI checks) passed.
 
 ## Follow the live transcript
 
+During a live meeting the reader retains the greatest laid-out height at the
+current window width. A shorter correction leaves space below the last line,
+which subsequent words fill before scrolling resumes. Finishing the meeting
+releases that space. The native viewport test exercises shrink, refill and release.
+
 The native reader starts following live file/meeting text at the bottom. Scrolling
 up detaches, including when growth arrives during that scroll; subsequent updates
-preserve the earlier viewport. Reaching the bottom reattaches automatically. A
-12-point bottom tolerance handles layout rounding and partial final lines. Slow
-fractional trackpad movement also detaches. Queued follow requests recheck current
-state so they cannot override a scroll that arrived after layout.
+preserve the earlier viewport. Even a one-point upward scroll pauses following.
+Scrolling back down to the end or choosing **Jump to live** resumes it.
+Layout changes alone do not reattach a paused reader. The bottom check allows
+only a quarter point for rounding. Queued follow requests recheck the current
+state before moving the viewport.
 
 Saved documents and notes start at the top. Switching document panes resets reader
 position. Resizing and final transcript replacement use the same observed geometry;
@@ -97,9 +117,14 @@ so the CLI event contract remains unchanged and terminal clients own their scrol
 Validation includes 1,000 growth/review/reattach traces, initial saved-document
 state, invalid geometry and fractional scrolling. A real NSHostingView/NSScrollView
 in an unshown test window verifies initial bottom alignment, growth while reviewing
-without a jump, and reattachment followed by further growth. The complete native
-suite passed all 46 checks. No capture endpoint, new permission or paid agent was
-used by these scroll checks.
+without a jump, and reattachment followed by further growth. The race test moves
+the viewport on the first document growth notification so a deferred SwiftUI
+layout still exercises the interval before queued following. The long meeting
+test checks both the native input position and the position after editing the
+last paragraph. The live stack measures every paragraph so scrolling into
+earlier rows cannot revise estimated heights. This trades more layout work on
+long meetings for a stable scroll range. These checks need no capture endpoint
+or agent.
 
 ## One installed app and GUI instance
 
@@ -152,3 +177,42 @@ then **Stop meeting**; person labels need no new switch. In a terminal,
 For older sessions, **File → Transcribe saved meeting audio** or
 `fscript meeting transcribe SESSION_DIRECTORY` reruns recognition and adds labels.
 Simply opening an existing completed transcript does not rerun recognition.
+
+## Inline draft
+
+During recording the first text appears immediately. A change in paragraph
+count or the last speaker opens a 400 ms window. The latest reading at the
+deadline replaces the previous one, so a quickly retracted break never causes a
+scroll. Further updates do not extend the deadline. Completion bypasses the wait.
+
+The macOS reader uses the system secondary label color for provisional words
+inside the same selectable paragraph. A shared word prefix across successive
+hypotheses with longer audio returns to normal contrast. Changes to speaker
+labels or paragraph breaks alone do not confirm words. Committed audio progress
+can clear the hint during silence. Corrections always win, and final documents,
+clipboard text and export use the engine's text without any presentation markup.
+
+## Meeting workspace
+
+During capture the header keeps the meeting name, capture status, elapsed
+time, Stop and settings together. The timer starts on the recording event
+and survives window dismissal. Coverage and recognition warnings remain
+visible. File, dictation and export controls return when the meeting ends.
+
+When you scroll up during a meeting, **Jump to live** appears in the reader.
+It returns to the latest line and resumes following. Scrolling back to the
+bottom also resumes following. Saved documents have no live button.
+
+## Choosing a source
+
+At the minimum window width, file and meeting actions occupy their own row.
+Expand the selection beside the model and notes agent to edit the range.
+Dictation has a separate row. Copy, export and notes appear once a completed
+document is available. Recovery remains available for interrupted meetings.
+
+After a meeting finishes or a saved meeting opens, the document stays in
+focus. The notes agent is beside Create notes. **Show inputs** reveals the
+file, meeting, range and dictation controls without closing the transcript.
+Keyboard dictation and file drops remain available while inputs are hidden.
+If a partial range is selected, a visible File range button opens its editor
+before another file is dropped. Meeting capture ignores file ranges.

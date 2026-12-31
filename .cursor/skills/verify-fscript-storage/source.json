@@ -1,0 +1,7 @@
+{
+  "module": "Storage",
+  "source": "src/meeting_store.rs",
+  "guard": "self.checkpoint()?;\n        self.manifest.state = State::Stopped;",
+  "mutation": "let _ = self.checkpoint();\n        self.manifest.state = State::Stopped;",
+  "sha256": "4b3a15da0fae681ba75282e7d563c0b113e63dbebed5e207a11864fcea51347f"
+}

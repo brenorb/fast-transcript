@@ -1,0 +1,7 @@
+{
+  "module": "Admission",
+  "source": "desktop/Sources/FastTranscriptApp/AutomaticMeetingController.swift",
+  "guard": "if reserved && !requestedStop && pendingSuppressions == 0",
+  "mutation": "if reserved && pendingSuppressions == 0",
+  "sha256": "80c2b465890b009d482d1c1e7541830016f63749a8bba76d290f0f35b95f1f03"
+}

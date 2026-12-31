@@ -1,0 +1,14 @@
+---
+title: "Apply a live transcript update"
+---
+stateDiagram-v2
+  s0: Reading
+  s1: Current base
+  s2: Stale base
+  s3: Rejected
+  s4: Update applied
+  [*] --> s0
+  s0 --> s1: receive a matching change
+  s0 --> s2: receive a delayed change
+  s1 --> s4: replace the affected paragraphs
+  s2 --> s3: preserve the displayed revision

@@ -1,0 +1,7 @@
+{
+  "module": "Lease",
+  "source": "desktop/Sources/FastTranscriptApp/SingleApplication.swift",
+  "guard": "guard flock(descriptor, LOCK_EX | LOCK_NB) == 0",
+  "mutation": "guard true",
+  "sha256": "d4f038100966de29800742b8ca626c16b6b7ace8758323f920b7c910a163be60"
+}

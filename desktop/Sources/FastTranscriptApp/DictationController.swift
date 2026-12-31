@@ -7,154 +7,116 @@ import OSLog
 
 @MainActor @Observable
 final class DictationController {
-    enum State { case off, preparing, ready, starting, recording, processing, stopping, failed }
+    enum State { case off, preparing, ready, starting, releasedBeforeStart, recording, processing, stopping, failed }
     var state = State.off
     var error: String?
-    var shortcutWarning: String?
-    var shortcutLabel = "Control-Shift-Space"
+    @ObservationIgnored var onBegin: ((Bool) -> Void)?
     @ObservationIgnored var onRecording: ((Bool) -> Void)?
     @ObservationIgnored var onCompleted: ((RecordingEvent) -> Void)?
+    @ObservationIgnored private var environment = CLIProcess.inheritedEnvironment()
     @ObservationIgnored private var executable: URL?
     @ObservationIgnored private var directory: URL?
     @ObservationIgnored private var process: CLIProcess?
-    @ObservationIgnored private var task: Task<Void, Never>?
-    @ObservationIgnored private var held = false
-    @ObservationIgnored private var latched = false
-    @ObservationIgnored private var intentionalStop = false
-    @ObservationIgnored private var shortcutClip = false
+    private var task: Task<Void, Never>?
+    private enum Trigger { case shortcut, toggle }
+    private var trigger: Trigger?
+    private let authorize: () async -> Bool
+
+    init(authorize: @escaping () async -> Bool = {
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized: return true
+        case .notDetermined: return await AVCaptureDevice.requestAccess(for: .audio)
+        default: return false
+        }
+    }) {
+        self.authorize = authorize
+    }
     @ObservationIgnored private let hud = DictationHUD()
     @ObservationIgnored private let logger = Logger(subsystem: "com.brenorb.fast-transcript", category: "lifecycle")
 
-    var isBusy: Bool { [.preparing, .starting, .recording, .processing, .stopping].contains(state) }
+    var isBusy: Bool { state == .failed ? isRunning : ![.off, .ready].contains(state) }
     var isRunning: Bool { task != nil }
-    var canHold: Bool { ![.processing, .stopping].contains(state) && executable != nil }
+    var canHold: Bool { executable != nil && (!isBusy || (trigger != .shortcut && [.starting, .recording].contains(state))) }
     var title: String {
         switch state {
         case .off, .ready: return "Hold to dictate"
         case .preparing: return "Preparing dictation…"
         case .starting: return "Opening microphone…"
-        case .recording: return latched ? "Listening · click to finish" : "Listening · release to finish"
-        case .processing: return "Transcribing dictation…"
+        case .recording: return trigger == .toggle ? "Listening · ⌘⇧D to finish" : "Listening · release to finish"
+        case .releasedBeforeStart, .processing: return "Transcribing dictation…"
         case .stopping: return "Stopping dictation…"
         case .failed: return "Hold to retry dictation"
         }
     }
 
-    func configure(executable: URL, directory: URL) {
+    func configure(executable: URL, directory: URL, environment: [String: String] = CLIProcess.inheritedEnvironment()) {
+        self.environment = environment
         self.executable = executable
         self.directory = directory
     }
 
-    func hold(_ pressed: Bool) {
-        if pressed { latched = false }
-        setHeld(pressed)
-    }
-
-    private func setHeld(_ pressed: Bool) {
-        if !pressed {
-            held = false
-            if state == .recording && !shortcutClip { stopClip() }
-            return
-        }
-        guard canHold, !held else { return }
-        held = true
+    private func begin(_ source: Trigger) {
+        guard canHold, !isBusy, trigger == nil else { return }
+        trigger = source
+        onBegin?(source == .shortcut)
         error = nil
         if state == .ready { startClip() }
-        else if state == .off || state == .failed { prepare() }
+        else { prepare() }
+    }
+
+    private func end(_ source: Trigger) {
+        guard trigger == source else { return }
+        switch state {
+        case .preparing: trigger = nil
+        case .starting: state = .releasedBeforeStart
+        case .recording: stopClip()
+        default: break
+        }
+    }
+
+    func holdShortcut(_ pressed: Bool) {
+        if pressed { begin(.shortcut) }
+        else { end(.shortcut) }
     }
 
     func accessiblePress() {
-        if state == .recording { latched = false; held = false; stopClip() }
-        else if state == .starting { latched = false; setHeld(false) }
-        else { latched = true; setHeld(true) }
+        if trigger == .toggle { end(.toggle) }
+        else { begin(.toggle) }
     }
 
-    func releasePhysicalHold() {
-        logger.info("App deactivated; toggle=\(self.latched), state=\(String(describing: self.state), privacy: .public)")
-        if !latched { setHeld(false) }
-    }
 
     func windowClosed(origin: String) {
         logger.info("Window finish intent; origin=\(origin, privacy: .public), state=\(String(describing: self.state), privacy: .public)")
-        if !shortcutClip {
-            latched = false
-            setHeld(false)
-        }
-    }
-
-    func prepareForShortcut() {
-        guard state == .off || state == .failed else { return }
-        prepare()
+        if let trigger, trigger != .shortcut { end(trigger) }
     }
 
     private func prepare() {
         guard let executable, let directory, task == nil else { return }
         state = .preparing
-        intentionalStop = false
         task = Task {
-            // Authorize only real capture. Explicit WAV fixtures never open a
-            // microphone and must not prompt for an unrelated system grant.
-            // The backend owns all capture, inference, and shortcut work.
-            let permitted: Bool
-            if ProcessInfo.processInfo.environment["FSCRIPT_CAPTURE_TEST_WAV"] != nil {
-                permitted = true
-            } else {
-                switch AVCaptureDevice.authorizationStatus(for: .audio) {
-                case .authorized: permitted = true
-                case .notDetermined: permitted = await AVCaptureDevice.requestAccess(for: .audio)
-                default: permitted = false
-                }
-            }
-            guard !Task.isCancelled else { task = nil; state = .off; return }
+            guard !Task.isCancelled else { return }
+            let permitted = environment["FSCRIPT_CAPTURE_TEST_WAV"] != nil ? true : await authorize()
+            // Cancellation detaches a pending permission sheet. A later answer
+            // must never clear a replacement session.
+            guard !Task.isCancelled else { return }
             guard permitted else {
                 error = "Allow Fast Transcript in System Settings > Privacy & Security > Microphone, then hold to try again."
-                state = .failed; held = false; task = nil; return
+                state = .failed; trigger = nil; task = nil; return
             }
             let process = CLIProcess()
             self.process = process
             var decoder = RecordingStreamDecoder()
             var diagnostics = Data()
             var exitStatus: Int32?
-            defer { self.process = nil; task = nil; held = false; latched = false; hud.hide() }
+            defer { self.process = nil; task = nil; trigger = nil; hud.hide() }
             do {
-                for try await event in process.events(executable: executable, arguments: ["record", "--control", "--hotkey", "--output-dir", directory.path, "--quiet"], controlInput: true) {
+                for try await event in process.events(executable: executable,
+                    arguments: ["record", "--control", "--warm-on-start", "--output-dir", directory.path, "--quiet"],
+                    environment: environment, controlInput: true) {
                     switch event {
                     case .stdout(let bytes):
                         for message in try decoder.append(bytes) {
-                            if intentionalStop { continue }
-                            switch message.type {
-                            case "ready":
-                                shortcutWarning = message.data.shortcut_error
-                                shortcutLabel = message.data.shortcut_label ?? "Shortcut unavailable"
-                                state = .ready
-                                if held { startClip() }
-                            case "recording":
-                                shortcutClip = message.data.trigger == "shortcut"
-                                state = .recording
-                                error = nil
-                                onRecording?(shortcutClip)
-                                if shortcutClip { hud.show("Listening · release to finish", recording: true) }
-                                else if latched { hud.show("Listening · ⌘⇧D to finish", recording: true) }
-                                else if !held { stopClip() }
-                            case "processing":
-                                state = .processing
-                                if shortcutClip || latched || hud.isVisible { hud.show("Transcribing…", recording: false) }
-                            case "completed":
-                                state = .ready
-                                held = false
-                                latched = false
-                                hud.hide()
-                                onCompleted?(message)
-                            case "cancelled": state = .ready; held = false; latched = false; hud.hide()
-                            case "error":
-                                error = message.data.message
-                                held = false
-                                latched = false
-                                hud.hide()
-                                if message.data.fatal == true { state = .failed }
-                                else if state != .recording { state = .ready }
-                            default: break
-                            }
+                            if state != .stopping { receive(message) }
                         }
                     case .stderr(let bytes):
                         diagnostics.append(bytes)
@@ -162,12 +124,12 @@ final class DictationController {
                     case .exited(let code): exitStatus = code
                     }
                 }
-                if intentionalStop { state = .off; return }
+                if state == .stopping { state = .off; return }
                 try decoder.finish(exitStatus: exitStatus ?? 1)
                 state = .off
             } catch {
                 process.cancel()
-                if intentionalStop { state = .off }
+                if state == .stopping { state = .off }
                 else {
                     let detail = String(decoding: diagnostics, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
                     self.error = decoder.errorMessage ?? (detail.isEmpty ? error.localizedDescription : detail)
@@ -177,11 +139,48 @@ final class DictationController {
         }
     }
 
+    private func receive(_ message: RecordingEvent) {
+        switch message.type {
+        case "ready":
+            state = .ready
+            if trigger != nil { startClip() }
+        case "recording":
+            let released = state == .releasedBeforeStart
+            state = .recording
+            error = nil
+            onRecording?(trigger == .shortcut)
+            if released { stopClip() }
+            else if trigger == .shortcut { hud.show("Listening · release to finish", recording: true) }
+            else if trigger == .toggle { hud.show("Listening · ⌘⇧D to finish", recording: true) }
+        case "processing":
+            state = .processing
+            if trigger == .shortcut || trigger == .toggle { hud.show("Transcribing…", recording: false) }
+        case "completed", "cancelled":
+            state = .ready
+            trigger = nil
+            hud.hide()
+            if message.type == "completed" { onCompleted?(message) }
+        case "error":
+            error = message.data.message
+            // A rejected command can leave capture running. Keep its release route.
+            if message.data.fatal == true || state != .recording {
+                trigger = nil
+                hud.hide()
+                state = message.data.fatal == true ? .failed : .ready
+            }
+        default: break
+        }
+    }
+
     private func send(_ action: String) {
         guard let process else { return }
         Task {
             do { try await process.writeInput(Data("{\"action\":\"\(action)\"}\n".utf8)) }
-            catch { if !intentionalStop { self.error = error.localizedDescription; cancel() } }
+            catch {
+                guard self.process === process, state != .stopping else { return }
+                self.error = error.localizedDescription
+                cancel()
+            }
         }
     }
 
@@ -192,22 +191,21 @@ final class DictationController {
         send("stop")
     }
 
-    func cancel() {
+    @discardableResult
+    func cancel() -> Task<Void, Never>? {
+        let pending = task
         logger.info("Dictation cancel; state=\(String(describing: self.state), privacy: .public)")
-        held = false
-        latched = false
-        intentionalStop = true
+        trigger = nil
         hud.hide()
         if process != nil { state = .stopping; process?.cancel() }
-        else { task?.cancel(); state = .off }
+        else { task?.cancel(); task = nil; state = .off }
+        return pending
     }
 
     func shutdown() async {
-        let pending = task
-        let hasProcess = process != nil
-        cancel()
+        let pending = cancel()
         // An outstanding OS permission sheet cannot be awaited on Quit.
-        if hasProcess { await pending?.value }
+        if process != nil { await pending?.value }
     }
 }
 

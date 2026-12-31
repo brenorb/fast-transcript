@@ -9,3 +9,5 @@ mod transcription {
 }
 pub use meeting::MeetingSource;
 pub use meeting::transcript::{ChunkCuts, Cut};
+#[cfg(feature = "hybrid")]
+pub use meeting::transcript::{Hint, HybridHints};

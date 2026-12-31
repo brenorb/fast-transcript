@@ -1,0 +1,7 @@
+{
+  "module": "SpeakerProtocol",
+  "source": "speakers/Sources/SpeakerProtocol/Protocol.swift",
+  "guard": "guard !finished else",
+  "mutation": "guard true else",
+  "sha256": "ff4fefad64ca5226e613da349402a4dd39fcab41e957e0381559c9734cd2fecb"
+}

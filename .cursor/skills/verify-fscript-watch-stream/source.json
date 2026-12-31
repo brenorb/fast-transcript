@@ -1,0 +1,7 @@
+{
+  "module": "WatchStream",
+  "source": "desktop/Sources/FastTranscriptClient/MeetingWatchStream.swift",
+  "guard": "guard meeting == nil, let value = event.data.episode",
+  "mutation": "guard let value = event.data.episode",
+  "sha256": "6f627dc55a2c5b0641427d0f14c8d914c61ab55807e6202eea6c9340946ee07d"
+}

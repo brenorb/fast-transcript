@@ -1,0 +1,7 @@
+{
+  "module": "Shortcut",
+  "source": "src/shortcut.rs",
+  "guard": "if self.held == held {",
+  "mutation": "if false {",
+  "sha256": "84fe5f1b52adf34e35811c8adbecbe6a4ca1895c9f1eeac5451e92e023b2e9b5"
+}

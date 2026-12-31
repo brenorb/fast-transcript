@@ -32,6 +32,57 @@ class TranscriptExportCLI(unittest.TestCase):
         self.assertEqual(result.returncode == 0, success, result.stderr.decode())
         return result
 
+    def test_library_review_and_split(self):
+        directory = self.root / "meetings" / "session"
+        directory.mkdir(parents=True)
+        path = directory / "transcript.json"
+        (directory / "meeting.json").write_text(json.dumps({"state":"stopped","started_at_unix_ms":1000}))
+        (directory / "notes.md").write_text("Backlog")
+        (directory / "microphone.pcm").write_bytes(b"1234")
+        self.document.update(segments=[
+            dict(start_s=t, end_s=t+1, text=word, speaker="A")
+            for t,word in [(5,"Hello"),(6,"Breno"),(320,"Another call")]])
+        original = json.dumps(self.document)
+        path.write_text(original)
+
+        def run(*args, data=None):
+            result = subprocess.run([str(CONTROL), "--json", *map(str,args)], input=data,
+                                    capture_output=True, cwd=self.root, env=self.fixture.env, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return json.loads(result.stdout)
+
+        listing = run("library", "--root", self.root, "--latest")
+        self.assertEqual(listing["items"][0]["audio_bytes"], 4)
+        self.assertTrue(run("library", "--root", self.root, "backlog")["items"][0]["notes"])
+        self.assertEqual(len(run("library", "--root", self.root, "--older-than-days", "90")["items"]), 1)
+        self.assertEqual(run("library", "--root", self.root, "--older-than-days", "400000")["items"], [])
+        self.assertEqual(run("review",path)["suggested_splits"], [3])
+        copy = Path(run("review",path,"--cue","2","--text-file","-","--speaker","Ana","--all",
+                        "--paragraph",data="Olá".encode())["documents"][0])
+        read = json.loads(self.export(copy,"--format","json","--stdout").stdout)
+        self.assertEqual(read["text"], "Hello\n\nOlá\n\nAnother call")
+        self.assertEqual([s["speaker"] for s in read["segments"]], ["Ana"] * 3)
+        self.assertEqual(run("library","--root",self.root,"OLÁ")["items"][0]["seconds"],6)
+        self.assertEqual(len(run("library","--root",self.root,"breno")["items"]),0)
+        revision = run("review", copy)["revision"]
+        run("review",copy,"--cue","1","--speaker","Ben", "--expect", revision)
+        stale = subprocess.run([str(CONTROL), "review", str(copy), "--cue", "1", "--speaker", "Wrong",
+                                "--expect", revision], env=self.fixture.env, capture_output=True, timeout=5)
+        self.assertNotEqual(stale.returncode, 0)
+        self.assertEqual(run("review", copy)["segments"][0]["speaker"], "Ben")
+        parts = run("review",copy,"--cue","3","--split")["documents"]
+        self.assertEqual(len(parts),2)
+        self.assertEqual(json.loads(Path(parts[1]).read_text())["text"],"Another call")
+        self.assertEqual(len(run("library","--root",self.root)["items"]),3)
+        self.assertEqual(path.read_text(),original)
+        link = self.root / "link"
+        link.symlink_to(directory)
+        self.assertEqual(len(run("library","--root",self.root,"Olá")["items"]),2)
+        self.export(copy, "--format", "vtt", "--stdout")
+        self.assertEqual(json.loads(Path(parts[0]).read_text())["paragraph_breaks"], [1])
+        run("review", parts[0], "--cue", "2", "--split")
+        self.assertEqual(len(run("library", "--root", self.root)["items"]), 5)
+
     def test_all_export_formats_match_batch_without_loading_a_model(self):
         formats = {'text': '--text', 'plain': '--text=plain', 'compact': '--text=compact',
                    'speakers': '--speakers', 'srt': '--srt', 'vtt': '--vtt'}

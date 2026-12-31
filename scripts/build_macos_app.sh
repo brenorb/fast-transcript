@@ -7,14 +7,17 @@ if [[ "$(uname -s)" != Darwin ]]; then
 fi
 root="$(cd "$(dirname "$0")/.." && pwd)"
 configuration=release
-signing_identity="${FSCRIPT_SIGNING_IDENTITY:--}"
+signing_identity="${FSCRIPT_SIGNING_IDENTITY:-}"
+local_signing=false
 output="$root/target/desktop/Fast Transcript.app"
 hardened_runtime=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --debug) configuration=debug; shift ;;
     --output) output="$2"; shift 2 ;;
-    --sign-identity) signing_identity="$2"; shift 2 ;;
+    --sign-identity)
+      signing_identity="${2:?--sign-identity requires a nonempty identity or -}"
+      shift 2 ;;
     --hardened-runtime) hardened_runtime=true; shift ;;
     -h|--help)
       echo 'Usage: scripts/build_macos_app.sh [--debug] [--output APP_PATH] [--sign-identity IDENTITY] [--hardened-runtime]'
@@ -23,6 +26,32 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# Local builds can pin a Keychain identity across updates. Explicit release
+# settings (including packaging's --sign-identity -) always take precedence.
+if [[ -z "$signing_identity" && -n "${HOME:-}" ]]; then
+  pin="$HOME/Library/Application Support/fast-transcript/local-signing-identity"
+  signing_identity="$(python3 - "$pin" <<'PIN'
+from pathlib import Path
+import re
+import stat
+import sys
+
+pin = Path(sys.argv[1])
+try:
+    mode = pin.lstat().st_mode
+except FileNotFoundError:
+    sys.exit(0)
+if not stat.S_ISREG(mode):
+    sys.exit(f"Expected a regular file at {pin}")
+identity = pin.read_text().strip()
+if not re.fullmatch(r"[0-9a-fA-F]{40}", identity):
+    sys.exit(f"Expected a 40-digit certificate fingerprint in {pin}")
+print(identity)
+PIN
+)"
+  if [[ -n "$signing_identity" ]]; then local_signing=true; fi
+fi
+signing_identity="${signing_identity:--}"
 if [[ "$signing_identity" != - ]]; then hardened_runtime=true; fi
 
 cargo_args=(build --locked --manifest-path "$root/Cargo.toml")
@@ -43,7 +72,7 @@ swift_args=(--package-path "$root/desktop" --scratch-path "$root/target/desktop-
 swift build "${swift_args[@]}"
 app_bin="$(swift build "${swift_args[@]}" --show-bin-path)/FastTranscriptApp"
 speakers_bin="$(python3 "$root/scripts/build_speaker_worker.py" --configuration "$configuration")"
-python3 - "$root" "$cargo_bin" "$app_bin" "$speakers_bin" "$output" "$signing_identity" "$hardened_runtime" <<'PY'
+python3 - "$root" "$cargo_bin" "$app_bin" "$speakers_bin" "$output" "$signing_identity" "$hardened_runtime" "$local_signing" <<'PY'
 from pathlib import Path
 import os
 import plistlib
@@ -53,7 +82,7 @@ import subprocess
 import sys
 import tempfile
 
-root, cargo_binary, app_binary, speakers_binary, output, signing_identity, hardened_runtime = sys.argv[1:]
+root, cargo_binary, app_binary, speakers_binary, output, signing_identity, hardened_runtime, local_signing = sys.argv[1:]
 hardened_runtime = hardened_runtime == "true"
 root, output = Path(root), Path(output).absolute()
 sys.path.insert(0, str(root / 'scripts'))
@@ -97,13 +126,18 @@ with tempfile.TemporaryDirectory(prefix='.fast-transcript-app-', dir=output.pare
     # Sign nested code before the app. A persistent certificate gives the same
     # signer/identifier requirement across rebuilds; ad-hoc identity is per-build.
     signing = ['--options', 'runtime', '--entitlements', str(root / 'resources/FastTranscript.entitlements')] if hardened_runtime else []
-    if signing_identity != '-': signing += ['--timestamp']
+    if signing_identity != '-':
+        signing.append('--timestamp=none' if local_signing == 'true' else '--timestamp')
     for binary in helpers.iterdir():
         identifier = 'com.brenorb.fast-transcript.speakers' if binary.name == 'FastTranscriptSpeakers' else 'com.brenorb.fast-transcript.cli'
         subprocess.run(['codesign', '--force', '--sign', signing_identity,
                         '--identifier', identifier, *signing, str(binary)], check=True)
     subprocess.run(['codesign', '--force', '--sign', signing_identity, *signing, str(bundle)], check=True)
     check_bundle(bundle, root, require_hardened=hardened_runtime)
+    if local_signing == 'true':
+        requirement = f'certificate leaf = H"{signing_identity}"'
+        for item in [bundle, *helpers.iterdir()]:
+            subprocess.run(['codesign', '--verify', '-R=' + requirement, str(item)], check=True)
     if output.is_symlink() or (output.exists() and not (output / 'Contents/Info.plist').is_file()):
         raise SystemExit(f'refusing to replace a non-app destination: {output}')
     if output.exists():

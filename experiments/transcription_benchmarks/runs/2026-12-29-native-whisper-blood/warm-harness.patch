@@ -1,0 +1,11 @@
+--- a/src/main.blood
++++ b/src/main.blood
+@@ -48,0 +49,2 @@
++    for pass in 0u64..2u64 {
++    let pass_t0 = if pass == 0 { t0 } else { std.perf.now_ns() }
+@@ -58 +60 @@
+-    let rt = RunTimes { load_ns: t1 - t0, mel_ns: t2 - t1, encode_ns: tr.times.encode_ns, decode_ns: tr.times.decode_ns, total_ns: t3 - t0 }
++    let rt = RunTimes { load_ns: t1 - pass_t0, mel_ns: t2 - t1, encode_ns: tr.times.encode_ns, decode_ns: tr.times.decode_ns, total_ns: t3 - pass_t0 }
+@@ -69,0 +72,2 @@
++    out("\n")?
++    }

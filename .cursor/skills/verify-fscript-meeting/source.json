@@ -1,0 +1,7 @@
+{
+  "module": "Meeting",
+  "source": "desktop/Sources/FastTranscriptApp/MeetingController.swift",
+  "guard": "if stopRequested || cancelRequested { process.cancel() }",
+  "mutation": "if cancelRequested { process.cancel() }",
+  "sha256": "77f773cbad57bbe58d54b1b80fba16112b3866994a8c4f199448e58fab509646"
+}

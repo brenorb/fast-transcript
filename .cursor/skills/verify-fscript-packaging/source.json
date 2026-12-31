@@ -1,0 +1,7 @@
+{
+  "module": "Packaging",
+  "source": "scripts/package_macos_app.py",
+  "guard": "if receipt.get('status') != 'Accepted' or not receipt.get('id'):",
+  "mutation": "if not receipt.get('id'):",
+  "sha256": "fa447e8151a06f0a776543233d959df005e833f605807f2a99f4746c11b2be14"
+}

@@ -1,0 +1,7 @@
+{
+  "module": "Supervisor",
+  "source": "src/job.rs",
+  "guard": "interrupts > usize::from(finish_on_interrupt)",
+  "mutation": "interrupts >= usize::from(finish_on_interrupt)",
+  "sha256": "0931b595b1a120bfe426ef2dac00aa4bf47d1a90df7c8d075841670f3d34a7b2"
+}

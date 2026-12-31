@@ -1,0 +1,7 @@
+{
+  "module": "SpeakerWorker",
+  "source": "src/meetings/speakers.rs",
+  "guard": "if reply.processed_frames != Some(expected)",
+  "mutation": "if false",
+  "sha256": "e34d356909f17eaabc9b90a87258b9539e0a4caff2f5208496c56e11433324dd"
+}

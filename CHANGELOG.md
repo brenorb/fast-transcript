@@ -2,12 +2,19 @@
 
 ## Unreleased
 
-The next app version is 1.2.0. Developer archives identify their source commit;
+The next app version is 1.3.0. Developer archives identify their source commit;
 this version has not been tagged or published as a stable desktop release.
 Native automatic-call/calendar acceptance and signed distribution remain open in
 the [delivery ledger](docs/app-roadmap.md).
 
+- Search the desktop library, correct a separate copy, rename speakers, split transcripts and play original audio from a paragraph.
+- Preview meeting evidence before asking an agent, check citations and select notes templates.
+- Warm dictation during the hold, buffer worker audio for files and dictation and apply personal spelling rules.
+- Show recording devices and saved positions, queue local files and verify audio archives before removal.
+- Build verified disk images and check stable Mac releases on demand. See [design and evaluation](docs/roadmap-decisions.md).
 - Split long recognition segments into readable SRT/VTT cues: at most two balanced lines of 42 characters and 7 seconds per cue, broken at word boundaries (preferring punctuation), with each piece timed in proportion to its characters.
+
+### Earlier 1.2.0 development work
 
 - Add hold-to-talk dictation, Control–Shift–Space, warm local inference, and native paste through the shared recording CLI.
 - Record local meetings with separate microphone/system tracks, incremental text, durable audio recovery, shared CLI/desktop controls, and a monochrome ✍️ menu-bar icon.

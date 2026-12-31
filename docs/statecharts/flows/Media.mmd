@@ -1,0 +1,20 @@
+---
+title: "Transcribe a file or link"
+---
+stateDiagram-v2
+  s0: Media selected
+  s1: Preparing
+  s2: Transcribing
+  s3: Preview visible
+  s4: Document ready
+  s5: Job failed
+  s6: Cancel requested
+  s7: Cancelled with text
+  [*] --> s0
+  s0 --> s1: choose Transcribe
+  s1 --> s2: worker becomes ready
+  s2 --> s3: read partial words
+  s3 --> s4: receive result and successful exit
+  s3 --> s5: worker exits with an error
+  s3 --> s6: press Cancel
+  s6 --> s7: worker exits after cancellation

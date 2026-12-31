@@ -100,3 +100,33 @@ audio. [Desktop meetings](desktop-meetings.md) records the actual Record/Stop,
 window-close/reopen, recovery, saved-document and notes checks, plus native
 property/E2E tests and real-model differential results. These fixture-based checks
 do not establish real microphone/system-audio delivery or complete milestone 6.
+
+## CI image and toolchain
+
+Desktop CI uses the versioned Apple Silicon `macos-15` image and explicitly
+selects Xcode 26.3, matching speaker acceptance. The app's deployment minimum
+remains macOS 14.2. All native process, signature, package, wheel and installed
+entrypoint checks run on that image.
+
+On 2026-12-08, two consecutive desktop attempts on `macos-latest` were cancelled
+after 15 minutes without acquiring a runner. GitHub annotated both as hosted
+macOS ARM capacity failures; no desktop step executed. The same run's versioned
+macOS 15 speaker job passed real-model acceptance
+([run and retry](https://github.com/brenorb/fast-transcript/actions/runs/48123473720)).
+Pinning desktop to that
+toolchain avoids relying on the moving `latest` alias. This changes CI host
+selection, not product behavior or benchmark measurements.
+
+Recording-stream fixtures append each serialized event separately. Xcode 26.3
+timed out type-checking the previous eight/nine-event `Data + Data` expressions.
+The construction preserves event bytes and order, all 500 randomized Unicode
+fragmentation cases, lifecycle/error assertions and cancellation checks.
+The full native harness passed all 56 checks locally with Xcode 27.2 and the
+frozen canonical CLI. Select full Xcode through a process-local `DEVELOPER_DIR`
+when the machine's default Command Line Tools selection lacks XCTest; changing
+the system-wide selection is unnecessary. CI also validates the pinned 26.3
+compiler. These checks use prerecorded audio and deterministic workers.
+
+## Speaker export with and without the bundled helper
+
+Run the live-update and saved-audio fixture in tests/test_meeting_cli.py with FSCRIPT_TEST_BINARY pointing first to a standalone executable and then to one with the native speaker worker beside it. With a system-only speaker backend, Microphone identifies local speech in both the conversation and the speaker export. With no backend, the raw channel names stay out of that export. System is never a person.

@@ -1563,7 +1563,7 @@ mod tests {
         assert_eq!(
             parsed.diarization_notice.as_deref(),
             Some(
-                "speaker diarization disabled because `fluidaudiocli` is not available on PATH; this installation may be incomplete. Reinstall the bundled helper or set FSCRIPT_DIARIZATION_BINARY to a working fluidaudiocli binary."
+                "speaker diarization disabled because `fluidaudiocli` was not found on PATH or in standard installation locations. Install FluidAudio or set FSCRIPT_DIARIZATION_BINARY to its executable path. Use --diarize coreml to require speaker labels instead of falling back to plain transcription."
             )
         );
     }

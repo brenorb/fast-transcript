@@ -18,6 +18,10 @@ struct Reply {
     version: u32,
     #[serde(rename = "type")]
     kind: String,
+    #[serde(default)]
+    system_only: bool,
+    #[serde(default)]
+    refined: bool,
     processed_frames: Option<u64>,
     confirmed_frames: Option<u64>,
     replace_from_s: Option<f64>,
@@ -33,6 +37,9 @@ pub(super) struct Speakers {
     waiting: Option<(u64, Instant)>,
     began: Instant,
     ready: bool,
+    system_only: bool,
+    refined: bool,
+    microphone: [Turn; 1],
     finish_sent: bool,
     complete: bool,
     position: u64,
@@ -79,11 +86,13 @@ impl Speakers {
             loop {
                 let mut line = String::new();
                 let result = (|| {
-                    let count = (&mut reader).take(512 * 1024 + 1).read_line(&mut line)?;
+                    let count = (&mut reader)
+                        .take(8 * 1024 * 1024 + 1)
+                        .read_line(&mut line)?;
                     if count == 0 {
                         return Ok(None);
                     }
-                    if count > 512 * 1024 || !line.ends_with('\n') {
+                    if count > 8 * 1024 * 1024 || !line.ends_with('\n') {
                         bail!("invalid speaker response framing")
                     }
                     Ok(Some(serde_json::from_str::<Reply>(&line)?))
@@ -125,6 +134,13 @@ impl Speakers {
             waiting: None,
             began: Instant::now(),
             ready: false,
+            system_only: false,
+            refined: false,
+            microphone: [Turn {
+                start_s: 0.,
+                end_s: 0.,
+                speaker: "Microphone".into(),
+            }],
             finish_sent: false,
             complete: false,
             position: 0,
@@ -138,14 +154,20 @@ impl Speakers {
         self.complete
     }
 
-    pub fn turns(&self) -> &[Turn] {
-        &self.turns
+    pub fn turns(&self, track: Track) -> &[Turn] {
+        if self.system_only && track == Track::Microphone {
+            &self.microphone
+        } else {
+            &self.turns
+        }
     }
 
     pub fn confirmation(&self) -> (u64, bool) {
         (
             self.confirmed.unwrap_or(0),
-            self.confirmed_at.elapsed() > Duration::from_secs(8),
+            // A healthy ten-second embedding window must not trigger stale mode.
+            self.confirmed_at.elapsed()
+                > Duration::from_secs(if self.system_only { 15 } else { 8 }),
         )
     }
 
@@ -157,6 +179,7 @@ impl Speakers {
         positions: [u64; 2],
         final_audio: bool,
     ) -> Result<Option<Range<u64>>> {
+        self.microphone[0].end_s = positions[0] as f64 / crate::SAMPLE_RATE as f64;
         let mut changed: Option<Range<u64>> = None;
         while let Ok(reply) = self.output.try_recv() {
             let reply = reply?;
@@ -164,6 +187,7 @@ impl Speakers {
                 bail!("unsupported speaker protocol")
             }
             if reply.kind == "ready" && !self.ready {
+                self.system_only = reply.system_only;
                 self.ready = true;
                 continue;
             }
@@ -205,7 +229,7 @@ impl Speakers {
                             .speaker
                             .strip_prefix("Speaker ")
                             .and_then(|n| n.parse::<u32>().ok())
-                            .is_some_and(|n| (1..=10).contains(&n))
+                            .is_some_and(|n| (1..=10000).contains(&n))
                 })
             {
                 bail!("speaker response contains invalid turns");
@@ -224,6 +248,7 @@ impl Speakers {
             }
             self.confirmed = reply.confirmed_frames;
             self.complete = self.finish_sent;
+            self.refined = self.complete && reply.refined;
             let start = (first * crate::SAMPLE_RATE as f64).floor() as u64;
             changed = Some(match changed {
                 Some(previous) => previous.start.min(start)..previous.end.max(expected),
@@ -247,12 +272,14 @@ impl Speakers {
             return Ok(changed);
         }
         if let Some((_, began)) = self.waiting {
-            if began.elapsed() > Duration::from_secs(30) {
+            if began.elapsed() > Duration::from_secs(if self.finish_sent { 300 } else { 30 }) {
                 bail!("speaker inference timed out")
             }
             return Ok(changed);
         }
-        let available = if final_audio {
+        let available = if self.system_only {
+            positions[1]
+        } else if final_audio {
             positions.into_iter().max().unwrap()
         } else {
             positions.into_iter().min().unwrap()
@@ -265,6 +292,9 @@ impl Speakers {
             }
             let mut mono = vec![0f32; (end - self.position) as usize];
             for (index, track) in [Track::Microphone, Track::System].into_iter().enumerate() {
+                if self.system_only && track == Track::Microphone {
+                    continue;
+                }
                 let count = positions[index]
                     .saturating_sub(self.position)
                     .min(end - self.position) as usize;
@@ -277,7 +307,7 @@ impl Speakers {
                     bail!("speaker audio was truncated")
                 }
                 for (mixed, value) in mono.iter_mut().zip(audio) {
-                    *mixed += value as f32 / 65536.;
+                    *mixed += value as f32 / if self.system_only { 32768. } else { 65536. };
                 }
             }
             self.send(
@@ -303,7 +333,15 @@ impl Speakers {
 
     pub fn metadata(&self, result: &mut BenchmarkResult) {
         result.speaker_diarization = Some(crate::diarization::SpeakerDiarizationMetadata {
-            backend: "FluidAudio LS-EEND DIHARD III streaming (500ms)".into(),
+            backend: match (self.system_only, self.refined) {
+                (true, true) => "FluidAudio offline VBx (system)",
+                (true, false) if self.position >= 30 * crate::SAMPLE_RATE as u64 => {
+                    "FluidAudio WeSpeaker (system)"
+                }
+                (true, false) => "FluidAudio LS-EEND DIHARD III (system)",
+                _ => "FluidAudio LS-EEND DIHARD III streaming (500ms)",
+            }
+            .into(),
             requested_num_speakers: None,
             detected_speaker_count: Some(
                 self.turns

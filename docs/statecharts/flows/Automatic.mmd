@@ -1,0 +1,17 @@
+---
+title: "Accept a call once"
+---
+stateDiagram-v2
+  s0: Waiting for call
+  s1: Offer available
+  s2: Recording suppressed
+  s3: Episode consumed
+  [*] --> s0
+  s0 --> s1: confirm a new call
+  s0 --> s2: suppress capture
+  s1 --> s0: confirm all input ended or no confirmed app but input remains
+  s1 --> s2: suppress capture
+  s1 --> s3: accept the offer
+  s2 --> s0: confirm all input ended
+  s3 --> s0: confirm all input ended or no confirmed app but input remains
+  s3 --> s2: suppress capture

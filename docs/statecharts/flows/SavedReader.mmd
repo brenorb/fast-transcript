@@ -1,0 +1,12 @@
+---
+title: "Search a saved transcript"
+---
+stateDiagram-v2
+  s0: Reading
+  s1: Find dispatched
+  s2: Export panel
+  s3: Panel keeps focus
+  [*] --> s0
+  s0 --> s1: press Command F
+  s0 --> s2: open a save panel
+  s2 --> s3: try Find during export

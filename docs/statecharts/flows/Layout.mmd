@@ -1,0 +1,13 @@
+---
+title: "Coalesce live paragraph changes"
+---
+stateDiagram-v2
+  s0: Reading
+  s1: Timer created
+  s2: Pending layout
+  s3: Final transcript
+  [*] --> s0
+  s0 --> s1: speaker or paragraph changes
+  s1 --> s2: schedule a delayed refresh
+  s2 --> s0: deadline displays the newest text
+  s2 --> s3: completion cancels the draft

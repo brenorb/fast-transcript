@@ -1,0 +1,14 @@
+---
+title: "Select part of a recording"
+---
+stateDiagram-v2
+  s0: Choose interval
+  s1: Selection parsed
+  s2: Conflicting fields
+  s3: Interval ready
+  s4: Rejected
+  [*] --> s0
+  s0 --> s1: enter start and end or choose a trailing duration
+  s0 --> s2: enter a start and trailing duration
+  s1 --> s3: resolve against known duration
+  s2 --> s4: report the conflict

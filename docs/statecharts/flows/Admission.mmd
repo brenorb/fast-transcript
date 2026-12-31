@@ -1,0 +1,15 @@
+---
+title: "Stop automatic recording during admission"
+---
+stateDiagram-v2
+  s0: Watching
+  s1: Reserving workspace
+  s2: Accept sent
+  s3: Released
+  s4: Stop requested
+  [*] --> s0
+  s0 --> s1: receive an offer
+  s1 --> s2: workspace grants access
+  s1 --> s3: workspace is unavailable
+  s1 --> s4: disable watching during reservation
+  s4 --> s3: release the reservation

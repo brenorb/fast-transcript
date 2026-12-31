@@ -1,0 +1,21 @@
+---
+title: "Close a durable recording"
+---
+stateDiagram-v2
+  s0: Recording
+  s1: Microphone synced
+  s2: Both tracks synced
+  s3: Checkpoint failed
+  s4: Checkpoint saved
+  s5: Closing
+  s6: Recovery needed
+  s7: Stopped on disk
+  [*] --> s0
+  s0 --> s1: sync the first track
+  s1 --> s2: sync the second track
+  s2 --> s3: frame count write fails
+  s2 --> s4: write frame counts
+  s3 --> s6: report storage error
+  s4 --> s5: mark the session stopped
+  s5 --> s6: final write fails
+  s5 --> s7: publish the manifest

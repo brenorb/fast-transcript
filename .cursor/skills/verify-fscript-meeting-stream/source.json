@@ -1,0 +1,7 @@
+{
+  "module": "MeetingStream",
+  "source": "desktop/Sources/FastTranscriptClient/MeetingStream.swift",
+  "guard": "guard audioSaved, modelReady, !recognitionFailed",
+  "mutation": "guard modelReady, !recognitionFailed",
+  "sha256": "158fb4d55911237909a3b03dcdad2827bfe21f8e4547da984a7899f8a992c265"
+}

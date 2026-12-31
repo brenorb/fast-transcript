@@ -1,0 +1,19 @@
+---
+title: "Use calendar names with permission"
+---
+stateDiagram-v2
+  s0: Meeting saved
+  s1: Naming disabled
+  s2: Naming enabled
+  s3: No lookup
+  s4: Calendar queried
+  s5: Event name
+  s6: No match
+  [*] --> s0
+  s0 --> s1: preference is off
+  s0 --> s2: preference is on
+  s1 --> s3: keep the recording name
+  s2 --> s4: full calendar access is available
+  s2 --> s3: calendar permission is absent
+  s4 --> s5: find a matching event
+  s4 --> s6: keep the default name

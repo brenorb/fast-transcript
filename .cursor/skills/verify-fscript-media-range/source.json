@@ -1,0 +1,7 @@
+{
+  "module": "MediaRange",
+  "source": "src/media_range.rs",
+  "guard": "if last.is_some() && (start.is_some() || end.is_some())",
+  "mutation": "if false",
+  "sha256": "450f2c8a5697b26b5e8e40bc381f294e989d71737fdf3fa266a6ce89176e0cf8"
+}

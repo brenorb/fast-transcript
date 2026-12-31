@@ -1,0 +1,7 @@
+{
+  "module": "Layout",
+  "source": "desktop/Sources/FastTranscriptApp/Workspace.swift",
+  "guard": "if layoutTask == nil {",
+  "mutation": "if true {",
+  "sha256": "d4fef7de43dc631c44400e1b08e6065b9b6e8f0d9aef33d41c21b6ae239c06b6"
+}

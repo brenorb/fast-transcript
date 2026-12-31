@@ -1,0 +1,11 @@
+---
+title: "Confirm a call before offering it"
+---
+stateDiagram-v2
+  s0: Quiet
+  s1: Candidate
+  s2: Call active
+  [*] --> s0
+  s0 --> s1: observe input and output
+  s1 --> s0: lose continuity
+  s1 --> s2: reach confirmation time

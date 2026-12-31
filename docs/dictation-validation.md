@@ -6,6 +6,42 @@ independently confirmed app switch, and focus-change paste suppression pass.
 The final physical shortcut acceptance is recorded below. Stable release
 distribution and persistent signing remain roadmap milestone 8.
 
+## Desktop shortcut lifecycle
+
+The desktop registers Control-Shift-Space at startup. If occupied, it tries
+Control-Shift-D and Control-Shift-Period in order and displays the active chord.
+The UI reads the chord from the live registration. Retrying setup keeps the
+existing registration, and quitting releases it. The shortcut stays registered when the window closes or a meeting stops the
+recording helper. During a meeting or file job, new holds are ignored.
+
+Each clip has one trigger. Losing focus ends a physical button hold. Closing
+the window also ends a toggle recording. Global holds end on shortcut release.
+A release before the recorder is ready cancels the hold. A release while the
+microphone opens stops the clip as soon as capture is acknowledged.
+
+The first press starts capture after microphone approval. Loading starts alongside capture. Release finishes capture before recognition. Later clips reuse it until the helper stops.
+The desktop uses `record --control --warm-on-start`. In this mode `ready` means ready to capture, with a null model
+and zero load time. Standalone CLI sessions retain their existing behavior.
+The physical acceptance results below describe the previous helper-owned shortcut and delivery path.
+
+## Delivery lifetime
+
+Only a shortcut accepted with automatic paste enabled captures a destination.
+Each clip consumes that destination once. Starting another clip, disabling
+automatic paste, or quitting cancels pending delivery immediately, including
+while the app waits for modifier keys to come up. The transcript is still copied.
+
+## Automatic paste setup
+
+Enabling **Paste automatically** requests event-posting access in the app itself.
+If the app still reports missing access, the app opens System Settings
+at Privacy & Security → Accessibility. The user controls the grant. The warning
+includes **Open Accessibility Settings** for a saved preference that still lacks
+access, plus the manual path if the URL cannot open. While automatic paste
+is enabled, launch and app activation silently check the app’s access. These
+checks never open Settings or request permission. A successful check clears only
+the paste warning, preserving any recording or meeting error.
+
 ## Automated coverage
 
 - 213 Rust checks on the staged backend, including 65,536 PCM conversion cases
@@ -354,3 +390,23 @@ action.
 The temporary notes runner was removed from the isolated test configuration, its
 prior agent selection restored, and the prerecorded validation app and native
 receiver were closed. No real-user model or agent preferences were changed.
+
+## Local session checks
+
+Cancellation detaches an outstanding permission prompt immediately. A late
+answer or failed write from an earlier session cannot stop its replacement.
+Run the native controller with the built CLI, a locally configured real model,
+and two full takes of the 11-second public JFK WAV with this opt-in test.
+
+```sh
+FSCRIPT_LIVE_DICTATION_CLI="$PWD/target/release/fscript" swift test --package-path desktop --scratch-path target/desktop-build --filter DictationSessionTests
+```
+
+The check dispatches press and release events through the registered Carbon
+handler inside the test process. It verifies recognition, saved output, workspace
+text, private clipboard contents, model reuse and shutdown. It
+does not open the microphone or use the general clipboard.
+
+### Release latency comparison
+
+Run `python3 scripts/benchmark_dictation.py --binary target/release/fscript --model parakeet-ultra` after caching the model. The benchmark feeds the same public JFK WAV at recording speed, saves to a temporary folder and checks the final text for equality. Each mode starts a fresh helper. Later clips reuse the loaded engine. The stop-to-result clock includes capture finalization, remaining model setup, normalization, recognition and saving. It excludes clipboard and destination-app delays.

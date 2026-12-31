@@ -1,0 +1,14 @@
+---
+title: "Filter repeated shortcut events"
+---
+stateDiagram-v2
+  s0: Key up
+  s1: Press queued
+  s2: Key held
+  s3: Waiting for release
+  s4: Released
+  [*] --> s0
+  s0 --> s1: press shortcut
+  s1 --> s2: receive a repeated press
+  s2 --> s3: ignore repeated edge
+  s3 --> s4: release the shortcut

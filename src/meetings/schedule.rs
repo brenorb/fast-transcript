@@ -33,6 +33,7 @@ pub(super) struct Schedule {
     through: u64,
     observed: u64,
     has_text: bool,
+    pub(super) fast_draft: bool,
     // Audio identity deliberately excludes speaker identity. Relabeling the
     // same samples cannot create another inference request.
     cache: HashMap<(u64, u64), Cached>,
@@ -53,6 +54,7 @@ impl Schedule {
             through: 0,
             observed: 0,
             has_text: false,
+            fast_draft: false,
             cache: HashMap::new(),
             chunks: Vec::new(),
             seconds: 0.,
@@ -75,7 +77,7 @@ impl Schedule {
         if available < self.observed || stable > available {
             bail!("recognition schedule received an invalid audio cursor");
         }
-        let cadence = if self.observed > 0 && !self.has_text {
+        let cadence = if (self.observed > 0 || self.fast_draft) && !self.has_text {
             RATE
         } else {
             CADENCE
@@ -239,6 +241,10 @@ impl Schedule {
         output
     }
 
+    pub fn committed_seconds(&self) -> f64 {
+        self.through as f64 / RATE as f64
+    }
+
     pub fn records(&self) -> impl Iterator<Item = &Record> {
         self.committed.iter().chain(&self.draft)
     }
@@ -367,6 +373,7 @@ mod tests {
         schedule
             .advance(2 * RATE, 0, &[], false, &mut recognize)
             .unwrap();
+        assert_eq!(schedule.committed_seconds(), 0.);
         let turns = [Turn {
             start_s: 0.,
             end_s: 2.,
@@ -375,6 +382,7 @@ mod tests {
         schedule
             .advance(2 * RATE, 2 * RATE, &turns, true, &mut recognize)
             .unwrap();
+        assert_eq!(schedule.committed_seconds(), 2.);
         assert_eq!(requests, vec![(0, 2 * RATE)]);
         assert_eq!(schedule.segments()[0].speaker.as_deref(), Some("Speaker 1"));
         assert!(schedule.cache.is_empty());
@@ -760,6 +768,22 @@ mod tests {
         assert_eq!(segments.len(), 1);
         assert_eq!(segments[0].text, "we finished the proposal before Friday");
         assert_eq!((segments[0].start_s, segments[0].end_s), (0., 16.));
+    }
+
+    #[test]
+    fn fast_draft_starts_at_one_second_then_uses_steady_cadence() {
+        let mut schedule = Schedule::new(SourceId::Microphone);
+        schedule.fast_draft = true;
+        let mut ends = vec![];
+        for step in 1..=30 {
+            schedule
+                .advance(step * RATE / 10, 0, &[], false, |a, b| {
+                    ends.push(b);
+                    decoded(a, b)
+                })
+                .unwrap();
+        }
+        assert_eq!(ends, vec![RATE, 3 * RATE]);
     }
 
     #[test]

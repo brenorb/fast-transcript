@@ -1,0 +1,12 @@
+---
+title: "Keep dictation separate from a meeting"
+---
+stateDiagram-v2
+  s0: Clip processing
+  s1: Dictation delivered
+  s2: Meeting active
+  s3: Clip ignored
+  [*] --> s0
+  s0 --> s1: clip arrives while idle
+  s0 --> s2: start a meeting before callback
+  s2 --> s3: discard late clip

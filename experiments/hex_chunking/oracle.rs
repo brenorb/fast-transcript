@@ -26,5 +26,8 @@ fn main() {
     };
     let feed: usize = args[3].parse().unwrap();
     assert!(feed > 0);
+    #[cfg(not(feature = "hybrid"))]
     meeting::transcript::plan(&samples, source, feed);
+    #[cfg(feature = "hybrid")]
+    meeting::transcript::plan_hints(&samples, source, feed);
 }

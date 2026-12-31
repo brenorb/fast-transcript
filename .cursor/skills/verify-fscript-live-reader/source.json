@@ -1,0 +1,7 @@
+{
+  "module": "LiveReader",
+  "source": "desktop/Sources/FastTranscriptApp/TranscriptReader.swift",
+  "guard": "if probe.movedUp(since: metrics) {",
+  "mutation": "if false {",
+  "sha256": "c95daf6d6328e1342066c655ddf1567b7a1833e9014cfdde8927bb922d2de0bc"
+}

@@ -14,20 +14,52 @@ fn words(text: &str) -> Vec<String> {
         .collect()
 }
 
-fn echo(a: &TranscriptSegment, aw: &[String], b: &TranscriptSegment, bw: &[String]) -> bool {
+enum Echo {
+    None,
+    Confirmed,
+    // Only suppress this fragment when another part of the same long cue
+    // independently matches the opposite channel.
+    Fragment,
+}
+
+// Candidates are ordered by length, so a is the shorter cue.
+fn echo(a: &TranscriptSegment, aw: &[String], b: &TranscriptSegment, bw: &[String]) -> Echo {
     if !matches!(
         (a.speaker.as_deref(), b.speaker.as_deref()),
         (Some("Microphone"), Some("System")) | (Some("System"), Some("Microphone"))
-    ) || aw.len().min(bw.len()) < 4
+    ) || aw.len() < 2
         || aw.len().max(bw.len()) > 512
     {
-        return false;
+        return Echo::None;
     }
     let overlap = a.end_s.min(b.end_s) - a.start_s.max(b.start_s);
     let shortest = (a.end_s - a.start_s).min(b.end_s - b.start_s);
     if !shortest.is_finite() || shortest <= 0.0 || overlap < shortest * 0.5 {
-        return false;
+        return Echo::None;
     }
+    let aligned = (a.start_s - b.start_s).abs() <= 0.25 && (a.end_s - b.end_s).abs() <= 0.40;
+    if aw.len() < 4 {
+        if aligned && (aw == bw || (bw.len() == 3 && bw.starts_with(aw))) {
+            return Echo::Confirmed;
+        }
+        return if bw.windows(aw.len()).any(|w| w == aw) && overlap >= shortest * 0.9 {
+            Echo::Fragment
+        } else {
+            Echo::None
+        };
+    }
+    let matched = ordered_matches(aw, bw);
+    if matched * 10 >= aw.len() * 9 || (aligned && aw.len() >= 8 && matched * 100 >= aw.len() * 85)
+    {
+        Echo::Confirmed
+    } else if aw.len() >= 8 && matched * 4 >= aw.len() * 3 && overlap >= shortest * 0.9 {
+        Echo::Fragment
+    } else {
+        Echo::None
+    }
+}
+
+fn ordered_matches(aw: &[String], bw: &[String]) -> usize {
     // Ordered word agreement tolerates a few ASR differences without removing
     // a later repetition or a different sentence that shares a few keywords.
     let mut row = vec![0usize; bw.len() + 1];
@@ -43,7 +75,36 @@ fn echo(a: &TranscriptSegment, aw: &[String], b: &TranscriptSegment, bw: &[Strin
             diagonal = previous;
         }
     }
-    row[bw.len()] * 100 >= aw.len().min(bw.len()) * 90
+    row[bw.len()]
+}
+
+// The two recognizers can cut the same utterance at different times. Compare
+// the complete local cue with simultaneous direct speech before choosing any
+// pairwise winner, so a longer echo cannot erase a remote speaker change.
+fn spans_remote_speech(
+    index: usize,
+    channels: &[TranscriptSegment],
+    tokens: &[Vec<String>],
+) -> bool {
+    let mic = &channels[index];
+    let words = &tokens[index];
+    if !(4..=512).contains(&words.len()) {
+        return false;
+    }
+    let mut direct = Vec::new();
+    let mut count = 0;
+    for (i, cue) in channels.iter().enumerate() {
+        if cue.speaker.as_deref() == Some("System")
+            && mic.end_s.min(cue.end_s) - mic.start_s.max(cue.start_s) > 0.1
+        {
+            if direct.len() + tokens[i].len() > 512 {
+                return false;
+            }
+            direct.extend_from_slice(&tokens[i]);
+            count += 1;
+        }
+    }
+    count >= 2 && ordered_matches(words, &direct) * 100 >= words.len() * 85
 }
 
 pub(crate) fn from_channels(channels: &[TranscriptSegment]) -> Conversation {
@@ -79,17 +140,56 @@ fn reconcile(
             .then_with(|| channels[a].start_s.total_cmp(&channels[b].start_s))
             .then_with(|| a.cmp(&b))
     });
-    let mut retained: Vec<usize> = Vec::new();
-    for index in candidates {
-        if !retained.iter().any(|&other| {
-            echo(
+    let identities: Vec<_> = (0..channels.len()).map(identity).collect();
+    let mut displayed = identities.clone();
+    let mut suppressed: Vec<_> = identities
+        .iter()
+        .enumerate()
+        .map(|(i, label)| {
+            label.as_deref() == Some("Microphone") && spans_remote_speech(i, channels, &tokens)
+        })
+        .collect();
+    let mut retained = Vec::new();
+    for (position, &winner) in candidates.iter().enumerate() {
+        if suppressed[winner] {
+            continue;
+        }
+        retained.push(winner);
+        let mut confirmed = false;
+        let mut fragments = Vec::new();
+        for &index in &candidates[position + 1..] {
+            if suppressed[index]
+                || matches!((&identities[index], &identities[winner]),
+                (Some(a), Some(b)) if a != b && a != "Microphone" && b != "Microphone")
+            {
+                continue;
+            }
+            match echo(
                 &channels[index],
                 &tokens[index],
-                &channels[other],
-                &tokens[other],
-            )
-        }) {
-            retained.push(index);
+                &channels[winner],
+                &tokens[winner],
+            ) {
+                Echo::Confirmed => {
+                    // A fuller microphone echo inherits the remote attribution.
+                    if identities[winner].as_deref() == Some("Microphone") {
+                        if !confirmed {
+                            displayed[winner] = identities[index].clone();
+                        } else if displayed[winner] != identities[index] {
+                            displayed[winner] = None;
+                        }
+                    }
+                    confirmed = true;
+                    suppressed[index] = true;
+                }
+                Echo::Fragment => fragments.push(index),
+                Echo::None => {}
+            }
+        }
+        if confirmed {
+            for index in fragments {
+                suppressed[index] = true;
+            }
         }
     }
     retained.sort_by(|&a, &b| {
@@ -103,7 +203,7 @@ fn reconcile(
         .map(|index| {
             let mut segment = channels[index].clone();
             // A capture source is not a person's identity.
-            segment.speaker = identity(index);
+            segment.speaker = displayed[index].take();
             segment
         })
         .collect();
@@ -201,6 +301,130 @@ mod tests {
             text: text.into(),
             speaker: Some(source.into()),
         }
+    }
+
+    #[test]
+    fn a_split_echo_needs_independent_agreement_and_preserves_unrelated_speech() {
+        let system = segment(0., 9., "Please check the next release before the meeting. We need a final answer on this by Friday. Thank you.", "System");
+        let first = segment(
+            0.,
+            4.,
+            "Please test the next build before the meeting.",
+            "Microphone",
+        );
+        let last = segment(8., 9., "Thank you.", "Microphone");
+        let local = segment(3., 5., "I disagree with that plan.", "Microphone");
+        for fragment in [&first, &last] {
+            assert_eq!(
+                from_channels(&[system.clone(), fragment.clone()])
+                    .segments
+                    .len(),
+                2
+            );
+        }
+        let raw = [
+            first,
+            local.clone(),
+            last,
+            system.clone(),
+            segment(
+                4.,
+                8.,
+                "We need a final answer on this by Friday.",
+                "Microphone",
+            ),
+        ];
+        let view = from_channels(&raw);
+        assert_eq!(view.segments.len(), 2);
+        assert_eq!(view.segments[0].text, system.text);
+        assert_eq!(view.segments[1].text, local.text);
+    }
+
+    #[test]
+    fn aligned_echoes_require_compatible_speakers_and_timing() {
+        for (a, b) in [
+            ("Right now", "Right now, please."),
+            (
+                "Please check the final report before our next meeting",
+                "Please check the final report before the next meeting",
+            ),
+        ] {
+            let mic = segment(0.1, 3.1, a, "Microphone");
+            let system = segment(0., 3., b, "System");
+            assert_eq!(
+                from_channels(&[mic.clone(), system.clone()]).segments.len(),
+                1
+            );
+            assert_eq!(
+                from_channels(&[segment(1., 4., a, "Microphone"), system.clone()])
+                    .segments
+                    .len(),
+                2
+            );
+            assert_eq!(
+                from_identified_channels(&[
+                    (mic, Some("Speaker 1".into())),
+                    (system, Some("Speaker 2".into()))
+                ])
+                .segments
+                .len(),
+                2
+            );
+        }
+    }
+
+    #[test]
+    fn local_echo_across_remote_turns_preserves_both_identities() {
+        let channels = [
+            (
+                segment(
+                    0.,
+                    6.,
+                    "Can we start now? Yes, the team is here.",
+                    "Microphone",
+                ),
+                Some("Microphone".into()),
+            ),
+            (
+                segment(0., 3., "Can we start now?", "System"),
+                Some("Speaker 1".into()),
+            ),
+            (
+                segment(3., 6., "Yes, the team is here.", "System"),
+                Some("Speaker 2".into()),
+            ),
+        ];
+        let view = from_identified_channels(&channels);
+        assert_eq!(view.segments.len(), 2);
+        assert_eq!(view.segments[0].speaker.as_deref(), Some("Speaker 1"));
+        assert_eq!(view.segments[1].speaker.as_deref(), Some("Speaker 2"));
+    }
+
+    #[test]
+    fn longer_local_playback_inherits_the_remote_identity() {
+        let channels = [
+            (
+                segment(
+                    0.,
+                    4.,
+                    "Please check the report again tomorrow.",
+                    "Microphone",
+                ),
+                Some("Microphone".into()),
+            ),
+            (
+                segment(0., 4., "Check the report again tomorrow.", "System"),
+                Some("Speaker 2".into()),
+            ),
+            (
+                segment(0., 3., "I have a separate question.", "Microphone"),
+                Some("Microphone".into()),
+            ),
+        ];
+        let view = from_identified_channels(&channels);
+        assert_eq!(view.segments.len(), 2);
+        assert_eq!(view.segments[0].speaker.as_deref(), Some("Speaker 2"));
+        assert_eq!(view.segments[1].speaker.as_deref(), Some("Microphone"));
     }
 
     #[test]

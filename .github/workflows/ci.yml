@@ -19,7 +19,7 @@ jobs:
         run: python3 scripts/generate_man_page.py --check
       - name: Install conversion test dependency
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - name: Test
+      - name: Test Rust and validate desktop CLI commands and control requests
         run: cargo test --locked
       - name: Publish dry run
         run: cargo publish --dry-run --locked
@@ -29,10 +29,10 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
       - name: Build release binary
         run: cargo build --release --locked
       - name: Install media test dependencies
@@ -67,6 +67,8 @@ jobs:
         run: uv run --no-project python -m unittest tests/test_pypi_wrapper.py
       - name: Model worker protocol tests
         run: uv run --no-project python -m unittest tests/test_model_worker.py
+      - name: SDK runtime provisioning and offline reuse tests
+        run: uv run --no-project python -m unittest tests/test_sdk_runtime_cli.py
       - name: Persistent model preference CLI tests
         run: uv run --no-project python -m unittest tests/test_default_model_cli.py
       - name: Build wheel
@@ -90,7 +92,7 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Private live-speaker protocol properties
@@ -101,7 +103,7 @@ jobs:
           set -euo pipefail
           binary="$(swift build --package-path speakers --scratch-path target/speakers-build --show-bin-path)/FastTranscriptSpeakers"
           python3 scripts/test_live_speakers.py --binary "$binary" --model-dir target/speaker-models --report target/live-speakers-report.json
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: live-speaker-acceptance
@@ -109,13 +111,20 @@ jobs:
           if-no-files-found: ignore
 
   desktop:
-    runs-on: macos-latest
+    # Share the versioned Apple Silicon toolchain used by speaker acceptance.
+    runs-on: macos-15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+      - name: Check desktop warnings and dismissal controls
+        run: bash scripts/lint_desktop_notices.sh
+      - name: Check GUI actions against the CLI inventory
+        run: bash scripts/run_swift_lint.sh scripts/lint_desktop_actions.swift --strict
       - name: Install native client test dependencies
         run: brew install ffmpeg
       - name: Build the shared CLI
@@ -123,6 +132,7 @@ jobs:
       - name: Native shortcut state properties
         run: 'cargo test --locked shortcut::'
       - name: Native process E2E, protocol properties, and batch differential tests
+        timeout-minutes: 10
         run: python3 scripts/test_desktop_client.py
       - name: Build development app bundle
         run: bash scripts/build_macos_app.sh --debug

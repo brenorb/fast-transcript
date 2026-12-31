@@ -49,10 +49,88 @@ audio selects another session folder. This can use a newly selected model and
 needs no recording permission. The same command repairs ownerless recordings;
 interrupted capture remains interrupted after successful recognition.
 
-Coverage changes are shown beside the transcript. The source status is provisional;
-the completed document's `meeting` manifest is authoritative. Device switching or
-an interrupted recording does not establish that audible speech was lost, but
-recognition completion also does not establish full meeting coverage.
+## Five-minute recording reminder
+
+During live manual and automatic meetings, Fast Transcript asks **Is the meeting
+over?** after five minutes without newly recognized speech on either track. The
+window floats above other apps even when the transcript window is closed.
+
+- **End and save meeting** takes the same path as **Stop meeting**.
+- **Keep recording** schedules another check in five minutes.
+- New speech closes the prompt and restarts the timer. Leaving it unanswered
+  keeps recording. The reminder itself never stops a recording automatically.
+
+The timer starts at capture readiness and uses advances in recognized speech
+timestamps. Silent updates and speaker-label revisions leave it alone. Recognition
+delays or failures can cause a reminder during a conversation. The timer is
+inactive while replaying saved audio or finishing a transcript.
+
+## Automatic meeting names
+
+In **Settings → Automatic meeting names**, choose an installed agent or leave
+the selection **Off** (the default). Sign in through the agent’s own CLI. The
+selection is independent of the notes agent. Existing calendar titles take
+priority. To generate names even for scheduled meetings, turn off **Use calendar
+meeting names** in the meeting settings menu.
+
+For each new completed recording with speech and no title, the selected agent
+receives up to 6,000 characters of timed transcript text, including speaker
+labels when available. Longer meetings contribute 2,000 characters each from
+the beginning, middle and end. The agent may send this text to its provider.
+Audio stays local. Opening or reprocessing an old meeting never triggers naming.
+
+The title request runs in the background and asks for a short title in the
+main language of the discussion. History, the document header and export
+filenames use the result saved in `meeting-title.txt` beside the transcript.
+A failed request leaves the transcript and notes intact. Check agent sign-in
+and use **Retry naming** in the transcript.
+
+## Reviewing recording interruptions
+
+History marks each affected meeting with its interruption count or **Recording
+interrupted**. Open that meeting to see the source, cause, and outcome. Use the
+arrows to step through the issues. **Show nearby text** selects the closest
+timed paragraph in a completed transcript. **×** hides the banner for this
+viewing. Reopening the meeting restores the report.
+
+Live warnings identify the input or output to check while the recorder retries.
+The saved report uses the [recording metadata](live-meetings.md) and replaces
+these provisional warnings. Times run from the last saved audio on the affected
+track to the first new audio or the recording cutoff. When audio overlaps, the
+report gives the detection time. An interrupted session also shows the last
+saved position on each track. Older reports can lack timing or a cause.
+
+A device change alone cannot tell us whether anyone spoke during the interval.
+Check another recording or ask a participant about missing words. Retrying
+transcription can help with speech recognition or speaker labels, but it cannot
+restore audio that was never recorded.
+
+### Rules for desktop warnings
+
+- Keep a warning with its owning document or operation. Give history rows their
+  own metadata. Test switching between a flagged meeting, History, and a clean
+  meeting.
+- Use `NoticeBanner` for persistent warnings. Require a named dismiss action,
+  readable primary text, and a visible next step. Keep the complete diagnostic
+  available under **Details** when the summary is shortened.
+- Name what failed, where it happened, and what the user can do. Use the
+  reported cause when available. Make unknowns explicit and distinguish a
+  recoverable processing error from missing input.
+- Exercise the control at 720 × 500. Check long messages, duplicate events,
+  new issues after dismissal, and multiple sources. See
+  [MeetingWarningTests](../desktop/Tests/FastTranscriptAppTests/MeetingWarningTests.swift)
+  and [MeetingHistoryTests](../desktop/Tests/FastTranscriptAppTests/MeetingHistoryTests.swift).
+- For controls backed by AppKit buttons, use `performClick` and wait for the
+  resulting state change. For SwiftUI clicks use [testClick](../desktop/Tests/FastTranscriptAppTests/WindowClick.swift).
+  Queue the release before dispatching the press so a synchronous AppKit
+  tracking loop can complete even on a runner with no human interaction.
+
+The macOS pre-commit hook checks staged Swift sources. CI runs
+`bash scripts/lint_desktop_notices.sh` against the checkout using Xcode’s
+SwiftSyntax. It flags direct warning and error labels, empty dismissal callbacks,
+missing accessible dismiss controls and small, secondary or single-line banner
+text. Automated checks cover common patterns. Reviewers still need to verify
+the cause and recommended action against the actual failure.
 
 ## Validation
 
