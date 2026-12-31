@@ -46,6 +46,8 @@ def main():
     args = parser.parse_args()
     suite = json.loads(args.suite.read_text())
     assert suite["protocol"] == "asr-v2"
+    if not suite["manifests"]:
+        raise ValueError("benchmark suite requires at least one manifest")
     manifests = {}
     lib_path = ROOT / "datasets/librispeech-validation-clean-50/manifest.json"
     lib = {
@@ -119,6 +121,8 @@ def main():
         caption_text = " ".join(caption_parts)
         assert caption_text == manifests["pt-tedx-yvonne"][1]["utterances"][0]["text"]
     env = json.loads((args.runs_dir / "environment.json").read_text())
+    if env["repetitions"] < 1:
+        raise ValueError("benchmark requires at least one repetition")
     for path, sha in env["input_sha256"].items():
         assert digest(REPO / path) == sha
     summary = json.loads((args.runs_dir / "summary.json").read_text())

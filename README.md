@@ -71,8 +71,19 @@ text arrive; copy, export, select a partial interval, choose a model, and create
 notes with an installed external agent. The app uses the same CLI operations.
 See [desktop setup and controls](docs/desktop.md) and the
 [sequential app roadmap](docs/app-roadmap.md) for delivered and upcoming features.
-This build is ad-hoc signed for local development; release distribution follows
-the recording and meeting milestones.
+The 1.3.0 developer build uses an existing local signing identity when configured.
+See [Mac disk images, checksums and updates](docs/macos-distribution.md#disk-images-and-updates).
+
+Press **⌘K** to find a saved meeting, imported file or note. Select a paragraph
+in a saved meeting and use **Play from selection** to hear the original audio.
+**Review** saves corrections separately. **Ask meetings** previews evidence before
+you send it to an agent. Use **Storage** for verified archives, **Settings** for
+personal spellings and **File queue** to process a folder.
+
+See the [desktop guide](docs/desktop.md#local-library-and-transcript-review),
+[CLI commands](docs/control-cli.md#library-and-review),
+[design decisions](docs/roadmap-decisions.md), [file and dictation results](docs/benchmarks/roadmap-performance.md)
+and [live speech trials](docs/benchmarks/live-speech-trials.md).
 
 Microphone dictation is available through `fscript record` on macOS. Ctrl-C
 finishes the clip; agents can use `fscript record --duration 10`. A warm JSONL

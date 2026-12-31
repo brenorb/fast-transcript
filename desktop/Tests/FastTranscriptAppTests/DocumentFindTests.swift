@@ -1,3 +1,4 @@
+import AVFoundation
 import AppKit
 import FastTranscriptClient
 import SwiftUI
@@ -6,6 +7,38 @@ import XCTest
 
 @MainActor
 final class DocumentFindTests: XCTestCase {
+    func testPlaybackOfSpeechAndAdjacentCues() throws {
+        let root = (0..<4).reduce(URL(fileURLWithPath: #filePath)) { url, _ in url.deletingLastPathComponent() }
+        let source = root.appendingPathComponent("experiments/transcription_benchmarks/audio/audio_15s_16k_mono.wav")
+        let player = try AVAudioPlayer(data: Data(contentsOf: source))
+        player.volume = 0
+        player.enableRate = true
+        player.rate = 1.5
+        XCTAssertEqual(player.duration, 15, accuracy: 0.01)
+        player.currentTime = 5
+        let cues = try JSONDecoder().decode([TranscriptSegment].self, from: Data(#"[{"start_s":0,"end_s":5,"text":"First"},{"start_s":5,"end_s":15,"text":"Second"}]"#.utf8))
+        let find = DocumentFind()
+        let reader = NSTextView()
+        find.reader = reader
+        find.available = true
+        reader.textStorage?.setAttributedString(SearchableDocument(text: "", paragraphs: cues, find: find).render())
+        find.showNearbyText(player.currentTime)
+        XCTAssertEqual(find.selectedTime, 5)
+    }
+
+    func testPlaybackSelectionUsesSourceTimeEvenWithRepeatedText() throws {
+        let rows = try JSONDecoder().decode([TranscriptSegment].self, from: Data(#"[{"start_s":4.5,"end_s":7,"text":"Olá ✍️","speaker":"Ana"},{"start_s":90,"end_s":94,"text":"Olá ✍️","speaker":"Ben"}]"#.utf8))
+        let find = DocumentFind()
+        let reader = NSTextView()
+        find.reader = reader
+        find.available = true
+        reader.textStorage?.setAttributedString(SearchableDocument(text: "", paragraphs: rows, find: find).render())
+        find.showNearbyText(91)
+        XCTAssertEqual(find.selectedTime, 90)
+        XCTAssertEqual(find.passage(at: 4.5), 4.5)
+        XCTAssertNil(find.passage(at: 40))
+    }
+
     func testSavedMeetingKeepsStableLayoutWhileScrollingBothWays() async throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
         let workspace = Workspace()

@@ -326,9 +326,11 @@ fn run_source(
 ) -> Result<()> {
     let factory = SourceFactory::new(track)?;
     let emit = |at, samples: &[i16]| lock(&writer)?.append(track, at, samples);
-    let notify = |state: &str, reason: Option<&str>| {
+    let notify = |state: &str, reason: Option<&str>, device: Option<String>| {
         // Status cannot backpressure audio. The durable manifest is authoritative.
-        let _ = notices.try_send(serde_json::json!({"track":track,"state":state,"reason":reason}));
+        let _ = notices.try_send(
+            serde_json::json!({"track":track,"state":state,"reason":reason,"device":device}),
+        );
     };
     let mut generation = None;
     let mut interruption = None;
@@ -382,7 +384,7 @@ fn run_source(
                             at,
                             format!("{error:#}"),
                         )?);
-                        notify("reconnecting", Some(&format!("{error:#}")));
+                        notify("reconnecting", Some(&format!("{error:#}")), None);
                     }
                     next_attempt = Instant::now() + Duration::from_secs(1);
                 }
@@ -408,7 +410,7 @@ fn run_source(
                 && route_changed.as_ref().is_ok_and(|changed| !changed)
                 && !ready.swap(true, Ordering::AcqRel)
             {
-                notify("ready", None);
+                notify("ready", None, current.source.display_name());
             }
             if current.normalizer.first_frame().is_some() {
                 accepted = true;
@@ -417,7 +419,7 @@ fn run_source(
                         .try_resume_route(index, current.normalizer.first_frame().unwrap())?
                     {
                         interruption = None;
-                        notify("receiving", None);
+                        notify("receiving", None, None);
                     }
                 }
             }
@@ -461,7 +463,7 @@ fn run_source(
                         format!("{error:#}"),
                     )?);
                 }
-                notify("reconnecting", Some(&format!("{error:#}")));
+                notify("reconnecting", Some(&format!("{error:#}")), None);
                 next_attempt = Instant::now() + Duration::from_millis(500);
             }
         }

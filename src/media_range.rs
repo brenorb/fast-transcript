@@ -93,7 +93,7 @@ impl ResolvedRange {
     }
 }
 
-fn parse_time(value: &str, flag: &str) -> Result<f64> {
+pub(crate) fn parse_time(value: &str, flag: &str) -> Result<f64> {
     let invalid =
         || anyhow::anyhow!("invalid --{flag} value {value:?}; use seconds, MM:SS, or HH:MM:SS");
     let parts: Vec<_> = value.split(':').collect();

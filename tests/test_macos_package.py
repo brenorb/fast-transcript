@@ -108,6 +108,26 @@ class MacOSPackage(unittest.TestCase):
         cls.app = cls.extracted / 'Fast Transcript.app'
         cls.binary = cls.app / 'Contents/Helpers/fscript'
 
+    def test_disk_image_matches_the_archive_when_requested(self):
+        image = self.manifest.get("disk_image")
+        if image is None:
+            return
+        path = self.artifact / image["filename"]
+        self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), image["sha256"])
+        self.assertEqual(path.with_suffix(".dmg.sha256").read_text(), f'{image["sha256"]}  {path.name}\n')
+        subprocess.run(["hdiutil", "verify", "-quiet", path], check=True)
+        with tempfile.TemporaryDirectory() as mount:
+            subprocess.run(["hdiutil", "attach", "-quiet", "-readonly", "-nobrowse", "-noautoopen",
+                            "-mountpoint", mount, path], check=True)
+            try:
+                self.assertEqual(os.readlink(Path(mount) / "Applications"), "/Applications")
+                self.assertTrue((Path(mount) / "Getting started.txt").is_file())
+                for record in self.manifest["app"]["executables"]:
+                    actual = Path(mount) / self.app.name / record["path"]
+                    self.assertEqual(hashlib.sha256(actual.read_bytes()).hexdigest(), record["sha256"])
+            finally:
+                subprocess.run(["hdiutil", "detach", "-quiet", mount], check=True)
+
     def test_archive_crc_file_modes_checksums_and_independent_executable_bytes(self):
         expected = self.manifest['archive']['sha256']
         independent = subprocess.check_output(['shasum', '-a', '256', str(self.archive)], text=True).split()[0]

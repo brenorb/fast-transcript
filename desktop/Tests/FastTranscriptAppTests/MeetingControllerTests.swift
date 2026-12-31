@@ -132,6 +132,7 @@ final class MeetingControllerTests: XCTestCase {
         try await wait { updates > 0 || controller.error != nil }
         XCTAssertNil(controller.error)
         XCTAssertTrue(controller.isActive)
+        XCTAssertEqual(controller.devices, ["microphone": "Test audio", "system": "Test audio"])
         XCTAssertFalse(readingText.isEmpty)
         controller.stop()
         try await wait { !controller.isActive }
@@ -146,6 +147,7 @@ final class MeetingControllerTests: XCTestCase {
         controller.start(executable: binary, outputDirectory: root, savedDirectory: directory, environment: environment, beforeStart: {})
         try await wait { !controller.isActive }
         XCTAssertEqual(controller.state, .completed)
+        XCTAssertTrue(controller.devices.isEmpty)
         XCTAssertEqual(final, live)
         await controller.shutdown()
     }

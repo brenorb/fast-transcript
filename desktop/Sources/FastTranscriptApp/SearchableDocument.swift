@@ -7,13 +7,24 @@ import SwiftUI
 final class DocumentFind: ObservableObject {
     @Published var available = false
     weak var reader: NSTextView?
+    var pendingTime: Double?
 
     // Capture UTF-16 ranges while rendering so repeated phrases and speaker labels
     // cannot send a time-based jump to another occurrence of the same words.
     fileprivate var locations: [(start: Double, end: Double, range: NSRange)] = []
 
+    var selectedTime: Double {
+        guard let reader else { return 0 }
+        let offset = reader.selectedRange().location
+        return locations.first { NSMaxRange($0.range) >= offset }?.start ?? locations.last?.start ?? 0
+    }
+
+    func passage(at seconds: Double) -> Double? {
+        locations.first { $0.start <= seconds && seconds < $0.end }?.start
+    }
+
     func showNearbyText(_ seconds: Double) {
-        guard available, let reader, let nearest = locations.min(by: {
+        guard available, let reader, let nearest = locations.first(where: { $0.start <= seconds && seconds < $0.end }) ?? locations.min(by: {
             max($0.start - seconds, seconds - $0.end, 0) < max($1.start - seconds, seconds - $1.end, 0)
         }) else { return }
         reader.window?.makeFirstResponder(reader)
@@ -130,6 +141,13 @@ struct SearchableDocument: NSViewRepresentable {
         scroll.needsLayout = true
         reader.setAccessibilityIdentifier(paragraphs.isEmpty ? "transcriptText" : "meetingTranscript")
         reader.textStorage?.setAttributedString(render())
+        if let time = find.pendingTime {
+            find.pendingTime = nil
+            DispatchQueue.main.async { [weak reader] in
+                guard find.reader === reader else { return }
+                find.showNearbyText(time)
+            }
+        }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView scroll: DocumentScrollView, context: Context) -> CGSize? {

@@ -153,7 +153,7 @@ class MeetingSpeakersCLI(unittest.TestCase):
         manifest_path.write_text(json.dumps(manifest))
         for name, frames in zip(('microphone.pcm', 'system.pcm'), manifest['track_frames']):
             (directory / name).write_bytes(b'\x01\x02' * frames)
-        self.env.update(SYSTEM_ONLY='1', SPEAKER_CONFIRM='1', **environment)
+        self.env.update(SYSTEM_ONLY='1', SPEAKER_CONFIRM='1', FSCRIPT_BUFFER_MEETINGS='1', **environment)
         replay = subprocess.run([str(meeting_tests.fixture.BINARY), 'meeting', 'transcribe', str(directory),
                                  '--model', 'ultra', '--json'], env=self.env, cwd=self.root,
                                 capture_output=True, text=True, timeout=30)

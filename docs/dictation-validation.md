@@ -19,9 +19,8 @@ the window also ends a toggle recording. Global holds end on shortcut release.
 A release before the recorder is ready cancels the hold. A release while the
 microphone opens stops the clip as soon as capture is acknowledged.
 
-The first press starts capture after microphone approval. Release finishes capture
-before the helper loads the model. Later clips reuse it until the helper stops.
-The desktop uses `record --control --defer-model`. In this mode `ready` means ready to capture, with a null model
+The first press starts capture after microphone approval. Loading starts alongside capture. Release finishes capture before recognition. Later clips reuse it until the helper stops.
+The desktop uses `record --control --warm-on-start`. In this mode `ready` means ready to capture, with a null model
 and zero load time. Standalone CLI sessions retain their existing behavior.
 The physical acceptance results below describe the previous helper-owned shortcut and delivery path.
 
@@ -407,3 +406,7 @@ The check dispatches press and release events through the registered Carbon
 handler inside the test process. It verifies recognition, saved output, workspace
 text, private clipboard contents, model reuse and shutdown. It
 does not open the microphone or use the general clipboard.
+
+### Release latency comparison
+
+Run `python3 scripts/benchmark_dictation.py --binary target/release/fscript --model parakeet-ultra` after caching the model. The benchmark feeds the same public JFK WAV at recording speed, saves to a temporary folder and checks the final text for equality. Each mode starts a fresh helper. Later clips reuse the loaded engine. The stop-to-result clock includes capture finalization, remaining model setup, normalization, recognition and saving. It excludes clipboard and destination-app delays.

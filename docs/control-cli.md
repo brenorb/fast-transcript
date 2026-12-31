@@ -112,6 +112,8 @@ Model/device overrides reuse the file-transcription configuration. Help never
 opens the microphone or loads a model. See docs/recording.md for the protocol,
 permissions, platform coverage, and validation.
 
+With --control --warm-on-start, the first recording starts model loading in parallel with capture. Stopping ends capture before waiting for the model. Cancel discards the recording and keeps the helper warm. No recording is sent for inference until stop. The desktop uses this mode.
+
 With --control --defer-model, ready reports a null model and zero load time.
 The first stop loads the model for transcription. Later clips reuse it.
 This mode cannot be combined with --hotkey.
@@ -370,3 +372,64 @@ Watch is an explicit opt-in independent of that preference. Override the shared
 meetings.json preference/lock profile with FSCRIPT_MEETING_CONFIG_FILE. The desktop gear/menu toggle uses this preference and one controlled watcher. It
 reserves the workspace before accepting an offer; disabling finishes active capture.
 Cancel disables the saved preference, while Quit preserves it for future startup.
+
+## Library and review
+
+Run `fscript library` for desktop imports and meetings, or `fscript library "release date" --json` for the first literal, case-insensitive match per document in speech, speaker labels, titles or notes. Use `--root DIRECTORY` to override FSCRIPT_APP_DATA_DIR, `--meetings` for sessions, and `--latest` for the newest stopped session with speech. Byte counts cover direct files, including both saved PCM tracks. This scans local files on demand. It sends nothing to an agent. Use explicit paths for media literally named library or review.
+
+Run `fscript review transcript.json --json` to list timed passages and suggested splits after five minutes without recognized words. Numbers begin at one. For example:
+
+```sh
+fscript review transcript.json --cue 2 --speaker Ana --all
+fscript review reviewed.json --cue 3 --text-file correction.txt --paragraph
+fscript review reviewed.json --cue 8 --split
+fscript export reviewed.json --format srt
+```
+
+Review writes a separate reviewed.json beside the input. Further edits update that copy atomically. Pass the revision from the JSON preview with `--expect REVISION` to reject stale edits. The desktop editor always checks this value and prompts before leaving a changed passage. Concurrent review writes to one folder are refused. Split copies preserve internal paragraph breaks and are searchable even after another split. The original audio, timeline and transcript remain unchanged. Use the original explicitly for unedited exports. The library favors reviewed.json even after retranscribing the original. Corrections retain cue timing. Split creates two independent transcript copies in part- folders, preserving source timestamps and leaving the recording intact. It does not duplicate audio. Notes are snapshots. Generate them again after correcting a transcript.
+
+Use `fscript notes transcript.json --template technical` for constraints and tradeoffs. Other choices are meeting (default), lecture, business and interview. Templates apply to explicit notes requests only. Your selected agent receives the transcript.
+
+## Meeting playback
+
+`fscript play SESSION --at 12:34 --duration 20 --track system --speed 1.25` plays a saved excerpt through the macOS audio player. Track choices are both (default), microphone and system. The start defaults to zero and duration defaults to 30 seconds with a 120-second limit per request. Use `--wav` to write 16 kHz mono WAV to a pipe or file at original speed, without starting a player. No model or external agent is needed. The command refuses live recordings. Use ./play for a media file named play.
+
+## Meeting questions
+
+Run `fscript ask "When will Atlas ship?" --json` to preview matching passages from stopped meetings locally. Pass `--root DIRECTORY` for a separate desktop library. The preview ranks distinct matching words, including speakers. It considers the first 600 characters per cue and shows up to three matches per meeting, eight total. It favors the reviewed copy. Empty results and unreadable sessions can mean missing evidence.
+
+Run `fscript ask "When will Atlas ship?" --agent codex --expect PREVIEW` with the returned preview ID to send the question and those excerpts to that agent. Omit --expect to send current matches directly. The prompt includes IDs, speakers, times and text. Paths and titles are local metadata. Use only a trusted agent. Its own permissions, logs and online processing apply. The default timeout is 120 seconds. Adjust it with --timeout SECONDS. No answer is written to the meeting. Each claim must cite a known excerpt with a verbatim quote. Check the interpretation by opening that source. Use ./ask for media named ask.
+
+## Desktop preferences
+
+On macOS, `fscript desktop --json` reads the app's saved settings. Run `fscript desktop --paste on` or `--paste off` for shortcut dictation. This does not grant Accessibility permission. Use `fscript desktop --naming-agent codex` to authorize automatic transmission of future meeting excerpts to that agent for titles, or `--naming-agent off` to disable it. Changes apply on the next desktop launch. Quit the app first if you need a change to apply to the very next session.
+
+With a quiet-meeting reminder showing, `fscript desktop --snooze SESSION` asks the app to keep recording for five more quiet minutes. The request is tied to the current prompt. It cannot stop or start recording. Use ./desktop for a file named desktop.
+
+## Personal vocabulary
+
+`fscript vocabulary set "git hub" GitHub` saves a local correction. List spellings with `fscript vocabulary`, preview with `fscript vocabulary test "visit git hub"` and undo with `fscript vocabulary remove "git hub"`. Rules live in vocabulary.json next to the default model settings. Override the path with FSCRIPT_VOCABULARY_FILE. Use ./vocabulary to open a media file named vocabulary.
+
+New local recognition sessions apply these rules to files, dictation and meetings. They match whole words without regard to case and keep literal spacing and punctuation. The longest match wins, and substitutions never cascade. Each recognition result and timed segment is processed separately. A phrase spanning segments can therefore appear differently in plain and timed output. The change is applied before saving new recognition text, so keep original audio if you want to transcribe again without a rule. Existing files, downloaded captions, and reviewed copies stay unchanged. Restart warm CLI sessions to reload.
+
+## Local file queue
+
+Use `fscript batch add folder lecture.wav` and then `fscript batch run`. A run processes complete files one at a time using the selected speech model. Reuse avoids model loading between successful jobs. Directory selection scans common audio and video extensions recursively, skipping hidden entries and symlinks. Pass unusual media paths directly. URLs, clip ranges and speaker detection are outside this queue.
+
+Use `fscript batch --json` to see IDs, source paths, per-file errors and saved state. While running, `fscript batch pause` stops after the current file. Resume with run. Use `fscript batch first ID` to prioritize a waiting item, `fscript batch retry ID` to clear a failure before running again, or `fscript batch remove ID` to forget a row. Removing a row leaves both the input and saved transcript intact. A successful queue command can include failed jobs. Check each item's error field. An interrupted current file restarts from the beginning on the next run.
+
+The default queue and results live in your desktop library. Override it with `fscript batch --root DIRECTORY add folder` and use that root on subsequent invocations. State lives in .batch.json and each saved transcript in ID/transcript.json. Use ./batch to open media named batch.
+
+## Storage and retention
+
+Use `fscript library --meetings --older-than-days 90 --json` to review audio_bytes and archive locations. Age uses meeting start or the last document change for imports. No retention timer deletes files.
+
+* `fscript storage SESSION --backup DESTINATION` creates a new private subfolder under an existing directory. It copies both PCM tracks, the manifest, transcript, corrections, split documents, title and notes when present. It verifies the copies against the source bytes.
+* `fscript storage SESSION --archive DESTINATION` makes the same backup and removes the original PCM tracks only after verification. Use a private external drive to free local space. This requires a readable transcript with speech. The local .audio-archive file records the backup path. An interrupted archive can leave one local track. Restore both from the completed backup.
+* `fscript storage SESSION --restore BACKUP` takes the specific backup folder, checks matching meeting metadata and track sizes, and fills missing audio without overwriting existing tracks or later edits. Keep the backup secure. Matching metadata and sizes cannot prove that someone has not altered a backup.
+
+Storage actions require an idle session. Choose an existing folder outside the recording for backups. They are ordinary files without added encryption. Use ./storage for a file named storage.
+
+## Desktop update check
+
+`fscript updates --json` contacts the public GitHub releases API only on request. It checks 30 recent releases for a stable macOS package of this architecture with a matching checksum sidecar. It skips developer artifacts, drafts, prereleases and CLI-only releases. The result includes a release page when a package matches. Asset names alone do not validate a download. No files are installed, no credentials are sent and the request includes no library content. Use ./updates for media named updates.

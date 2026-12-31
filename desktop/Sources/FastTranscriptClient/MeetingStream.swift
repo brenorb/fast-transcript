@@ -45,6 +45,7 @@ public struct MeetingEvent: Decodable, Sendable {
         public let result: TranscriptSnapshot?
         public let manifest: MeetingManifest?
         public let track: String?
+        public let device: String?
         public let state: String?
         public let reason: String?
         public let message: String?

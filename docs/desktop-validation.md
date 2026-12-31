@@ -126,3 +126,7 @@ frozen canonical CLI. Select full Xcode through a process-local `DEVELOPER_DIR`
 when the machine's default Command Line Tools selection lacks XCTest; changing
 the system-wide selection is unnecessary. CI also validates the pinned 26.3
 compiler. These checks use prerecorded audio and deterministic workers.
+
+## Speaker export with and without the bundled helper
+
+Run the live-update and saved-audio fixture in tests/test_meeting_cli.py with FSCRIPT_TEST_BINARY pointing first to a standalone executable and then to one with the native speaker worker beside it. With a system-only speaker backend, Microphone identifies local speech in both the conversation and the speaker export. With no backend, the raw channel names stay out of that export. System is never a person.

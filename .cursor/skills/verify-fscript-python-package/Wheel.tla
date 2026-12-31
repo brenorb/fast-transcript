@@ -14,7 +14,7 @@ Inspect ==
           [] OTHER -> "stage"]
 Stage ==
     /\ b.phase = "stage"
-    /\ b' = [b EXCEPT !.phase = "build", !.staged = TRUE]
+    /\ b' = [b EXCEPT !.phase = "build", !.staged = TRUE, !.expectedName = TRUE]
 Build ==
     /\ b.phase = "build"
     /\ b' = [b EXCEPT !.phase = "finished"]

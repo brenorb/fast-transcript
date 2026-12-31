@@ -31,7 +31,7 @@ def archive(app, destination):
     run(['ditto', '-c', '-k', '--sequesterRsrc', '--keepParent', app, destination])
 
 
-def notarize(app, submission, profile, *, execute=run):
+def notarize(app, submission, profile, *, execute=run, assessment="execute"):
     response = execute(['xcrun', 'notarytool', 'submit', submission, '--keychain-profile', profile,
                         '--wait', '--timeout', '20m', '--output-format', 'json'], text=True)
     receipt = json.loads(response.stdout)
@@ -39,8 +39,46 @@ def notarize(app, submission, profile, *, execute=run):
         raise ValueError(f"Notarization was not accepted (submission {receipt.get('id', 'unknown')}, status {receipt.get('status', 'unknown')}); no distribution archive was produced")
     execute(['xcrun', 'stapler', 'staple', app])
     execute(['xcrun', 'stapler', 'validate', app])
-    execute(['spctl', '--assess', '--type', 'execute', '--verbose=4', app])
+    extra = ["--context", "context:primary-signature"] if assessment == "open" else []
+    execute(['spctl', '--assess', '--type', assessment, *extra, '--verbose=4', app])
     return dict(id=receipt['id'], status=receipt['status'])
+
+
+def disk_image(app, scratch, destination, identity=None, profile=None):
+    source = scratch / "volume"
+    source.mkdir()
+    run(["ditto", app, source / app.name])
+    (source / "Applications").symlink_to("/Applications")
+    (source / "Getting started.txt").write_text(
+        "Fast Transcript for Mac\n\n"
+        "Quit Fast Transcript before updating. Drag Fast Transcript into Applications. "
+        "Open it there, then eject this disk. Your library stays in Application Support.\n\n"
+        "Start with Transcribe to choose an audio file. The first use of a speech model "
+        "can require a download. Meetings use the microphone and Mac audio. "
+        "Grant access when prompted and let participants know before recording.\n\n"
+        "Hold Control-Shift-Space to dictate. Use Command-K to search. "
+        "Agent features may share text with your chosen provider. "
+        "Check for updates from the Fast Transcript menu.\n", encoding="utf-8")
+    run(["hdiutil", "create", "-quiet", "-fs", "HFS+", "-format", "UDZO", "-volname",
+         "Fast Transcript", "-srcfolder", source, destination])
+    receipt = None
+    if profile:
+        run(["codesign", "--sign", identity, "--timestamp", destination])
+        receipt = notarize(destination, destination, profile, assessment="open")
+    run(["hdiutil", "verify", "-quiet", destination])
+    mount = scratch / "mounted"
+    mount.mkdir()
+    run(["hdiutil", "attach", "-quiet", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", mount, destination])
+    try:
+        if os.readlink(mount / "Applications") != "/Applications":
+            raise ValueError("Installer destination is not Applications")
+        if check_bundle(mount / app.name, ROOT) != check_bundle(app, ROOT):
+            raise ValueError("Mounted disk image differs from the validated app")
+    finally:
+        run(["hdiutil", "detach", "-quiet", mount])
+    checksum = sha256(destination)
+    destination.with_suffix(".dmg.sha256").write_text(f"{checksum}  {destination.name}\n")
+    return dict(filename=destination.name, sha256=checksum, notarization=receipt)
 
 
 def package(args):
@@ -50,21 +88,33 @@ def package(args):
         raise ValueError('--notary-profile requires --sign-identity with an existing Developer ID Application certificate')
     if args.notary_profile and args.debug:
         raise ValueError('notarized distribution requires a release build; omit --debug')
+    if args.local_identity:
+        if args.sign_identity != '-' or args.notary_profile:
+            raise ValueError("A local identity cannot be combined with a release identity or notarization")
+        pin = Path.home() / "Library/Application Support/fast-transcript/local-signing-identity"
+        if not pin.is_file() or pin.is_symlink():
+            raise ValueError("Missing pinned local identity")
     source = source_state(ROOT)
     output = args.output_dir.absolute()
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.fscript-package-', dir=output) as temporary:
         scratch = Path(temporary)
         app = scratch / 'Fast Transcript.app'
-        command = ['bash', ROOT / 'scripts/build_macos_app.sh', '--output', app,
-                   '--sign-identity', args.sign_identity]
+        command = ['bash', ROOT / 'scripts/build_macos_app.sh', '--output', app]
+        if not args.local_identity:
+            command.extend(['--sign-identity', args.sign_identity])
         if args.debug:
             command.append('--debug')
         if args.hardened_runtime:
             command.append('--hardened-runtime')
         # Build diagnostics stay on stderr; successful stdout is one artifact path.
-        subprocess.run(list(map(str, command)), stdin=subprocess.DEVNULL, stdout=sys.stderr, check=True)
+        env = dict(os.environ)
+        if args.local_identity:
+            env.pop("FSCRIPT_SIGNING_IDENTITY", None)
+        subprocess.run(list(map(str, command)), env=env, stdin=subprocess.DEVNULL, stdout=sys.stderr, check=True)
         info = check_bundle(app, ROOT, require_hardened=args.hardened_runtime or args.sign_identity != '-')
+        if args.local_identity and not all(r['signature']['kind'] == 'certificate' for r in info['executables']):
+            raise ValueError('Missing local certificate signature')
         notarization = None
         if args.notary_profile:
             if not all(record['signature']['developer_id'] for record in info['executables']):
@@ -96,6 +146,9 @@ def package(args):
         manifest = dict(version=1, kind=kind, configuration='debug' if args.debug else 'release',
                         source=source, app=info, archive=dict(filename=zipped.name, sha256=checksum),
                         notarization=notarization)
+        if args.disk_image:
+            manifest["disk_image"] = disk_image(app, scratch, staged / (stem + ".dmg"),
+                                                 args.sign_identity, args.notary_profile)
         (staged / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
         os.rename(staged, destination)
     return destination
@@ -104,6 +157,8 @@ def package(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output-dir', type=Path, default=ROOT / 'dist-macos', help='Artifact parent directory (default: dist-macos)')
+    parser.add_argument('--disk-image', action='store_true', help='Also make and verify a drag-to-Applications installer')
+    parser.add_argument('--local-identity', action='store_true', help='Require the pinned development certificate for a local update')
     parser.add_argument('--debug', action='store_true', help='Build a development debug app instead of release')
     parser.add_argument('--sign-identity', default=os.environ.get('FSCRIPT_SIGNING_IDENTITY', '-'),
                         help='Existing codesign identity; default is ad-hoc (-), or FSCRIPT_SIGNING_IDENTITY')

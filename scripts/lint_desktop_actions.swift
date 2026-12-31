@@ -89,6 +89,16 @@ final class Actions: SyntaxVisitor {
 let presentation: [String: [String]] = [
     "Window, sheet and sidebar navigation": [
         "CalendarAccountsView Button {dismiss()}",
+        "LibraryPanel Button {navigate(nil)}",
+        "LibraryPanel Button {proceed()}",
+        "LibraryPanel Button {}",
+        "LibraryPanel Button {dismiss()}",
+        "LibraryPanel Button {navigate(i)}",
+        "MeetingMemory Button {dismiss()}",
+        "VocabularyPanel Button {dismiss()}",
+        "BatchPanel Button {dismiss()}",
+        "Workspace addButton withTitle:\"Later\"",
+        "StoragePanel Button {dismiss()}",
         "ContentView onChange {workspace.showingHome=false}",
         "ContentView onChange {workspace.showingHome=false}",
         "ContentView Button {workspace.showingHome=true}",
@@ -130,27 +140,7 @@ let presentation: [String: [String]] = [
     ],
 ]
 
-// Existing product gaps only. Remove the exact sites when adding their CLI contracts.
-let knownGaps: [String: [String]] = [
-    "List or rescan desktop meeting history": [
-        "MeetingHistory Button {retry+=1}",
-        "MeetingHistory Button {retry+=1}",
-        "WorkspaceHome HomeSection.history",
-    ],
-    "Find the most recent meeting with speech": [
-        "FastTranscriptApp Button workspace.openLastMeeting",
-        "WorkspaceHome Button workspace.openLastMeeting",
-    ],
-    "Snooze the five-minute recording reminder": [
-        "MeetingSilenceReminder Button {answer(false)}",
-    ],
-    "Persist an automatic naming agent or turn naming off": [
-        "WorkspaceHome Picker $titles.agent",
-    ],
-    "Persist automatic paste for shortcut dictation": [
-        "WorkspaceHome Toggle Binding(get:{workspace.paste.enabled},set:{workspace.paste.setEnabled($0)})",
-    ],
-]
+let knownGaps: [String: [String]] = [:]
 
 struct Contract: Decodable {
     let name: String
