@@ -411,6 +411,7 @@ fscript meeting auto [status|enable|disable] [\-\-json]
 fscript meeting \-\-control
 fscript meeting status SESSION [\-\-json]
 fscript meeting recover SESSION [\-\-json]
+fscript stop [\-\-no\-wait] [\-\-json]
 fscript calendar [\-\-json]
 fscript calendar status [\-\-json]
 fscript calendar connect [\-\-json]
@@ -697,6 +698,14 @@ saved model. The capture service requires macOS 14.2+
 and OS microphone/system\-audio access. The desktop uses these same commands.
 Native capture passed local acceptance on built\-in devices; see
 docs/live\-meetings.md for the protocol and hardware coverage limits.
+.PP
+\fBfscript stop\fR finishes the active meeting from another terminal, a script
+or an
+agent. It equals one Ctrl\-C in the recording terminal, waits for pending
+transcription, and prints the completed transcript path. \-\-no\-wait returns
+once
+the stop is requested and prints the session directory. It exits with an error
+when this profile is not recording a meeting; dictation is not affected.
 .PP
 \-\-duration SECONDS stops capture without a terminal. \-\-output\-dir DIR
 chooses the

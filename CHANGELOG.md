@@ -12,6 +12,7 @@ the [delivery ledger](docs/app-roadmap.md).
 - Warm dictation during the hold, buffer worker audio for files and dictation and apply personal spelling rules.
 - Show recording devices and saved positions, queue local files and verify audio archives before removal.
 - Build verified disk images and check stable Mac releases on demand. See [design and evaluation](docs/roadmap-decisions.md).
+- Add `fscript stop` to finish the active meeting from another terminal, script or agent and print its transcript path.
 
 ### Earlier 1.2.0 development work
 

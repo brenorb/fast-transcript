@@ -50,6 +50,7 @@ mod routing_tests {
             "skill",
             "record",
             "meeting",
+            "stop",
             "calls",
             "calendar",
             "permissions",
@@ -143,6 +144,9 @@ fn command() -> Command {
                 .arg(Arg::new("model").long("model").help("Override the shared speech-model preference"))
                 .arg(Arg::new("device").long("device").default_value("auto").help("Inference device supported by the model"))
                 .arg(Arg::new("model-dir").long("model-dir").help("Existing speech-model directory"))))
+        .subcommand(Command::new("stop").about("Finish the meeting being recorded and print its transcript path")
+            .after_help("Run it from another terminal, a script or an agent. It equals one Ctrl-C in the recording terminal, then waits for pending transcription. Exits with an error when no meeting is being recorded. Interrupting the wait does not affect the meeting.")
+            .arg(Arg::new("no-wait").long("no-wait").action(ArgAction::SetTrue).help("Return after requesting the stop and print the session directory")))
         .subcommand(Command::new("export").about("Export a completed transcript without transcribing again")
             .after_help("Examples:\n  fscript export meeting.json\n  fscript export meeting.json --format srt\n  fscript media.wav --stream --json | fscript export - --format plain")
             .arg(Arg::new("input").required(true).help("Complete fscript JSON/JSONL file, or - for stdin"))
@@ -302,6 +306,7 @@ pub(crate) fn run(raw: Vec<String>) -> Result<()> {
             values.get_one::<String>("duration").map(String::as_str),
             json,
         ),
+        Some(("stop", values)) => crate::meetings::stop(!values.get_flag("no-wait"), json),
         Some(("permissions", values)) => {
             let access =
                 crate::clipboard::paste_access(values.get_one::<String>("request").is_some())?;
