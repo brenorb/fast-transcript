@@ -24,8 +24,20 @@ CASES = {
     "pt-5min": "Portuguese lecture — 5m00s, 988 reference words",
     "en-librispeech-50": "English LibriSpeech — 50 clips / 3m52s, 789 reference words",
     "pt-15s": "Portuguese short clip — 15s, 37 reference words",
-    "pt-tedx-yvonne": "Portuguese TEDx — Aprendendo a Aprender, 15m24s, 1,990 automatic-caption words",
+    "pt-tedx-yvonne": "Portuguese TEDx — Aprendendo a Aprender, 15m24s, 1,986 automatic-caption words",
 }
+
+
+def measurement_header(environment):
+    system = environment["platform"]
+    if system.startswith("macOS-"):
+        system = "macOS " + system.split("-")[1]
+    ram = environment.get("system_resources", {}).get("physical_memory_bytes")
+    memory = f"{ram / 1024**3:g} GiB" if ram else "RAM unrecorded"
+    return (
+        f"Measured {environment['started_at'][:10]} on "
+        f"{environment['hardware']} / {system} / {memory}."
+    )
 
 
 def main():
@@ -53,7 +65,7 @@ def main():
     lines = [
         "# ASR v2 — comparable cold and warm benchmarks",
         "",
-        f"Measured {environment['started_at'][:10]} on {environment['hardware']} / macOS 27.0 / 128 GiB.",
+        measurement_header(environment),
         "",
         "Within each table, every model uses the same input, shared audio partitions and normalization. Processes are benchmark workers using native SDK/library APIs, not production CLI timings. Values are medians of **three fresh-worker repetitions**. Each worker transcribes once from startup, then repeats the same input with its model resident.",
         "",

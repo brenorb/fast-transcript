@@ -106,6 +106,21 @@ under its previous native long-file processing. Both sets are retained; this
 is a different input partitioning policy, not a replacement of the reference.
 Timing and quality claims should use the v2 rows together.
 
+## Repeating the baselines on Apple M1
+
+Follow both preparation sections below. In each runner invocation add
+`--expected-chip "Apple M1" --repetitions 3` and choose fresh, separate
+directories (e.g. `/tmp/m1-unified` and `/tmp/m1-tedx`). Pass those same
+paths to validation and reporting. Exact matching excludes Pro, Max and
+Ultra variants. Resume also checks OS, chip, physical memory and repeat count.
+Reports read the recorded environment even when rendered on another host.
+
+Before comparing newer releases, record their immutable model revisions,
+runtime versions and supported backends. Keep all seven baseline configurations
+for all five cases (105 fresh workers). Run validation on each suite before
+publishing results. Preserve the automatic-caption label for TEDx. A successful
+hardware check alone supplies no benchmark measurements.
+
 ## Reproduction
 
 Use the pinned Python environments documented in the

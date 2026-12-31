@@ -287,7 +287,34 @@ def summarize(records, out_dir):
             writer.writerows(summaries)
 
 
+def machine_identity():
+    return {
+        "hardware": subprocess.check_output(
+            ["sysctl", "-n", "machdep.cpu.brand_string"], text=True
+        ).strip(),
+        "platform": platform.platform(),
+        "physical_memory_bytes": int(
+            subprocess.check_output(["sysctl", "-n", "hw.memsize"], text=True)
+        ),
+    }
+
+
+def check_machine(machine, expected_chip, previous=None):
+    if expected_chip and machine["hardware"] != expected_chip:
+        raise ValueError(f"Expected {expected_chip}, detected {machine['hardware']}")
+    if previous is not None:
+        recorded = {
+            "hardware": previous["hardware"],
+            "platform": previous["platform"],
+            "physical_memory_bytes": previous["system_resources"]["physical_memory_bytes"],
+        }
+        if recorded != machine:
+            raise ValueError("Chip, OS or RAM changed. Choose a new output directory.")
+
+
 def benchmark(args):
+    machine = machine_identity()
+    check_machine(machine, args.expected_chip)
     suite = json.loads(args.suite.read_text())
     assert suite["protocol"] == PROTOCOL
     manifests = [(args.suite.parent / name).resolve() for name in suite["manifests"]]
@@ -312,7 +339,11 @@ def benchmark(args):
     }
     env_path = args.out_dir / "environment.json"
     if args.resume and env_path.exists():
-        assert json.loads(env_path.read_text())["input_sha256"] == fingerprint, (
+        previous = json.loads(env_path.read_text())
+        check_machine(machine, args.expected_chip, previous)
+        if previous["repetitions"] != args.repetitions:
+            raise ValueError("Repetitions changed. Choose a new output directory.")
+        assert previous["input_sha256"] == fingerprint, (
             "Inputs changed; choose a new output directory"
         )
     else:
@@ -324,10 +355,8 @@ def benchmark(args):
             {
                 "protocol": PROTOCOL,
                 "started_at": datetime.now(timezone.utc).isoformat(),
-                "hardware": subprocess.check_output(
-                    ["sysctl", "-n", "machdep.cpu.brand_string"], text=True
-                ).strip(),
-                "platform": platform.platform(),
+                "hardware": machine["hardware"],
+                "platform": machine["platform"],
                 "input_sha256": fingerprint,
                 "source_commit": subprocess.check_output(
                     ["git", "rev-parse", "HEAD"], text=True
@@ -436,6 +465,7 @@ def main():
     )
     parser.add_argument("--repetitions", type=int, default=3)
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--expected-chip", help="Require an exact CPU brand string")
     parser.add_argument("--cases", nargs="+")
     parser.add_argument(
         "--engines",
