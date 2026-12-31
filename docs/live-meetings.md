@@ -32,6 +32,8 @@ private child;
 --output-dir overrides that parent. The saved speech model is shared with file
 transcription and dictation, with --model/--model-dir/--device overrides. Normal
 foreground capture finishes on first Ctrl-C; the second cancels owned processes.
+Workers ignore SIGINT, so `pkill -INT fscript` finishes an unattended recording
+like one Ctrl-C.
 --duration requires positive finite seconds and needs no terminal. --control
 waits for one JSONL start request, accepts stop/cancel/shutdown, and always emits
 JSONL. Ctrl-C cancels control mode immediately. No GUI-only recording API exists.

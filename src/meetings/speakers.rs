@@ -5,13 +5,17 @@ use crate::meeting_store::Track;
 use crate::types::BenchmarkResult;
 use anyhow::{bail, Context, Result};
 use serde::Deserialize;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::time::{Duration, Instant};
+
+/// Requests queued for saved audio, so detection keeps working while the caller
+/// recognizes speech. Live audio keeps one request in flight.
+const REPLAY_QUEUE: usize = 40;
 
 #[derive(Deserialize)]
 struct Reply {
@@ -34,7 +38,9 @@ pub(super) struct Speakers {
     input: Option<SyncSender<serde_json::Value>>,
     output: Receiver<Result<Reply>>,
     diagnostics: tempfile::NamedTempFile,
-    waiting: Option<(u64, Instant)>,
+    // Unanswered requests, oldest first. The time is when each became the oldest.
+    waiting: VecDeque<(u64, Instant)>,
+    sent: u64,
     began: Instant,
     ready: bool,
     system_only: bool,
@@ -79,7 +85,7 @@ impl Speakers {
             .context("cannot start local speaker worker")?;
         let output = child.stdout.take().context("speaker stdout unavailable")?;
         let mut input = child.stdin.take().context("speaker stdin unavailable")?;
-        let (send, receive) = mpsc::sync_channel(16);
+        let (send, receive) = mpsc::sync_channel(REPLAY_QUEUE + 1);
         let failure = send.clone();
         std::thread::spawn(move || {
             let mut reader = BufReader::new(output);
@@ -111,7 +117,7 @@ impl Speakers {
                 }
             }
         });
-        let (requests, messages) = mpsc::sync_channel::<serde_json::Value>(1);
+        let (requests, messages) = mpsc::sync_channel::<serde_json::Value>(REPLAY_QUEUE);
         std::thread::spawn(move || {
             for request in messages {
                 let result = (|| {
@@ -131,7 +137,8 @@ impl Speakers {
             input: Some(requests),
             output: receive,
             diagnostics,
-            waiting: None,
+            waiting: VecDeque::new(),
+            sent: 0,
             began: Instant::now(),
             ready: false,
             system_only: false,
@@ -154,6 +161,11 @@ impl Speakers {
         self.complete
     }
 
+    /// The microphone has its own identity and is not part of detection.
+    pub fn separates_microphone(&self) -> bool {
+        self.system_only
+    }
+
     pub fn turns(&self, track: Track) -> &[Turn] {
         if self.system_only && track == Track::Microphone {
             &self.microphone
@@ -171,7 +183,7 @@ impl Speakers {
         )
     }
 
-    /// One bounded in-flight request. Capture and first ASR text never wait for
+    /// Requests in flight are bounded. Capture and first ASR text never wait for
     /// speaker model downloading or for a blocked helper pipe.
     pub fn advance(
         &mut self,
@@ -181,7 +193,16 @@ impl Speakers {
     ) -> Result<Option<Range<u64>>> {
         self.microphone[0].end_s = positions[0] as f64 / crate::SAMPLE_RATE as f64;
         let mut changed: Option<Range<u64>> = None;
-        while let Ok(reply) = self.output.try_recv() {
+        // The helper exits after its last reply, so an exit is a failure only once
+        // every reply it left behind has been read.
+        let exited = self.child.try_wait()?;
+        loop {
+            let reply = if exited.is_some() && !self.waiting.is_empty() {
+                self.output.recv_timeout(Duration::from_secs(1)).ok()
+            } else {
+                self.output.try_recv().ok()
+            };
+            let Some(reply) = reply else { break };
             let reply = reply?;
             if reply.version != 1 {
                 bail!("unsupported speaker protocol")
@@ -193,15 +214,15 @@ impl Speakers {
             }
             let (expected, _) = self
                 .waiting
-                .take()
+                .pop_front()
                 .context("unsolicited speaker response")?;
+            // Finish is always the last request.
+            let finished = self.finish_sent && self.waiting.is_empty();
+            if let Some((_, began)) = self.waiting.front_mut() {
+                *began = Instant::now();
+            }
             if reply.processed_frames != Some(expected)
-                || reply.kind
-                    != if self.finish_sent {
-                        "completed"
-                    } else {
-                        "update"
-                    }
+                || reply.kind != if finished { "completed" } else { "update" }
             {
                 bail!("speaker response does not match its audio request");
             }
@@ -247,7 +268,7 @@ impl Speakers {
                 self.confirmed_at = Instant::now();
             }
             self.confirmed = reply.confirmed_frames;
-            self.complete = self.finish_sent;
+            self.complete = finished;
             self.refined = self.complete && reply.refined;
             let start = (first * crate::SAMPLE_RATE as f64).floor() as u64;
             changed = Some(match changed {
@@ -258,7 +279,7 @@ impl Speakers {
         if self.complete {
             return Ok(changed);
         }
-        if let Some(status) = self.child.try_wait()? {
+        if let Some(status) = exited {
             let diagnostic = std::fs::read_to_string(self.diagnostics.path()).unwrap_or_default();
             bail!(
                 "speaker worker exited ({status}): {}",
@@ -271,11 +292,11 @@ impl Speakers {
             }
             return Ok(changed);
         }
-        if let Some((_, began)) = self.waiting {
-            if began.elapsed() > Duration::from_secs(if self.finish_sent { 300 } else { 30 }) {
+        if let Some((_, began)) = self.waiting.front() {
+            let finishing = self.finish_sent && self.waiting.len() == 1;
+            if began.elapsed() > Duration::from_secs(if finishing { 300 } else { 30 }) {
                 bail!("speaker inference timed out")
             }
-            return Ok(changed);
         }
         let available = if self.system_only {
             positions[1]
@@ -284,25 +305,25 @@ impl Speakers {
         } else {
             positions.into_iter().min().unwrap()
         };
-        if self.position < available {
-            let end = available.min(self.position + crate::SAMPLE_RATE as u64);
+        let queue = if final_audio { REPLAY_QUEUE } else { 1 };
+        while self.sent < available && self.waiting.len() < queue {
+            let end = available.min(self.sent + crate::SAMPLE_RATE as u64);
             // Keep live requests at one second; finish can flush a short tail.
-            if !final_audio && end - self.position < crate::SAMPLE_RATE as u64 {
+            if !final_audio && end - self.sent < crate::SAMPLE_RATE as u64 {
                 return Ok(changed);
             }
-            let mut mono = vec![0f32; (end - self.position) as usize];
+            let mut mono = vec![0f32; (end - self.sent) as usize];
             for (index, track) in [Track::Microphone, Track::System].into_iter().enumerate() {
                 if self.system_only && track == Track::Microphone {
                     continue;
                 }
                 let count = positions[index]
-                    .saturating_sub(self.position)
-                    .min(end - self.position) as usize;
+                    .saturating_sub(self.sent)
+                    .min(end - self.sent) as usize;
                 if count == 0 {
                     continue;
                 }
-                let audio =
-                    crate::meeting_store::read_frames(directory, track, self.position, count)?;
+                let audio = crate::meeting_store::read_frames(directory, track, self.sent, count)?;
                 if audio.len() != count {
                     bail!("speaker audio was truncated")
                 }
@@ -311,11 +332,13 @@ impl Speakers {
                 }
             }
             self.send(
-                serde_json::json!({"action":"audio","start_frame":self.position,"samples":mono}),
+                serde_json::json!({"action":"audio","start_frame":self.sent,"samples":mono}),
                 end,
             )?;
-        } else if final_audio {
-            self.send(serde_json::json!({"action":"finish"}), self.position)?;
+        }
+        if final_audio && self.sent >= available && !self.finish_sent && self.waiting.len() < queue
+        {
+            self.send(serde_json::json!({"action":"finish"}), self.sent)?;
             self.finish_sent = true;
         }
         Ok(changed)
@@ -327,7 +350,8 @@ impl Speakers {
             .context("speaker input closed")?
             .try_send(request)
             .context("speaker request queue unavailable")?;
-        self.waiting = Some((end, Instant::now()));
+        self.waiting.push_back((end, Instant::now()));
+        self.sent = end;
         Ok(())
     }
 

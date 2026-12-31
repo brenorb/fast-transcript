@@ -691,6 +691,25 @@ class MeetingCLI(unittest.TestCase):
             self.assertFalse((self.root / 'workers').exists())
 
     @unittest.skipUnless(os.name == 'posix', 'POSIX signal supervision')
+    def test_interrupt_sent_to_every_process_still_finishes_the_transcript(self):
+        process = self.spawn('--duration', '30')
+        prefix = self.through(process, 'recording')
+        time.sleep(.2)
+        owned, pending = [], [process.pid]
+        while pending:
+            children = subprocess.run(['pgrep', '-P', str(pending.pop())], capture_output=True, text=True)
+            found = [int(pid) for pid in children.stdout.split()]
+            owned += found
+            pending += found
+        self.assertTrue(owned)
+        # The effect of `pkill -INT fscript`: workers first, then their owner.
+        for pid in [*reversed(owned), process.pid]:
+            os.kill(pid, signal.SIGINT)
+        events = self.finish(process, prefix)
+        self.assertEqual(events[-1]['type'], 'completed')
+        self.assertEqual(events[-1]['data']['result']['meeting']['state'], 'stopped')
+
+    @unittest.skipUnless(os.name == 'posix', 'POSIX signal supervision')
     def test_first_interrupt_finishes_and_second_interrupt_cancels_owned_workers(self):
         process = self.spawn('--duration', '30')
         prefix = self.through(process, 'recording')

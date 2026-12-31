@@ -12,6 +12,8 @@ the [delivery ledger](docs/app-roadmap.md).
 - Warm dictation during the hold, buffer worker audio for files and dictation and apply personal spelling rules.
 - Show recording devices and saved positions, queue local files and verify audio archives before removal.
 - Build verified disk images and check stable Mac releases on demand. See [design and evaluation](docs/roadmap-decisions.md).
+- Transcribe saved microphone audio while speaker detection is still running, with partial checkpoints throughout.
+- Finish the transcript when SIGINT reaches meeting or recording workers as well as their supervisor.
 
 ### Earlier 1.2.0 development work
 

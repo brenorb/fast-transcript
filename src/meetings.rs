@@ -583,6 +583,8 @@ fn transcribe_meeting(
         }
     }
     let mut publication = Publication::default();
+    // Saved audio is all available at once; live audio arrives in real time.
+    let replay = final_frames;
     loop {
         let mut progress = false;
         for index in 0..2 {
@@ -600,10 +602,23 @@ fn transcribe_meeting(
                 .len()
                     / 2
             };
+            let confirmed = replay
+                .and(speakers.as_ref())
+                .and_then(|worker| replay_limit(worker, tracks[index].track));
+            let available = confirmed.map_or(available, |limit| {
+                available
+                    .min(limit)
+                    .min(tracks[index].position + REPLAY_STEP)
+            });
             if tracks[index].position < available {
                 progress = true;
             }
             tracks[index].feed(directory, available)?;
+            // Confirmed saved audio needs no intermediate drafts.
+            tracks[index].schedule.skip_draft = confirmed.is_some();
+            while confirmed.is_some() && tracks[index].position < available {
+                tracks[index].feed(directory, available)?;
+            }
         }
         let at_end = final_frames.is_some_and(|frames| {
             tracks
@@ -613,7 +628,12 @@ fn transcribe_meeting(
         });
         let mut speaker_changed = None;
         if let Some(worker) = speakers.as_mut() {
-            match worker.advance(directory, [tracks[0].position, tracks[1].position], at_end) {
+            // Saved audio is complete, so detection never waits for recognition.
+            let (positions, ended) = match replay {
+                Some(frames) => (frames, true),
+                None => ([tracks[0].position, tracks[1].position], at_end),
+            };
+            match worker.advance(directory, positions, ended) {
                 Ok(changed) => {
                     speaker_changed = changed;
                 }
@@ -682,6 +702,29 @@ fn transcribe_meeting(
             std::thread::sleep(Duration::from_millis(10));
         }
     }
+}
+
+/// Saved audio is recognized in steps, each followed by an update and, when due,
+/// a checkpoint.
+const REPLAY_STEP: u64 = 30 * crate::SAMPLE_RATE as u64;
+
+/// How far saved audio may be recognized while speakers are still detected.
+/// The microphone is one local voice, so its windows never depend on detection
+/// and are ready when it ends. Remote windows follow speaker boundaries, which
+/// are refined last: recognizing them earlier would lose or misplace labels.
+/// `None` lifts the limit when detection stalls, as it must not hold back speech.
+fn replay_limit(worker: &speakers::Speakers, track: Track) -> Option<u64> {
+    if worker.complete() {
+        return Some(u64::MAX);
+    }
+    let (confirmed, stalled) = worker.confirmation();
+    if stalled || !worker.separates_microphone() {
+        return None;
+    }
+    Some(match track {
+        Track::Microphone => confirmed - confirmed % REPLAY_STEP,
+        Track::System => 0,
+    })
 }
 
 struct LiveTrack {
