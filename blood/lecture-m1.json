@@ -81,6 +81,16 @@
         "instant-stt": 572,
         "tinyasr-continuous": 530,
         "youtube-auto": 668
+      },
+      "single_run": {
+        "lanes": 4,
+        "device": "cpu",
+        "started_utc": "2026-12-30T19:44:21+00:00",
+        "wall_s": 140.77,
+        "rtfx": 12.69864495275982,
+        "load_s": 2.1537475,
+        "transcribe_s": 138.274458375,
+        "overlap": "TinyASR continuous helper during the first 39 seconds"
       }
     },
     {

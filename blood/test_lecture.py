@@ -54,6 +54,12 @@ class LectureReference(unittest.TestCase):
             lecture_reference(HASHES["pt-5min"], report["audio_seconds"])
         engines = {r["engine"]: r for r in report["results"]}
         self.assertEqual(len(engines), 8)
+        onnx = engines["onnx"]
+        self.assertNotIn("timing", onnx)
+        run = onnx["single_run"]
+        self.assertEqual(run["lanes"], 4)
+        self.assertGreaterEqual(run["wall_s"], run["load_s"] + run["transcribe_s"])
+        self.assertAlmostEqual(run["rtfx"], report["audio_seconds"] / run["wall_s"])
         for name, row in engines.items():
             self.assertNotIn("wer", row)
             self.assertAlmostEqual(row["estimated_wer"], row["errors"] / len(ref))

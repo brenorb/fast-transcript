@@ -6,11 +6,11 @@ The [5,877-word transcript](../experiments/transcription_benchmarks/references/c
 
 All eight texts span the same lecture. A lower estimated WER means closer agreement with v1. The first five minutes were reviewed from an Ultra draft, and Ultra also supplied the draft for the remainder. These results alone cannot establish an independent model ranking.
 
-| Engine | Words | Edits / 5,877 | Estimated WER | Edits in aligned opening / 988 | Previous median | Real time |
+| Engine | Words | Edits / 5,877 | Estimated WER | Edits in aligned opening / 988 | Wall time | Real time |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Ultra Metal FP16 | 5,849 | 189 | 3.22% | 38 | 19.821 s | 90.19× |
 | Ultra Metal Q4 compact | 5,830 | 220 | 3.74% | 44 | 21.476 s | 83.24× |
-| Parakeet v3 INT8 ONNX | 5,855 | 367 | 6.24% | 87 | — | — |
+| Parakeet v3 INT8 ONNX (4 lanes) | 5,855 | 367 | 6.24% | 87 | 140.77 s (single run) | 12.70× |
 | TinyASR PT continuous helper | 5,806 | 451 | 7.67% | 79 | — | — |
 | Fast Transcript TinyASR PT batch | 5,803 | 457 | 7.78% | 75 | 19.021 s | 93.98× |
 | Fast Transcript TinyASR PT streaming | 5,771 | 506 | 8.61% | 100 | 26.657 s | 67.06× |
@@ -18,6 +18,8 @@ All eight texts span the same lecture. A lower estimated WER means closer agreem
 | YouTube automatic PT captions | 5,774 | 510 | 8.68% | 85 | — | — |
 
 The [eight-way matrix](lecture-m1.json) records word edit counts between outputs without assuming either is correct. FP16 and Q4 differ by 103 edits. Instant STT and native batch differ by 305 edits despite using the same Portuguese pack. Native batch is 52 edits closer to v1. The three-edit gap between streaming and Instant STT is too small to interpret as an accuracy win.
+
+The ONNX row uses one end-to-end run at `1a7dfef`. The TinyASR continuous helper was also using the CPU for the first 39 seconds. The 140.77 s wall time includes 2.15 s of loading and 138.27 s of transcription. All other reported times are medians.
 
 Historical medians come only from groups matching both the full WAV and exact replayed text by SHA-256. The [paired Ultra](ultra-m1/paired.md), [AC browser and native batch](instant-stt-m1.md), and [battery streaming](README.md#tinyasr-and-whisper-on-the-m1) tests used different conditions. The browser was faster than native batch on AC. No historical median is assigned to the other three sources. The opening counts use the full-file alignment cut at reference word 988. They can differ from running the five-minute file separately.
 
