@@ -557,6 +557,13 @@ Prefer the descriptive `--diarize` flag. The existing `-d` alias remains support
 - `-D` / `--no-diarization`: skip diarization entirely
 - `--backend=coreml|lseend-dihard3|none`: legacy alias kept for backwards compatibility
 
+Offline FluidAudio 0.18.2 can return simultaneous speakers. The adapter
+keeps those intervals and assigns one label per transcript segment by
+greatest summed overlap. Exact ties select the lexicographically last label
+regardless of helper output order. Segments without positive overlap stay
+unlabeled. Treat the selected label as an estimate. It cannot identify a
+person or rule out other voices in the same interval.
+
 Text-mode precedence:
 
 - `--text`, `--text=plain`, and `--text=compact` always disable diarization
